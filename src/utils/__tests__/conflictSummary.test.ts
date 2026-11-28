@@ -12,3 +12,23 @@ it('matches all detailed pairs and participants over mixed intervals, inactive s
     expect(summarizeConflicts(rows).count).toBe(detectAllConflicts(rows).length);
   }
 });
+
+it('deduplicates multiple overlapping compound-room bookings cleanly against detectAllConflicts', () => {
+  const rows: Reservation[] = Array.from({ length: 80 }, (_, i) => ({
+    id: `c-${i}`,
+    fecha: `2026-10-${String(10 + (i % 4)).padStart(2, '0')}`,
+    horaInicio: `${String(9 + (i % 10)).padStart(2, '0')}:00`,
+    horaFin: `${String(11 + (i % 10)).padStart(2, '0')}:30`,
+    espacio: i % 3 === 0 ? 'SALA 2 / SALA 3' : i % 3 === 1 ? 'SALA 3 / SALA 4' : 'SALA 2',
+    responsable: `Persona ${i}`,
+    descripcion: 'Reunión',
+    tipoActividad: 'Taller',
+    actividadRecurrente: 'No',
+    estado: 'activa',
+    terminaDiaSiguiente: i % 11 === 0,
+  }));
+  const detailed = detectAllConflicts(rows);
+  const summary = summarizeConflicts(rows);
+  expect(summary.count).toBe(detailed.length);
+  expect([...summary.ids].sort()).toEqual([...getConflictReservationIds(rows, detailed)].sort());
+});

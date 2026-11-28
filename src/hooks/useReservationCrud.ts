@@ -599,13 +599,20 @@ export function useReservationCrud({
       triggerSyncToast('Permiso denegado: No tienes autorización para modificar reservas (gestión controlada por Cristian Shute).', 'error');
       return;
     }
-    const updated: Reservation = {
+    const previousSnapshot = reserva;
+    const optimisticUpdated: Reservation = {
       ...reserva,
       cantidadParticipantes: 0
     };
 
+    // Optimistic state update for sub-100ms feedback; reverted automatically if persistence fails.
+    setReservations(prev => prev.map(r => (r.id === reserva.id ? optimisticUpdated : r)));
+    if (selectedReservation?.id === reserva.id) {
+      setSelectedReservation(optimisticUpdated);
+    }
+
     try {
-      const confirmedWrite = await saveReservation(updated);
+      const confirmedWrite = await saveReservation(optimisticUpdated);
       applyConfirmed(confirmedWrite);
       triggerSyncToast('Aforo restablecido a 0', 'success');
         void safeAudit({
@@ -622,22 +629,35 @@ export function useReservationCrud({
           newState: confirmedWrite.reservations,
           newStateIsConfirmed: true
         });
-    } catch (err: any) { triggerSyncToast(err?.message || 'No se pudo guardar el cambio.', 'error'); }
-  }, [currentUser, setReservations, triggerSyncToast]);
+    } catch (err: any) {
+      setReservations(prev => prev.map(r => (r.id === reserva.id ? previousSnapshot : r)));
+      if (selectedReservation?.id === reserva.id) {
+        setSelectedReservation(previousSnapshot);
+      }
+      triggerSyncToast(err?.message || 'No se pudo guardar el cambio.', 'error');
+    }
+  }, [currentUser, selectedReservation, setReservations, setSelectedReservation, triggerSyncToast]);
 
   const handleQuickToggleRealizada = useCallback(async (reserva: Reservation): Promise<Reservation | null> => {
     if (!userCanEditReservations(currentUser)) {
       triggerSyncToast('Permiso denegado: No tienes autorización para modificar reservas (gestión controlada por Cristian Shute).', 'error');
       return null;
     }
+    const previousSnapshot = reserva;
     const nextVal = reserva.realizada === 'Sí' ? 'No' : 'Sí';
-    const updated: Reservation = {
+    const optimisticUpdated: Reservation = {
       ...reserva,
       realizada: nextVal
     };
 
+    // Optimistic state update with rollback on error keeps UI interaction instantaneous.
+    setReservations(prev => prev.map(r => (r.id === reserva.id ? optimisticUpdated : r)));
+    if (selectedReservation?.id === reserva.id) {
+      setSelectedReservation(optimisticUpdated);
+    }
+
     try {
-      const confirmedWrite = await saveReservation(updated);
+      const confirmedWrite = await saveReservation(optimisticUpdated);
       applyConfirmed(confirmedWrite);
       triggerSyncToast(`Marcada como ${nextVal === 'Sí' ? 'Realizada' : 'Pendiente'}`, 'success');
         void safeAudit({
@@ -656,10 +676,14 @@ export function useReservationCrud({
         });
       return confirmedWrite.reservations[0] || null;
     } catch (err: any) {
+      setReservations(prev => prev.map(r => (r.id === reserva.id ? previousSnapshot : r)));
+      if (selectedReservation?.id === reserva.id) {
+        setSelectedReservation(previousSnapshot);
+      }
       triggerSyncToast(err?.message || 'No se pudo guardar el cambio.', 'error');
       return null;
     }
-  }, [currentUser, setReservations, triggerSyncToast]);
+  }, [currentUser, selectedReservation, setReservations, setSelectedReservation, triggerSyncToast]);
 
   const handleSyncAllToFirebase = useCallback(async () => {
     if (setIsFirebaseSyncing) setIsFirebaseSyncing(true);

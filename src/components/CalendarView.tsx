@@ -3,7 +3,7 @@ import { VirtualCardGrid } from './common/VirtualCardGrid';
 import React, { useState, useMemo, useCallback, memo, useEffect, useRef } from 'react';
 import { Reservation, SpaceInfo, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
-import { computeRoomDayFreeSlots, filterEnabledSpaceReservations, formatDurationCompact, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
+import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, formatDurationCompact, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
 import { getChileanHolidayInfo, ChileanHoliday } from '../utils/holidayUtils';
 import { useReservationDateIndex } from '../utils/reservationIndex';
 import { getActiveWindowStartDate } from '../services/reservationService';
@@ -893,9 +893,10 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   }, [selectedDayStr]);
 
   const selectedDayFreeSpaces = useMemo(() => {
+    const summaries = computeAllRoomsDaySummary(spaces, selectedDayStr, selectedDayReservations, spaceBlocks, { minSlotMinutes: 30 });
     return spaces
       .map(space => {
-        const summary = computeRoomDayFreeSlots(space.name, selectedDayStr, selectedDayReservations, spaceBlocks, { minSlotMinutes: 30 });
+        const summary = summaries.get(space.name)!;
         return {
           space,
           freeMinutes: summary.freeMinutes,

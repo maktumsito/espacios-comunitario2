@@ -4,16 +4,30 @@ import { doSpacesConflict, findMaintenanceBlockConflicts, formatMinutesToTime, g
 import { REGULAR_LOAN_END_MINUTES, REGULAR_LOAN_START_MINUTES } from './validationUtils';
 import { isChileanHoliday } from './holidayUtils';
 
+const enabledSpacesCache = new WeakMap<readonly SpaceInfo[], SpaceInfo[]>();
+const disabledNamesCache = new WeakMap<readonly SpaceInfo[], Set<string>>();
+
 /** Old catalog entries remain active until explicitly disabled. */
-export const getEnabledSpaces = (spaces: readonly SpaceInfo[]): SpaceInfo[] => spaces.filter(space => space.activo !== false);
+export const getEnabledSpaces = (spaces: readonly SpaceInfo[]): SpaceInfo[] => {
+  const cached = enabledSpacesCache.get(spaces);
+  if (cached) return cached;
+  const result = spaces.filter(space => space.activo !== false);
+  enabledSpacesCache.set(spaces, result);
+  return result;
+};
+
 export const getDisabledSpaceNames = (spaces: readonly SpaceInfo[]): Set<string> => {
+  const cached = disabledNamesCache.get(spaces);
+  if (cached) return cached;
   const enabled = new Set(getEnabledSpaces(spaces).map(space => normalizeSpace(space.name)));
-  return new Set(
+  const result = new Set(
     spaces
       .filter(space => space.activo === false)
       .map(space => normalizeSpace(space.name))
       .filter(name => !enabled.has(name))
   );
+  disabledNamesCache.set(spaces, result);
+  return result;
 };
 
 export interface FreeSpaceSlot {
@@ -159,6 +173,162 @@ export function computeRoomDayFreeSlots(
     isHoliday: false,
     isFullyBlocked,
   };
+}
+
+/**
+ * Computes availability summaries for all spaces on a date in a single O(R_day + B_day) pass
+ * instead of re-scanning the entire reservation array once per room.
+ */
+export function computeAllRoomsDaySummary(
+  spaces: readonly SpaceInfo[],
+  dateStr: string,
+  dayReservations: readonly Reservation[],
+  blocks: readonly SpaceBlock[] = [],
+  options?: { dayStartMin?: number; dayEndMin?: number; minSlotMinutes?: number; ignoreHoliday?: boolean }
+): Map<string, RoomDayAvailabilitySummary> {
+  const dayStart = options?.dayStartMin ?? REGULAR_LOAN_START_MINUTES;
+  const dayEnd = options?.dayEndMin ?? REGULAR_LOAN_END_MINUTES;
+  const minSlotMinutes = options?.minSlotMinutes ?? 30;
+  const totalMinutes = Math.max(1, dayEnd - dayStart);
+  const isHoliday = !options?.ignoreHoliday && isChileanHoliday(dateStr);
+
+  const deletedIds = new Set<string>();
+  const intervalsByRoom = new Map<string, { startMin: number; endMin: number }[]>();
+
+  for (let i = 0; i < dayReservations.length; i++) {
+    const row = dayReservations[i];
+    if (!isReservationActiveForAvailability(row, deletedIds) || !row.espacio) continue;
+    const slots = getTimeIntervalsForReservation(row);
+    let hasDateSlot = false;
+    for (let s = 0; s < slots.length; s++) {
+      if (slots[s].date === dateStr) {
+        hasDateSlot = true;
+        break;
+      }
+    }
+    if (!hasDateSlot) continue;
+
+    const constituents = getConstituentSpaces(row.espacio);
+    for (let s = 0; s < slots.length; s++) {
+      const slot = slots[s];
+      if (slot.date !== dateStr) continue;
+      for (let c = 0; c < constituents.length; c++) {
+        const room = constituents[c];
+        let arr = intervalsByRoom.get(room);
+        if (!arr) {
+          arr = [];
+          intervalsByRoom.set(room, arr);
+        }
+        arr.push({ startMin: slot.startMin, endMin: slot.endMin });
+      }
+    }
+  }
+
+  const activeDayBlocks = blocks.filter(block => block.activo && block.fechaInicio <= dateStr && block.fechaFin >= dateStr);
+  const regularStartStr = formatMinutesToTime(dayStart);
+  const regularEndStr = formatMinutesToTime(dayEnd);
+  const summaries = new Map<string, RoomDayAvailabilitySummary>();
+
+  for (let i = 0; i < spaces.length; i++) {
+    const space = spaces[i];
+    const constituents = getConstituentSpaces(space.name);
+    const occupied: { startMin: number; endMin: number }[] = [];
+    for (let c = 0; c < constituents.length; c++) {
+      const list = intervalsByRoom.get(constituents[c]);
+      if (list) {
+        for (let k = 0; k < list.length; k++) occupied.push(list[k]);
+      }
+    }
+
+    const regularDay = {
+      fecha: dateStr,
+      espacio: space.name,
+      horaInicio: regularStartStr,
+      horaFin: regularEndStr,
+    };
+    const blockedIntervals: { startMin: number; endMin: number }[] = [];
+    for (let b = 0; b < activeDayBlocks.length; b++) {
+      const conflicts = findMaintenanceBlockConflicts([regularDay], [activeDayBlocks[b]]);
+      for (let c = 0; c < conflicts.length; c++) {
+        blockedIntervals.push({ startMin: conflicts[c].overlapStartMin, endMin: conflicts[c].overlapEndMin });
+      }
+    }
+
+    const busySorted = occupied.length || blockedIntervals.length
+      ? [...occupied, ...blockedIntervals].sort((a, b) => a.startMin - b.startMin)
+      : [];
+
+    let occupiedMinutes = 0;
+    const slots: DetailedFreeSlot[] = [];
+    let cursor = dayStart;
+
+    for (let j = 0; j < busySorted.length; j++) {
+      const interval = busySorted[j];
+      const s = Math.max(dayStart, Math.min(dayEnd, interval.startMin));
+      const e = Math.max(dayStart, Math.min(dayEnd, interval.endMin));
+      if (e <= cursor || s >= dayEnd) continue;
+      if (s > cursor) {
+        const durationMinutes = s - cursor;
+        if (durationMinutes >= minSlotMinutes) {
+          slots.push({
+            startMin: cursor,
+            endMin: s,
+            startTime: formatMinutesToTime(cursor),
+            endTime: formatMinutesToTime(s),
+            durationMinutes,
+          });
+        }
+      }
+      const addedBusyStart = Math.max(cursor, s);
+      if (e > addedBusyStart) occupiedMinutes += e - addedBusyStart;
+      cursor = Math.max(cursor, e);
+    }
+
+    if (cursor < dayEnd) {
+      const durationMinutes = dayEnd - cursor;
+      if (durationMinutes >= minSlotMinutes) {
+        slots.push({
+          startMin: cursor,
+          endMin: dayEnd,
+          startTime: formatMinutesToTime(cursor),
+          endTime: formatMinutesToTime(dayEnd),
+          durationMinutes,
+        });
+      }
+    }
+
+    if (isHoliday) {
+      summaries.set(space.name, {
+        slots: [],
+        freeMinutes: 0,
+        occupiedMinutes,
+        totalMinutes,
+        occupancyPct: Math.min(100, Math.round((occupiedMinutes / totalMinutes) * 100)),
+        isHoliday: true,
+        isFullyBlocked: false,
+      });
+      continue;
+    }
+
+    const freeMinutes = Math.max(0, totalMinutes - occupiedMinutes);
+    const occupancyPct = Math.min(100, Math.round((occupiedMinutes / totalMinutes) * 100));
+    const isFullyBlocked =
+      blockedIntervals.length > 0 &&
+      slots.length === 0 &&
+      blockedIntervals.some(b => b.startMin <= dayStart && b.endMin >= dayEnd);
+
+    summaries.set(space.name, {
+      slots,
+      freeMinutes,
+      occupiedMinutes,
+      totalMinutes,
+      occupancyPct,
+      isHoliday: false,
+      isFullyBlocked,
+    });
+  }
+
+  return summaries;
 }
 
 export function getRoomLiveStatus(

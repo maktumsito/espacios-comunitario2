@@ -1,5 +1,5 @@
 import { getAuth, Auth, connectAuthEmulator } from 'firebase/auth';
-import { getFirebaseApp } from './config';
+import { getFirebaseApp } from './appClient';
 
 const localTestMode =
   (import.meta as any).env?.VITE_LOCAL_TEST_MODE === 'true' ||

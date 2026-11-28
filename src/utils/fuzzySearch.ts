@@ -20,33 +20,128 @@ const defaultFuseOptions: IFuseOptions<Reservation> = {
   shouldSort: true
 };
 
-// In-memory cache for Fuse index keyed by reservations array reference
-let cachedReservationsRef: readonly Reservation[] | null = null;
-let cachedFuseInstance: Fuse<Reservation> | null = null;
+// Per-collection caches avoid invalidation thrashing across simultaneous callers.
+const reservationsFuseCache = new WeakMap<readonly Reservation[], Fuse<Reservation>>();
+const bigramIndexCache = new WeakMap<readonly Reservation[], Map<string, number[]>>();
 
 export function getReservationsFuse(reservations: Reservation[]): Fuse<Reservation> {
-  if (cachedFuseInstance && cachedReservationsRef === reservations) {
-    return cachedFuseInstance;
-  }
-  cachedReservationsRef = reservations;
-  cachedFuseInstance = new Fuse(reservations, defaultFuseOptions);
-  return cachedFuseInstance;
+  const cached = reservationsFuseCache.get(reservations);
+  if (cached) return cached;
+  const fuse = new Fuse(reservations, defaultFuseOptions);
+  reservationsFuseCache.set(reservations, fuse);
+  return fuse;
 }
 
-const normalizedRows = new WeakMap<Reservation, { source: string[]; normalized: string[] }>();
+const normalizedRows = new WeakMap<Reservation, { source: string[]; normalized: string[]; combined: string }>();
 const normalizeText = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function searchFields(r: Reservation): string[] {
-  const source = [r.rut || '', r.id || '', r.responsable || '', r.tipoActividad || '', r.espacio || '', r.descripcion || '', r.fecha || ''];
+
+function searchFields(r: Reservation): { normalized: string[]; combined: string } {
+  const source = [
+    r.rut || '',
+    r.id || '',
+    r.responsable || '',
+    r.tipoActividad || '',
+    r.espacio || '',
+    r.descripcion || '',
+    r.fecha || '',
+  ];
   const cached = normalizedRows.get(r);
-  if (cached && source.every((value, i) => value === cached.source[i])) return cached.normalized;
-  const normalized = [source[0].replace(/[^0-9kK]/g, '').toLowerCase(), source[1].toLowerCase(), ...source.slice(2, 6).map(normalizeText), source[6].trim().toLowerCase()];
-  normalizedRows.set(r, { source, normalized });
-  return normalized;
+  if (cached && source.every((value, i) => value === cached.source[i])) {
+    return { normalized: cached.normalized, combined: cached.combined };
+  }
+  const cleanRut = source[0].replace(/[^0-9kK]/g, '').toLowerCase();
+  const normId = source[1].toLowerCase();
+  const normResp = normalizeText(source[2]);
+  const normTipo = normalizeText(source[3]);
+  const normEsp = normalizeText(source[4]);
+  const normDesc = normalizeText(source[5]);
+  const normFecha = source[6].trim().toLowerCase();
+  const normalized = [cleanRut, normId, normResp, normTipo, normEsp, normDesc, normFecha];
+  const combined = `${normResp} ${normTipo} ${normEsp} ${normDesc} ${normFecha} ${cleanRut} ${normId}`;
+  normalizedRows.set(r, { source, normalized, combined });
+  return { normalized, combined };
+}
+
+function getBigramIndex(reservations: readonly Reservation[]): Map<string, number[]> {
+  const cached = bigramIndexCache.get(reservations);
+  if (cached) return cached;
+
+  const index = new Map<string, number[]>();
+  const rowBigrams = new Set<string>();
+
+  for (let i = 0; i < reservations.length; i++) {
+    const r = reservations[i];
+    const { normalized } = searchFields(r);
+    rowBigrams.clear();
+    // Index primary text fields (responsable, tipoActividad, espacio, descripcion, email)
+    for (let f = 2; f <= 5; f++) {
+      const val = normalized[f];
+      for (let c = 0; c + 1 < val.length; c++) {
+        const bg = val.slice(c, c + 2);
+        if (bg[0] === ' ' || bg[1] === ' ') continue;
+        rowBigrams.add(bg);
+      }
+    }
+    rowBigrams.forEach((bg) => {
+      let bucket = index.get(bg);
+      if (!bucket) {
+        bucket = [i];
+        index.set(bg, bucket);
+      } else {
+        bucket.push(i);
+      }
+    });
+  }
+
+  bigramIndexCache.set(reservations, index);
+  return index;
+}
+
+function selectFuzzyCandidates(reservations: Reservation[], normQ: string): Reservation[] {
+  const index = getBigramIndex(reservations);
+  const seenQ = new Set<string>();
+  const queryBigrams: string[] = [];
+  for (let i = 0; i + 1 < normQ.length; i++) {
+    const bg = normQ.slice(i, i + 2);
+    if (bg[0] !== ' ' && bg[1] !== ' ' && !seenQ.has(bg)) {
+      seenQ.add(bg);
+      queryBigrams.push(bg);
+    }
+  }
+  if (queryBigrams.length === 0) return reservations;
+
+  const counts = new Int32Array(reservations.length);
+  const matchedIndices: number[] = [];
+  const minOverlap = Math.max(1, Math.ceil(queryBigrams.length * 0.4));
+
+  for (let b = 0; b < queryBigrams.length; b++) {
+    const bucket = index.get(queryBigrams[b]);
+    if (!bucket) continue;
+    for (let k = 0; k < bucket.length; k++) {
+      const rowIdx = bucket[k];
+      const next = counts[rowIdx] + 1;
+      counts[rowIdx] = next;
+      if (next === minOverlap) {
+        matchedIndices.push(rowIdx);
+      }
+    }
+  }
+
+  if (matchedIndices.length === 0) return [];
+  if (matchedIndices.length > 150) {
+    matchedIndices.sort((a, b) => counts[b] - counts[a]);
+  }
+  const limit = Math.min(150, matchedIndices.length);
+  const candidates: Reservation[] = new Array(limit);
+  for (let i = 0; i < limit; i++) {
+    candidates[i] = reservations[matchedIndices[i]];
+  }
+  return candidates;
 }
 
 /**
  * Searches a list of reservations prioritizing exact and substring matches,
- * with Fuse.js fuzzy matching as fallback for typo tolerance.
+ * with multi-token matching and pre-filtered Fuse.js fallback for typo tolerance.
  */
 export function fuzzySearchReservations(
   reservations: Reservation[],
@@ -55,19 +150,20 @@ export function fuzzySearchReservations(
   const trimmed = query.trim();
   if (!trimmed) return reservations;
 
-  // Clean RUT digits for exact RUT match priority
   const cleanRutQ = trimmed.replace(/[^0-9kK]/g, '').toLowerCase();
-  const normQ = trimmed.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const normQ = normalizeText(trimmed);
+  const queryTokens = normQ.split(/\s+/).filter(Boolean);
+  const isMultiToken = queryTokens.length > 1;
   const isYearOrDateQuery = /^\d{4}$/.test(trimmed) || /^\d{4}-\d{2}/.test(trimmed) || /^\d{2}-\d{2}-\d{4}/.test(trimmed);
 
-  // 1. Separate exact and substring matches into priority tiers
   const exactMatches: { res: Reservation; priority: number }[] = [];
   const exactMatchedIds = new Set<string>();
 
-  for (const r of reservations) {
-    const [cleanR, normId, normResp, normTipo, normEsp, normDesc, normFecha] = searchFields(r);
+  for (let i = 0; i < reservations.length; i++) {
+    const r = reservations[i];
+    const { normalized, combined } = searchFields(r);
+    const [cleanR, normId, normResp, normTipo, normEsp, normDesc, normFecha] = normalized;
 
-    // Priority 1: Exact ID match or exact RUT match or exact Name/Activity/Fecha match
     if (
       normId === normQ ||
       (cleanRutQ.length >= 7 && cleanR === cleanRutQ) ||
@@ -80,7 +176,6 @@ export function fuzzySearchReservations(
       continue;
     }
 
-    // Priority 2: Starts with query (name, activity, space, RUT, ID, fecha)
     if (
       normResp.startsWith(normQ) ||
       normTipo.startsWith(normQ) ||
@@ -94,7 +189,6 @@ export function fuzzySearchReservations(
       continue;
     }
 
-    // Priority 3: Substring includes match
     if (
       normResp.includes(normQ) ||
       normTipo.includes(normQ) ||
@@ -106,18 +200,30 @@ export function fuzzySearchReservations(
     ) {
       exactMatches.push({ res: r, priority: 3 });
       exactMatchedIds.add(r.id);
+      continue;
+    }
+
+    if (isMultiToken && queryTokens.every((tok) => combined.includes(tok))) {
+      exactMatches.push({ res: r, priority: 4 });
+      exactMatchedIds.add(r.id);
     }
   }
 
   exactMatches.sort((a, b) => a.priority - b.priority);
   const prioritizedResults: Reservation[] = exactMatches.map((m) => m.res);
 
-  // 2. Fallback to Fuse.js for typo tolerance when exact/substring matches are limited
-  if (!isYearOrDateQuery && exactMatches.length < 25 && trimmed.length >= 3) {
-    const fuse = getReservationsFuse(reservations);
-    const fuseResults = fuse.search(trimmed);
+  // Fallback to Fuse.js for typo tolerance when exact/substring matches are limited.
+  if (!isYearOrDateQuery && exactMatches.length < 25 && trimmed.length >= 3 && !(isMultiToken && exactMatches.length > 0)) {
+    let fuseResults: { item: Reservation }[];
+    if (reservations.length > 300) {
+      const candidates = selectFuzzyCandidates(reservations, normQ);
+      fuseResults = candidates.length === 0 ? [] : new Fuse(candidates, defaultFuseOptions).search(trimmed);
+    } else {
+      fuseResults = getReservationsFuse(reservations).search(trimmed);
+    }
 
-    for (const match of fuseResults) {
+    for (let i = 0; i < fuseResults.length; i++) {
+      const match = fuseResults[i];
       if (!exactMatchedIds.has(match.item.id)) {
         prioritizedResults.push(match.item);
       }

@@ -1,4 +1,5 @@
 let isHydrated = false;
+let deletedRevision = 0;
 const inMemoryDeletedSet = new Set<string>();
 
 const isBrowser = (): boolean => typeof window !== 'undefined' && typeof localStorage !== 'undefined';
@@ -13,7 +14,12 @@ function hydrateIfNeeded(): void {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          parsed.forEach((id) => id && inMemoryDeletedSet.add(id));
+          parsed.forEach((id) => {
+            if (id) {
+              inMemoryDeletedSet.add(id);
+            }
+          });
+          if (inMemoryDeletedSet.size > 0) deletedRevision++;
         }
       }
     } catch (e) {
@@ -23,12 +29,29 @@ function hydrateIfNeeded(): void {
 }
 
 function persistToStorage(): void {
+  deletedRevision++;
   if (!isBrowser()) return;
   try {
     localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(inMemoryDeletedSet)));
   } catch (e) {
     console.warn('Error saving deleted IDs to localStorage', e);
   }
+}
+
+/**
+ * Returns the monotonic revision of the deleted-IDs store for cheap cache invalidation.
+ */
+export function getDeletedRevision(): number {
+  hydrateIfNeeded();
+  return deletedRevision;
+}
+
+/**
+ * Returns a read-only view of the deleted-IDs set without copying it on hot paths.
+ */
+export function getReadonlyDeletedIds(): ReadonlySet<string> {
+  hydrateIfNeeded();
+  return inMemoryDeletedSet;
 }
 
 /**

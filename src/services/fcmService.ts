@@ -8,8 +8,10 @@ import {
   orderBy,
   limit
 } from '../firebase/gateway';
-import { getFirebaseApp, getDb } from '../firebase/config';
+import * as firebaseConfigClient from '../firebase/config';
 import { getCurrentUser } from './authService';
+
+const getDb = () => firebaseConfigClient.getDb();
 
 let fcmRefreshListenersAttached = false;
 
@@ -158,7 +160,13 @@ export async function initializeFCM(
       return { success: true, token: fallbackToken };
     }
 
-    const app = getFirebaseApp();
+    const configAny = firebaseConfigClient as Record<string, any>;
+    const app =
+      typeof configAny.loadFirebaseApp === 'function'
+        ? await configAny.loadFirebaseApp()
+        : typeof configAny.getFirebaseApp === 'function'
+          ? configAny.getFirebaseApp()
+          : (await import('../firebase/appClient')).getFirebaseApp();
     messagingInstance = getMessaging(app);
 
     // 2. Register Service Worker

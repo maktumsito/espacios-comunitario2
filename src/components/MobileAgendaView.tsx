@@ -1,13 +1,14 @@
 // Limpieza: se retiraron únicamente imports sin referencias.
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import {
-  computeRoomDayFreeSlots,
+  computeAllRoomsDaySummary,
   filterEnabledSpaceReservations,
   formatDurationCompact,
   getEnabledSpaces,
   getRoomLiveStatus,
   hasEnabledSpace,
 } from '../utils/spaceAvailability';
+import { useReservationDateIndex } from '../utils/reservationIndex';
 import { VirtualCardGrid } from './common/VirtualCardGrid';
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from 'react';
 import { Reservation, SpaceInfo, SpaceBlock, SpaceRating } from '../types';
@@ -158,43 +159,44 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     return map;
   }, [ratings]);
 
-  // Generate 16-day window around selectedDate for swipeable horizontal day strip (-4 to +11 days)
+  const filteredIndex = useReservationDateIndex(reservations);
+  const allSourceReservations = allReservations || reservations;
+  const allIndex = useReservationDateIndex(allSourceReservations);
+
+  // Generate 16-day window around selectedDate using prebuilt O(1) date index
   const dayStripItems = useMemo(() => {
     const items = [];
     const base = new Date(selectedDate);
     base.setHours(12, 0, 0, 0);
-
-    const sourceReservations = allReservations || reservations;
-    // Pre-index counts per date for fast rendering
-    const countByDate = new Map<string, number>();
-    sourceReservations.forEach((r) => {
-      if (!r.fecha) return;
-      const isActiva = !r.estado || r.estado === 'activa';
-      if (isActiva) {
-        countByDate.set(r.fecha, (countByDate.get(r.fecha) || 0) + 1);
-      }
-    });
+    const todayIso = formatDateYYYYMMDD(new Date());
 
     for (let offset = -4; offset <= 11; offset++) {
       const d = new Date(base);
       d.setDate(d.getDate() + offset);
       const iso = formatDateYYYYMMDD(d);
-      const isToday = formatDateYYYYMMDD(new Date()) === iso;
-      const isSelected = selectedDayIso === iso;
-      const count = countByDate.get(iso) || 0;
+      const list = allIndex.get(iso);
+      let count = 0;
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const r = list[i];
+          if (r.fecha === iso && (!r.estado || r.estado === 'activa')) {
+            count++;
+          }
+        }
+      }
 
       items.push({
         date: d,
         iso,
         dayNum: d.getDate(),
         dayName: DAY_NAMES_SHORT[d.getDay()],
-        isToday,
-        isSelected,
+        isToday: todayIso === iso,
+        isSelected: selectedDayIso === iso,
         count
       });
     }
     return items;
-  }, [selectedDate, selectedDayIso, allReservations, reservations]);
+  }, [selectedDate, selectedDayIso, allIndex]);
 
   // Center selected day in horizontal scrollbar smoothly
   useEffect(() => {
@@ -205,18 +207,16 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     }
   }, [selectedDayIso]);
 
-  // Filter reservations for the selected day
+  // Filter reservations for the selected day from O(1) date index
   const dayReservations = useMemo(() => {
-    const source = reservations;
-    return source.filter((r) => {
-      if (r.fecha !== selectedDayIso) return false;
-      const isActiva = !r.estado || r.estado === 'activa';
-      return isActiva;
-    }).sort((a, b) => {
-      if (a.horaInicio !== b.horaInicio) return a.horaInicio < b.horaInicio ? -1 : 1;
-      return a.espacio.localeCompare(b.espacio);
-    });
-  }, [reservations, selectedDayIso]);
+    const dayBucket = filteredIndex.get(selectedDayIso) || [];
+    return dayBucket
+      .filter((r) => r.fecha === selectedDayIso && (!r.estado || r.estado === 'activa'))
+      .sort((a, b) => {
+        if (a.horaInicio !== b.horaInicio) return a.horaInicio < b.horaInicio ? -1 : 1;
+        return a.espacio.localeCompare(b.espacio);
+      });
+  }, [filteredIndex, selectedDayIso]);
 
   // Active space blocks for selected day
   const activeSpaceBlocksToday = useMemo(() => {
@@ -349,13 +349,14 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   const isTodayActive = selectedDayIso === formatDateYYYYMMDD(new Date());
 
   const freeSpacesToday = useMemo(() => {
-    const source = allReservations || reservations;
+    const daySource = allIndex.get(selectedDayIso) || [];
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
+    const summaries = computeAllRoomsDaySummary(spaces, selectedDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
     return spaces
       .map((space) => {
-        const summary = computeRoomDayFreeSlots(space.name, selectedDayIso, source, spaceBlocks, { minSlotMinutes: 30 });
-        const live = getRoomLiveStatus(space.name, selectedDayIso, nowMin, source, spaceBlocks);
+        const summary = summaries.get(space.name)!;
+        const live = getRoomLiveStatus(space.name, selectedDayIso, nowMin, daySource, spaceBlocks);
         return { space, summary, live };
       })
       .sort((a, b) => {
@@ -366,7 +367,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
         }
         return b.summary.freeMinutes - a.summary.freeMinutes;
       });
-  }, [spaces, selectedDayIso, allReservations, reservations, spaceBlocks, isTodayActive]);
+  }, [spaces, selectedDayIso, allIndex, spaceBlocks, isTodayActive]);
 
   const roomsWithFreeSlotsCount = useMemo(
     () => freeSpacesToday.filter((item) => item.summary.slots.length > 0).length,

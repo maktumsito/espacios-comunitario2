@@ -1,6 +1,6 @@
 import { normalizeSpaceName } from '../data/spacesData';
 import { Reservation, BookingConflict, SpaceBlock } from '../types';
-import { getDeletedIds } from './deletedReservationsStore';
+import { getReadonlyDeletedIds } from './deletedReservationsStore';
 
 // ==========================================
 // CONSTANTS & RULES
@@ -117,11 +117,11 @@ const INACTIVE_STATUSES = new Set([
  */
 export function isReservationActiveForAvailability(
   reservation?: Partial<Reservation> | null,
-  deletedIds?: Set<string>
+  deletedIds?: ReadonlySet<string>
 ): boolean {
   if (!reservation) return false;
 
-  const deletedSet = deletedIds || getDeletedIds();
+  const deletedSet = deletedIds || getReadonlyDeletedIds();
   if (reservation.id && deletedSet.has(reservation.id)) {
     return false;
   }
@@ -488,7 +488,7 @@ export function findReservationConflicts(
   const detectedConflicts: DetectedConflictDetail[] = [];
   if (!candidates || candidates.length === 0) return detectedConflicts;
 
-  const deletedSet = getDeletedIds();
+  const deletedSet = getReadonlyDeletedIds();
   const hasDeleted = deletedSet.size > 0;
   const excludeSet = options?.excludeReservationIds
     ? (options.excludeReservationIds instanceof Set ? options.excludeReservationIds : new Set(options.excludeReservationIds))
@@ -805,19 +805,17 @@ export function detectAllConflicts(reservations: readonly Reservation[]): Bookin
   const detectedConflicts: BookingConflict[] = [];
   if (!reservations || reservations.length < 2) return detectedConflicts;
 
-  const deletedSet = getDeletedIds();
+  const deletedSet = getReadonlyDeletedIds();
   const hasDeleted = deletedSet.size > 0;
 
-  // Pre-calculate date-bucketed slots directly to avoid repeated parsing and inner loop filtering
-  interface DaySlotItem {
+  interface RoomDaySlotItem {
     readonly res: Reservation;
     readonly slot: TimeIntervalSlot;
-    readonly normSpace: string;
-    readonly constituents: readonly string[];
+    readonly isMulti: boolean;
   }
 
-  // Partition by date so we only compare reservations active on the same date
-  const byDate = new Map<string, DaySlotItem[]>();
+  // Partition by date + constituent room so independent rooms never cross-compare.
+  const byRoomDay = new Map<string, RoomDaySlotItem[]>();
 
   const resLen = reservations.length;
   for (let rIdx = 0; rIdx < resLen; rIdx++) {
@@ -830,39 +828,43 @@ export function detectAllConflicts(reservations: readonly Reservation[]): Bookin
     const intervals = getTimeIntervalsForReservation(res);
     if (intervals.length === 0) continue;
 
-    const normSpace = normalizeSpace(res.espacio);
     const constituents = getConstituentSpaces(res.espacio);
+    if (constituents.length === 0) continue;
+    const isMulti = constituents.length > 1;
 
     for (let k = 0; k < intervals.length; k++) {
       const slot = intervals[k];
-      let list = byDate.get(slot.date);
-      if (!list) {
-        list = [];
-        byDate.set(slot.date, list);
+      for (let c = 0; c < constituents.length; c++) {
+        const key = `${slot.date}|${constituents[c]}`;
+        let list = byRoomDay.get(key);
+        if (!list) {
+          list = [];
+          byRoomDay.set(key, list);
+        }
+        list.push({ res, slot, isMulti });
       }
-      list.push({ res, slot, normSpace, constituents });
     }
   }
 
-  const processedPairs = new Set<string>();
+  const processedMultiPairs = new Set<string>();
 
-  byDate.forEach((dayItems, date) => {
-    const len = dayItems.length;
+  byRoomDay.forEach((items, key) => {
+    const len = items.length;
     if (len < 2) return;
 
-    // Sweep-line sort by startMin: enables O(N) early exit when slotB.startMin >= slotA.endMin
-    dayItems.sort((a, b) => a.slot.startMin - b.slot.startMin);
+    const date = key.slice(0, key.indexOf('|'));
+    // Sweep-line sort by startMin: enables early exit when slotB.startMin >= slotA.endMin
+    items.sort((a, b) => a.slot.startMin - b.slot.startMin);
 
     for (let i = 0; i < len; i++) {
-      const itemA = dayItems[i];
+      const itemA = items[i];
       const resA = itemA.res;
       const slotA = itemA.slot;
 
       for (let j = i + 1; j < len; j++) {
-        const itemB = dayItems[j];
+        const itemB = items[j];
         const slotB = itemB.slot;
 
-        // Sweep-line early exit: all subsequent items k > j have slotK.startMin >= slotB.startMin >= slotA.endMin
         if (slotB.startMin >= slotA.endMin) {
           break;
         }
@@ -870,32 +872,13 @@ export function detectAllConflicts(reservations: readonly Reservation[]): Bookin
         const resB = itemB.res;
         if (resA.id === resB.id) continue;
 
-        // Fast space conflict check using precomputed normalized names and constituents
-        let sharesSpace = itemA.normSpace === itemB.normSpace;
-        if (!sharesSpace) {
-          const cA = itemA.constituents;
-          const cB = itemB.constituents;
-          const lenA = cA.length;
-          const lenB = cB.length;
-          for (let a = 0; a < lenA; a++) {
-            const pA = cA[a];
-            for (let b = 0; b < lenB; b++) {
-              if (pA === cB[b]) {
-                sharesSpace = true;
-                break;
-              }
-            }
-            if (sharesSpace) break;
-          }
-        }
-
-        if (!sharesSpace) continue;
-
-        // Check interval overlap
         if (isTimeOverlapping(slotA.startMin, slotA.endMin, slotB.startMin, slotB.endMin)) {
-          const pairKey = resA.id < resB.id ? `${resA.id}_${resB.id}_${date}` : `${resB.id}_${resA.id}_${date}`;
-          if (processedPairs.has(pairKey)) continue;
-          processedPairs.add(pairKey);
+          // Only pairs where both bookings share multiple constituent rooms can appear in >1 room bucket.
+          if (itemA.isMulti && itemB.isMulti) {
+            const pairKey = resA.id < resB.id ? `${resA.id}_${resB.id}_${date}` : `${resB.id}_${resA.id}_${date}`;
+            if (processedMultiPairs.has(pairKey)) continue;
+            processedMultiPairs.add(pairKey);
+          }
 
           const overlapStart = Math.max(slotA.startMin, slotB.startMin);
           const overlapEnd = Math.min(slotA.endMin, slotB.endMin);

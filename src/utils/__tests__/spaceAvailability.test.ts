@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Reservation, SpaceBlock, SpaceInfo } from '../../types';
 import {
+  computeAllRoomsDaySummary,
   computeRoomDayFreeSlots,
   filterEnabledSpaceReservations,
   formatDurationCompact,
@@ -113,4 +114,36 @@ it('computes detailed room free gaps, occupancy percentage, and live status', ()
     status: 'maintenance',
     untilTime: '16:30',
   });
+});
+
+it('computeAllRoomsDaySummary matches computeRoomDayFreeSlots across shared, overnight, and blocked spaces', () => {
+  const fecha = '2026-11-10';
+  const catalog = [room('SALA 2'), room('SALA 3'), room('SALA 4'), room('AUDITORIO')];
+  const reservations: Reservation[] = [
+    {
+      id: 'shared-1', fecha, espacio: 'SALA 2 / SALA 3', horaInicio: '10:00', horaFin: '11:30',
+      responsable: 'Ana', tipoActividad: 'Taller', descripcion: 'Mix', actividadRecurrente: 'No', estado: 'activa',
+    },
+    {
+      id: 'overnight-1', fecha: '2026-11-09', espacio: 'SALA 3', horaInicio: '21:00', horaFin: '09:30',
+      terminaDiaSiguiente: true, responsable: 'Luis', tipoActividad: 'Ensayo', descripcion: 'Noche', actividadRecurrente: 'No', estado: 'activa',
+    },
+    {
+      id: 'cancelled-1', fecha, espacio: 'AUDITORIO', horaInicio: '09:00', horaFin: '12:00',
+      responsable: 'X', tipoActividad: 'Taller', descripcion: 'No activo', actividadRecurrente: 'No', estado: 'cancelada',
+    },
+  ];
+  const blocks: SpaceBlock[] = [
+    {
+      id: 'blk-1', espacio: 'SALA 4', fechaInicio: fecha, fechaFin: fecha,
+      horaInicio: '08:30', horaFin: '22:00', activo: true, todoElDia: true,
+      motivo: 'Mantención', descripcion: 'Todo el día', createdAt: '',
+    },
+  ];
+
+  const batch = computeAllRoomsDaySummary(catalog, fecha, reservations, blocks, { minSlotMinutes: 30 });
+  for (const sp of catalog) {
+    const single = computeRoomDayFreeSlots(sp.name, fecha, reservations, blocks, { minSlotMinutes: 30 });
+    expect(batch.get(sp.name)).toEqual(single);
+  }
 });

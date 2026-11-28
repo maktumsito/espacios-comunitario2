@@ -52,7 +52,7 @@ import {
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { validateStrictCalendarDate, clampAndFixCalendarDate } from '../utils/validationUtils';
-import { useReservationDateIndex } from '../utils/reservationIndex';
+import { getNextDayIsoString, useReservationDateIndex } from '../utils/reservationIndex';
 import { formatActivitiesCount } from '../utils/pluralUtils';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { canReplaceOccurrence } from '../utils/reservationReplacement';
@@ -301,22 +301,26 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   const TOTAL_MINUTES = TOTAL_HOURS * 60;
   const TOTAL_HEIGHT = TOTAL_HOURS * HOUR_HEIGHT;
 
-  // Calculate important reservations from 3 days prior
+  // Calculate important reservations across [selectedDate .. selectedDate + 3] in O(4 days) via date index
   const upcomingImportant3Days = useMemo(() => {
-    try {
-      const start = startOfDay(selectedDate);
-      const end = endOfDay(addDays(selectedDate, 3));
-      return reservations.filter((r) => {
-        if (r.importante !== 'Sí') return false;
-        if (!r.fecha) return false;
-        const rDate = parseISO(r.fecha);
-        if (isNaN(rDate.getTime())) return false;
-        return isWithinInterval(rDate, { start, end });
-      });
-    } catch {
-      return [];
+    const result: Reservation[] = [];
+    const seen = new Set<string>();
+    let cursor: string | null = dateStr;
+    for (let offset = 0; offset <= 3 && cursor; offset++) {
+      const list = reservationIndex.get(cursor);
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const r = list[i];
+          if (r.fecha === cursor && r.importante === 'Sí' && !seen.has(r.id)) {
+            seen.add(r.id);
+            result.push(r);
+          }
+        }
+      }
+      cursor = getNextDayIsoString(cursor);
     }
-  }, [reservations, selectedDate]);
+    return result;
+  }, [reservationIndex, dateStr]);
 
 
   // Fixed simulated current time for demo matching screenshot (15:06) or real local time

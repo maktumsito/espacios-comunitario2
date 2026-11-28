@@ -66,6 +66,40 @@ export interface CacheVersionMetadata {
 let inMemoryReservationsCache: Reservation[] | null = null;
 let inMemoryDataHash: string | null = null;
 let inMemoryLastFirestoreHash: string | null = null;
+let cachedFilteredCache: Reservation[] | null = null;
+let cachedFilteredSource: Reservation[] | null = null;
+let cachedFilteredDeletedRev = -1;
+let pendingLocalStorageWrite: { payload: Reservation[] } | null = null;
+let pendingLocalStorageTimer: ReturnType<typeof setTimeout> | null = null;
+let localStorageFlushListenerAttached = false;
+
+export function flushLocalCachePersistence(): void {
+  if (!pendingLocalStorageWrite) return;
+  const { payload } = pendingLocalStorageWrite;
+  pendingLocalStorageWrite = null;
+  if (pendingLocalStorageTimer) {
+    clearTimeout(pendingLocalStorageTimer);
+    pendingLocalStorageTimer = null;
+  }
+  if (!isBrowser) return;
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    cleanupLegacyStorageKeys();
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      console.warn('LocalStorage quota limit reached; dataset safely stored in IndexedDB and in-memory.');
+    }
+  }
+}
+
+function attachLocalStorageFlushListeners(): void {
+  if (!isBrowser || localStorageFlushListenerAttached || typeof window === 'undefined') return;
+  localStorageFlushListenerAttached = true;
+  window.addEventListener('pagehide', flushLocalCachePersistence);
+  window.addEventListener('beforeunload', flushLocalCachePersistence);
+}
 
 // ============================================================================
 // DETERMINISTIC DATA HASHING ENGINE (CYRB53)
@@ -150,6 +184,8 @@ export function compareReservationsByDate(a: Reservation, b: Reservation): numbe
 import {
   DELETED_IDS_KEY,
   getDeletedIds,
+  getDeletedRevision,
+  getReadonlyDeletedIds,
   recordDeletedId,
   recordDeletedIds,
   unrecordDeletedId,
@@ -429,10 +465,10 @@ function setLocalCacheMetadata(meta: CacheVersionMetadata): void {
  */
 export function isReservationExplicitlyDeleted(
   r: Partial<Reservation> | null | undefined,
-  deletedSet?: Set<string>
+  deletedSet?: ReadonlySet<string>
 ): boolean {
   if (!r) return true;
-  const set = deletedSet || getDeletedIds();
+  const set = deletedSet || getReadonlyDeletedIds();
   if (r.id && set.has(r.id)) return true;
   if ((r as any).eliminada === true) return true;
   if (r.solicitudEliminacion?.aprobada === true) return true;
@@ -445,13 +481,25 @@ export function isReservationExplicitlyDeleted(
  * Reads reservations from the versioned LocalStorage cache (with automatic legacy fallback & migration).
  */
 export function getLocalCache(): Reservation[] {
-  const deletedSet = getDeletedIds();
+  const deletedSet = getReadonlyDeletedIds();
+  const deletedRev = getDeletedRevision();
 
-  // Fast path: In-memory cache is valid
+  // Fast path: In-memory cache is valid and deleted-ID revision has not changed
   if (inMemoryReservationsCache !== null) {
-    return inMemoryReservationsCache.filter(
+    if (
+      cachedFilteredCache !== null &&
+      cachedFilteredSource === inMemoryReservationsCache &&
+      cachedFilteredDeletedRev === deletedRev
+    ) {
+      return cachedFilteredCache;
+    }
+    const filtered = inMemoryReservationsCache.filter(
       r => !isReservationExplicitlyDeleted(r, deletedSet)
     );
+    cachedFilteredSource = inMemoryReservationsCache;
+    cachedFilteredDeletedRev = deletedRev;
+    cachedFilteredCache = filtered;
+    return filtered;
   }
 
   if (!isBrowser) return [];
@@ -509,7 +557,8 @@ export function setLocalCache(
   options?: { lastFirestoreHash?: string | null; lastSyncTime?: number | null }
 ): void {
   try {
-    const deletedSet = getDeletedIds();
+    const deletedSet = getReadonlyDeletedIds();
+    const deletedRev = getDeletedRevision();
     const cleanData = data.filter(
       r => !isReservationExplicitlyDeleted(r, deletedSet)
     );
@@ -519,6 +568,9 @@ export function setLocalCache(
 
     // Update in-memory cache
     inMemoryReservationsCache = cleanData;
+    cachedFilteredSource = cleanData;
+    cachedFilteredDeletedRev = deletedRev;
+    cachedFilteredCache = cleanData;
     inMemoryDataHash = newDataHash;
     if (options?.lastFirestoreHash !== undefined) {
       inMemoryLastFirestoreHash = options.lastFirestoreHash;
@@ -544,16 +596,16 @@ export function setLocalCache(
     });
 
     if (isBrowser) {
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(localStoragePayload));
-      } catch (storageErr) {
-        // If quota exceeded, clear older legacy keys and attempt single retry
-        cleanupLegacyStorageKeys();
-        try {
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(localStoragePayload));
-        } catch {
-          console.warn('LocalStorage quota limit reached; dataset safely stored in IndexedDB and in-memory.');
-        }
+      pendingLocalStorageWrite = { payload: localStoragePayload };
+      if (cleanData.length > 500) {
+        // Offload multi-thousand-row JSON.stringify from synchronous click/save frame; flush on page unload.
+        attachLocalStorageFlushListeners();
+        if (pendingLocalStorageTimer) clearTimeout(pendingLocalStorageTimer);
+        pendingLocalStorageTimer = setTimeout(() => {
+          flushLocalCachePersistence();
+        }, 0);
+      } else {
+        flushLocalCachePersistence();
       }
     }
 

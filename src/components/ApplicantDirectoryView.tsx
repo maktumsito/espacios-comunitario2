@@ -1,5 +1,5 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useDeferredValue } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Reservation, SpaceRating, ApplicantSummary } from '../types';
 import {
@@ -38,6 +38,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   onNewReservationForApplicant
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [filterType, setFilterType] = useState<'all' | 'with_incidents' | 'with_letters' | 'high_usage'>('all');
   const [activityCategoryFilter, setActivityCategoryFilter] = useState<'all' | ApplicantActivityCategory>('all');
   const [selectedApplicant, setSelectedApplicant] = useState<ApplicantSummary | null>(null);
@@ -47,8 +48,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
     return buildApplicantSummaries(reservations, ratings);
   }, [reservations, ratings]);
 
-  // Filter list
+  // Filter list using deferred search term to keep keystrokes responsive at large dataset sizes
   const filteredSummaries = useMemo(() => {
+    const q = deferredSearchTerm.trim().toLowerCase();
     return allSummaries.filter((s) => {
       if (filterType === 'with_incidents' && s.incidentesCount === 0) return false;
       if (filterType === 'with_letters' && s.cartasAdjuntasCount === 0) return false;
@@ -61,8 +63,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
         }
       }
 
-      if (searchTerm) {
-        const q = searchTerm.toLowerCase();
+      if (q) {
         const matchName = s.responsable.toLowerCase().includes(q);
         const matchRut = (s.rut || '').toLowerCase().includes(q);
         const matchPhone = (s.telefonoContacto || '').toLowerCase().includes(q);
@@ -71,7 +72,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
       }
       return true;
     });
-  }, [allSummaries, filterType, activityCategoryFilter, searchTerm]);
+  }, [allSummaries, filterType, activityCategoryFilter, deferredSearchTerm]);
 
   // Virtualizer for smooth rendering of hundreds of applicants
   const directoryParentRef = useRef<HTMLDivElement>(null);

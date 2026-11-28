@@ -101,6 +101,14 @@ export function useReservationConflictResolution({
     return slots;
   },[isDuplicating,scheduleChanged,formData.fecha,formData.horaInicio,formData.horaFin,formData.espacio,formData.terminaDiaSiguiente,bookingMode,specificDates,generatedDates,isEditingRecurring,isEditingSingleOccurrence,editingReservation,updateScope,affectedReservations,allReservations,useCustomSchedulesPerDate,dateSchedules,useCustomSchedulesPerDay,daySchedules,enableSingleSecondSpace,singleSecondSpace,singleSecondStartTime,singleSecondEndTime,additionalSpaces,rangeStartDate,rangeEndDate]);
   const availabilityIndex = useMemo(()=>buildAvailabilityIndex(allReservations),[allReservations]);
+  const reservationsById = useMemo(() => {
+    const map = new Map<string, Reservation>();
+    for (let i = 0; i < allReservations.length; i++) {
+      const r = allReservations[i];
+      if (r?.id) map.set(r.id, r);
+    }
+    return map;
+  }, [allReservations]);
   const checkIndexedConflict: typeof checkSingleConflict = (candidate, _all, excluded, series) => {
     if (conflictReviewFrom && candidate.fecha && candidate.fecha < conflictReviewFrom) return [];
     if (editingReservation && !isDuplicating) {
@@ -109,7 +117,7 @@ export function useReservationConflictResolution({
         const matchedSlot = reviewSlots.find(slot => sameScheduleSlot(slot, candidate));
         if (!matchedSlot) return [];
         if (matchedSlot.sourceId) {
-          const orig = allReservations.find(r => r.id === matchedSlot.sourceId);
+          const orig = reservationsById.get(matchedSlot.sourceId);
           if (orig && isReservationActiveForAvailability(orig) && sameScheduleSlot(orig, candidate)) return [];
         }
       }
@@ -552,20 +560,31 @@ export function useReservationConflictResolution({
 
   // Comprehensive candidate conflict dates check across all booking modes
   const candidateConflictDates = useMemo<string[]>(() => {
-    const candidates=reviewSlots.map((slot,index)=>({...formData,...slot,id:slot.sourceId||`PREVIEW_${index}`,estado:'activa'} as Reservation));
+    const candidates=reviewSlots.map((slot,index)=>({
+      fecha: slot.fecha,
+      horaInicio: slot.horaInicio,
+      horaFin: slot.horaFin,
+      espacio: slot.espacio,
+      terminaDiaSiguiente: slot.terminaDiaSiguiente,
+      serieRecurrente: formData.serieRecurrente,
+      recurrenteId: formData.recurrenteId,
+      id: slot.sourceId||`PREVIEW_${index}`,
+      estado: 'activa'
+    } as Reservation));
     const existing=new Map<string,Reservation>();
     candidates.forEach(candidate=>getAvailabilityCandidates(availabilityIndex,candidate).forEach(r=>existing.set(r.id,r)));
     const changedCandidates = editingReservation && !isDuplicating
       ? candidates.filter((candidate, index) => {
           const sourceId = reviewSlots[index]?.sourceId;
-          const orig = sourceId ? allReservations.find(r => r.id === sourceId) : undefined;
+          const orig = sourceId ? reservationsById.get(sourceId) : undefined;
           return !orig || !isReservationActiveForAvailability(orig) || !sameScheduleSlot(orig, candidate);
         })
       : candidates;
     if (changedCandidates.length === 0) return [];
-    const unchangedCandidates = candidates.filter(c => !changedCandidates.includes(c));
+    const changedSet = new Set(changedCandidates);
+    const unchangedCandidates = candidates.filter(c => !changedSet.has(c));
     return [...new Set(findReservationConflicts(changedCandidates,[...existing.values(), ...unchangedCandidates],{excludeReservationIds,excludeSeriesId,allowCandidateSelfConflicts:false}).map(conflict=>conflict.fecha))].sort();
-  },[reviewSlots,availabilityIndex,excludeReservationIds,excludeSeriesId,editingReservation,isDuplicating,allReservations]);
+  },[reviewSlots,availabilityIndex,reservationsById,excludeReservationIds,excludeSeriesId,editingReservation,isDuplicating,formData.serieRecurrente,formData.recurrenteId]);
 
   return {
     reviewSlots,

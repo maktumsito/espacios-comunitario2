@@ -1,10 +1,12 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import {
-  computeRoomDayFreeSlots,
+  computeAllRoomsDaySummary,
   formatDurationCompact,
   getEnabledSpaces,
   getRoomLiveStatus,
 } from '../utils/spaceAvailability';
+import { getConstituentSpaces } from '../utils/conflictDetector';
+import { useReservationDateIndex } from '../utils/reservationIndex';
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import type { AuthUser } from '../services/authService';
 import { userCanEditReservations } from '../services/authService';
@@ -82,39 +84,80 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
     return now.getHours() * 60 + now.getMinutes();
   }, []);
 
+  const dateIndex = useReservationDateIndex(reservations);
+
+  const reservationsByRoom = useMemo(() => {
+    const map = new Map<string, Reservation[]>();
+    for (let i = 0; i < reservations.length; i++) {
+      const r = reservations[i];
+      const parts = getConstituentSpaces(r.espacio);
+      for (let c = 0; c < parts.length; c++) {
+        const room = parts[c];
+        let bucket = map.get(room);
+        if (!bucket) {
+          bucket = [];
+          map.set(room, bucket);
+        }
+        bucket.push(r);
+      }
+    }
+    return map;
+  }, [reservations]);
+
+  const allSpaceItems = useMemo(() => {
+    const dayBucket = dateIndex.get(selectedDateStr) || [];
+    const summaries = computeAllRoomsDaySummary(enabledSpaces, selectedDateStr, dayBucket, spaceBlocks, { minSlotMinutes: 30 });
+    return enabledSpaces.map((space) => {
+      const constituents = getConstituentSpaces(space.name);
+      let spaceReservations: Reservation[];
+      if (constituents.length <= 1) {
+        spaceReservations = reservationsByRoom.get(constituents[0] || space.name.toUpperCase()) || [];
+      } else {
+        const seen = new Set<string>();
+        spaceReservations = [];
+        for (let c = 0; c < constituents.length; c++) {
+          const list = reservationsByRoom.get(constituents[c]);
+          if (!list) continue;
+          for (let j = 0; j < list.length; j++) {
+            const row = list[j];
+            if (!seen.has(row.id)) {
+              seen.add(row.id);
+              spaceReservations.push(row);
+            }
+          }
+        }
+      }
+      const dayEvents = dayBucket
+        .filter((r) => r.fecha === selectedDateStr && doSpacesConflict(r.espacio, space.name) && isReservationActiveForAvailability(r))
+        .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
+      const summary = summaries.get(space.name)!;
+      const live = getRoomLiveStatus(space.name, selectedDateStr, nowMinutes, dayBucket, spaceBlocks);
+      return { space, spaceReservations, dayEvents, summary, live };
+    });
+  }, [enabledSpaces, dateIndex, reservationsByRoom, spaceBlocks, selectedDateStr, nowMinutes]);
+
   const enrichedSpaces = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return enabledSpaces
-      .map((space) => {
-        const spaceReservations = reservations.filter((r) => doSpacesConflict(r.espacio, space.name));
-        const dayEvents = spaceReservations
-          .filter((r) => r.fecha === selectedDateStr && isReservationActiveForAvailability(r))
-          .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
-        const summary = computeRoomDayFreeSlots(space.name, selectedDateStr, reservations, spaceBlocks, { minSlotMinutes: 30 });
-        const live = getRoomLiveStatus(space.name, selectedDateStr, nowMinutes, reservations, spaceBlocks);
-        return { space, spaceReservations, dayEvents, summary, live };
-      })
-      .filter(({ space, summary, live }) => {
-        if (selectedCategory !== 'ALL' && space.category !== selectedCategory) return false;
-        if (minCapacity > 0 && (space.capacity ?? 0) < minCapacity) return false;
-        if (onlyAvailable) {
-          if (isViewingToday ? live.status !== 'free' : summary.slots.length === 0) return false;
-        }
-        if (q && !space.name.toLowerCase().includes(q) && !space.description.toLowerCase().includes(q) && !space.category.toLowerCase().includes(q)) {
-          return false;
-        }
-        return true;
-      });
-  }, [enabledSpaces, reservations, spaceBlocks, selectedDateStr, nowMinutes, selectedCategory, minCapacity, onlyAvailable, isViewingToday, searchTerm]);
+    return allSpaceItems.filter(({ space, summary, live }) => {
+      if (selectedCategory !== 'ALL' && space.category !== selectedCategory) return false;
+      if (minCapacity > 0 && (space.capacity ?? 0) < minCapacity) return false;
+      if (onlyAvailable) {
+        if (isViewingToday ? live.status !== 'free' : summary.slots.length === 0) return false;
+      }
+      if (q && !space.name.toLowerCase().includes(q) && !space.description.toLowerCase().includes(q) && !space.category.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allSpaceItems, selectedCategory, minCapacity, onlyAvailable, isViewingToday, searchTerm]);
 
   const liveFreeCount = useMemo(
     () =>
-      enabledSpaces.filter((space) => {
-        const live = getRoomLiveStatus(space.name, selectedDateStr, nowMinutes, reservations, spaceBlocks);
-        const summary = computeRoomDayFreeSlots(space.name, selectedDateStr, reservations, spaceBlocks, { minSlotMinutes: 30 });
-        return isViewingToday ? live.status === 'free' : summary.slots.length > 0;
-      }).length,
-    [enabledSpaces, selectedDateStr, nowMinutes, reservations, spaceBlocks, isViewingToday]
+      allSpaceItems.reduce(
+        (acc, { summary, live }) => acc + ((isViewingToday ? live.status === 'free' : summary.slots.length > 0) ? 1 : 0),
+        0
+      ),
+    [allSpaceItems, isViewingToday]
   );
 
   const getIcon = (iconName: string) => {

@@ -33,6 +33,7 @@ const { gzipSync } = require('node:zlib');
         const rows=Array.from({length:count},(_,i)=>({id:`sample-${i}`,fecha:`2026-10-${String(5+i%20).padStart(2,'0')}`,horaInicio:`${String(8+i%12).padStart(2,'0')}:00`,horaFin:`${String(9+i%12).padStart(2,'0')}:00`,espacio:['GIMNASIO','SALA 2','SALA 3','AUDITORIO'][i%4],responsable:`Vecino González ${i}`,descripcion:`Taller comunitario ${i}`,tipoActividad:'Taller',actividadRecurrente:'No',estado:'activa',terminaDiaSiguiente:false,version:0}));
         localStorage.setItem('reservas_comunitarias_cache_v6',JSON.stringify(rows));
         localStorage.setItem('espacios_auth_user',JSON.stringify({username:'local-test',name:'Local Test',role:'Administrador',initials:'LT',canCreateReservations:true,canEditReservations:true,canDeleteReservations:true}));
+        localStorage.setItem('espacios_auth_token_v2','benchpayload.benchsig');
         localStorage.setItem('espacios_auth_session_expiry_v1',String(Date.now()+2*60*60*1000));
         localStorage.setItem('espacios_auth_session_start_v1',String(Date.now()));
         localStorage.setItem('app_view_preference','calendar');
@@ -63,7 +64,7 @@ const { gzipSync } = require('node:zlib');
       if(!await page.locator('#input-reserva-descripcion').isVisible())await page.locator('#toggle-wizard-mode-btn').click();
       await measured('typing',async()=> {const input=page.locator('#input-reserva-descripcion');await input.fill('Taller '+Math.random().toString(36).slice(2,8));});
       await page.getByRole('button',{name:'Cerrar modal',exact:true}).click();
-      const filterToggle=page.locator(width<768?'#btn-mobile-more-tools':'#btn-navbar-toggle-filters');
+      const filterToggle=page.locator(width<768?'#btn-mobile-more-tools':'#btn-agenda-filters');
       if(width>=768) {
         await filterToggle.click();
         await measured('search-ui',async()=> {await page.locator('#filter-search-input').fill('gonzalez 12');},async()=> {await page.locator('#filter-search-input').fill('');});

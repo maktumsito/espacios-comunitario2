@@ -45,6 +45,38 @@ export function getAgendaPeriodCount(
   return ids.size;
 }
 
+/**
+ * Counts unique reservations intersecting the visible period using a prebuilt date index.
+ * Avoids scanning all reservations on day/month navigation and tab switches.
+ */
+export function getAgendaPeriodCountFromIndex(
+  dateIndex: Map<string, Reservation[]>,
+  totalReservations: number,
+  view: ViewMode,
+  date: Date,
+): number {
+  if (!isAgendaView(view)) return totalReservations;
+  if (view !== "calendar") {
+    const dayKey = format(date, "yyyy-MM-dd");
+    return dateIndex.get(dayKey)?.length ?? 0;
+  }
+
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const monthPrefix = `${year}-${month < 10 ? "0" : ""}${month}-`;
+  const ids = new Set<string>();
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const list = dateIndex.get(`${monthPrefix}${d < 10 ? "0" : ""}${d}`);
+    if (!list) continue;
+    for (let i = 0; i < list.length; i++) {
+      ids.add(list[i].id);
+    }
+  }
+  return ids.size;
+}
+
 export function getAgendaPeriodLabel(view: ViewMode, date: Date): string {
   return isAgendaView(view)
     ? format(

@@ -3,10 +3,11 @@ import { Reservation } from '../types';
 import { timeToMinutes } from './conflictDetector';
 
 const nextDayCache = new Map<string, string | null>();
+const prevDayCache = new Map<string, string | null>();
 
-export function getNextDayIsoString(dateStr: string): string | null {
+function shiftIsoDay(dateStr: string, deltaDays: number, cache: Map<string, string | null>): string | null {
   const trimmed = dateStr.length === 10 ? dateStr : dateStr.trim();
-  const cached = nextDayCache.get(trimmed);
+  const cached = cache.get(trimmed);
   if (cached !== undefined) return cached;
 
   const parts = trimmed.split('-');
@@ -15,15 +16,24 @@ export function getNextDayIsoString(dateStr: string): string | null {
   const m = parseInt(parts[1], 10) - 1;
   const d = parseInt(parts[2], 10);
   if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
-  const date = new Date(y, m, d + 1, 12, 0, 0);
+  const date = new Date(y, m, d + deltaDays, 12, 0, 0);
   const nextY = date.getFullYear();
   const nextM = String(date.getMonth() + 1).padStart(2, '0');
   const nextD = String(date.getDate()).padStart(2, '0');
   const result = `${nextY}-${nextM}-${nextD}`;
-  if (nextDayCache.size < 1000) {
-    nextDayCache.set(trimmed, result);
+  if (cache.size < 1000) {
+    cache.set(trimmed, result);
   }
   return result;
+}
+
+export function getNextDayIsoString(dateStr: string): string | null {
+  return shiftIsoDay(dateStr, 1, nextDayCache);
+}
+
+/** Returns the previous calendar day formatted as YYYY-MM-DD, cached across calls. */
+export function getPrevDayIsoString(dateStr: string): string | null {
+  return shiftIsoDay(dateStr, -1, prevDayCache);
 }
 
 /**

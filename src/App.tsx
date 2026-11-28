@@ -1,7 +1,7 @@
 import { isSupportedBrowserSessionToken } from './services/browserSession';
 import { ReservationVisualsProvider } from './contexts/ReservationVisualsContext';
 import { NotificationPortal } from './components/common/NotificationPortal';
-import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Suspense, startTransition } from 'react';
 import { Reservation, ViewMode, FilterState, SpaceRating } from './types';
 import {
   saveReservation,
@@ -13,20 +13,19 @@ import {
 import { fetchReservationById } from './services/reservationService';
 import { queryReservationsBySeries } from './services/reservationService';
 import { getChileLocalDateString, parseDateToNoon } from './utils/dateUtils';
-import { computeRoomDayFreeSlots, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from './utils/spaceAvailability';
+import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from './utils/spaceAvailability';
 import { checkSingleConflict, findMaintenanceBlockConflicts, formatBlockConflictMessage } from './utils/conflictDetector';
 import { canReplaceOccurrence, setReplacementActive } from './utils/reservationReplacement';
 import { useReplacementReminders } from './hooks/useReplacementReminders';
 import { getDueReplacementReminders } from './utils/replacementReminders';
 import { isRecurringSeriesReservation } from './utils/recurringEdits';
 import { PendingReservationOperations } from './components/PendingReservationOperations';
-import { DeleteDayReservationsModal } from './components/DeleteDayReservationsModal';
-import { ReservationContextMenu, CalendarContextTarget } from './components/common/ReservationContextMenu';
+import type { CalendarContextTarget } from './components/common/ReservationContextMenu';
 import { getTopmostDialog } from './utils/dialogKeyboard';
 import { Navbar } from './components/Navbar';
 import { AgendaToolbar } from './components/AgendaToolbar';
-import { SpaceAvailabilityModal } from './components/SpaceAvailabilityModal';
-import { isAgendaView, getAgendaPeriodCount, getAgendaPeriodLabel } from './utils/agendaPeriod';
+import { isAgendaView, getAgendaPeriodCountFromIndex, getAgendaPeriodLabel } from './utils/agendaPeriod';
+import { useReservationDateIndex } from './utils/reservationIndex';
 import { FilterBar } from './components/FilterBar';
 import { getInitialViewMode, isMobileDevice, persistViewPreference } from './utils/deviceUtils';
 import { RevalidationBanner, CalendarSkeleton, TimelineSkeleton, ModalLoadingFallback } from './components/common/LoadingSkeleton';
@@ -101,6 +100,18 @@ const QuickCheckInModal = lazyWithRetry(
 const QuickRequestCreatorModal = lazyWithRetry(
   () => import('./components/QuickRequestCreatorModal').then((m) => ({ default: m.QuickRequestCreatorModal })),
   'QuickRequestCreatorModal'
+);
+const SpaceAvailabilityModal = lazyWithRetry(
+  () => import('./components/SpaceAvailabilityModal').then((m) => ({ default: m.SpaceAvailabilityModal })),
+  'SpaceAvailabilityModal'
+);
+const DeleteDayReservationsModal = lazyWithRetry(
+  () => import('./components/DeleteDayReservationsModal').then((m) => ({ default: m.DeleteDayReservationsModal })),
+  'DeleteDayReservationsModal'
+);
+const ReservationContextMenu = lazyWithRetry(
+  () => import('./components/common/ReservationContextMenu').then((m) => ({ default: m.ReservationContextMenu })),
+  'ReservationContextMenu'
 );
 
 // Code-split heavy views & modals with resilient lazyWithRetry to reduce initial bundle size and boost reliability
@@ -427,6 +438,9 @@ export default function App() {
   const enabledSpaces = useMemo(() => getEnabledSpaces(spaces), [spaces]);
   const agendaReservations = useMemo(() => filterEnabledSpaceReservations(filteredReservations, spaces), [filteredReservations, spaces]);
   const allAgendaReservations = useMemo(() => filterEnabledSpaceReservations(reservations, spaces), [reservations, spaces]);
+  const rawDateIndex = useReservationDateIndex(reservations);
+  const agendaDateIndex = useReservationDateIndex(agendaReservations);
+  const allAgendaDateIndex = useReservationDateIndex(allAgendaReservations);
   useEffect(() => {
     if (filters.espacio && !hasEnabledSpace(filters.espacio, spaces)) setFilters(previous => ({ ...previous, espacio: '' }));
   }, [filters.espacio, spaces, setFilters]);
@@ -453,9 +467,9 @@ export default function App() {
 
   // Global Keyboard Shortcuts (Ctrl+K, Cmd+K, '/', Alt+N)
   const visiblePeriodCounts = useMemo(() => ({
-    filtered: getAgendaPeriodCount(isAgendaView(currentView) ? agendaReservations : filteredReservations, currentView, selectedDailyDate),
-    all: getAgendaPeriodCount(isAgendaView(currentView) ? allAgendaReservations : reservations, currentView, selectedDailyDate),
-  }), [filteredReservations, reservations, agendaReservations, allAgendaReservations, currentView, selectedDailyDate]);
+    filtered: getAgendaPeriodCountFromIndex(agendaDateIndex, filteredReservations.length, currentView, selectedDailyDate),
+    all: getAgendaPeriodCountFromIndex(allAgendaDateIndex, reservations.length, currentView, selectedDailyDate),
+  }), [agendaDateIndex, allAgendaDateIndex, filteredReservations.length, reservations.length, currentView, selectedDailyDate]);
   const visiblePeriodLabel = getAgendaPeriodLabel(currentView, selectedDailyDate);
 
   const activeFiltersCount = useMemo(() => {
@@ -474,13 +488,31 @@ export default function App() {
   const dailyAvailabilityHint = useMemo(() => {
     if (!isAgendaView(currentView) || enabledSpaces.length === 0) return undefined;
     const dateStr = format(selectedDailyDate || new Date(), 'yyyy-MM-dd');
+    const dayReservations = rawDateIndex.get(dateStr) || [];
+    const summaries = computeAllRoomsDaySummary(enabledSpaces, dateStr, dayReservations, spaceBlocks, { minSlotMinutes: 30 });
     let roomsWithFreeSlots = 0;
     for (const sp of enabledSpaces) {
-      const summary = computeRoomDayFreeSlots(sp.name, dateStr, reservations, spaceBlocks, { minSlotMinutes: 30 });
-      if (summary.slots.length > 0) roomsWithFreeSlots++;
+      if ((summaries.get(sp.name)?.slots.length ?? 0) > 0) roomsWithFreeSlots++;
     }
     return `${roomsWithFreeSlots}/${enabledSpaces.length} salas con tramos libres`;
-  }, [currentView, enabledSpaces, selectedDailyDate, reservations, spaceBlocks]);
+  }, [currentView, enabledSpaces, selectedDailyDate, rawDateIndex, spaceBlocks]);
+
+  const handleClearGlobalFilters = useCallback(() => {
+    setFilters({
+      search: '',
+      espacio: '',
+      tipoActividad: '',
+      fechaDesde: '',
+      fechaHasta: '',
+      soloRecurrentes: false,
+      soloImportantes: false,
+      soloConTopamiento: false
+    });
+  }, [setFilters]);
+
+  const handleDailyDateChange = useCallback((date: Date) => {
+    setSelectedDailyDate(date);
+  }, []);
 
   useKeyboardShortcuts({
     enabled: Boolean(currentUser),
@@ -494,7 +526,7 @@ export default function App() {
     },
     onNavigateView: (view) => {
       persistViewPreference(view);
-      setCurrentView(view);
+      startTransition(() => setCurrentView(view));
     },
     onGoToday: () => setSelectedDailyDate(new Date()),
     isCommandPaletteOpen
@@ -758,12 +790,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (currentUser) {
-      const unsub = initNotificationListeners();
+    if (!currentUser) return;
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    const attach = () => {
+      if (cancelled) return;
+      unsub = initNotificationListeners();
+    };
+    const w = typeof window !== 'undefined' ? (window as any) : null;
+    if (w && typeof w.requestIdleCallback === 'function') {
+      const idleId = w.requestIdleCallback(attach, { timeout: 2500 });
       return () => {
-        unsub();
+        cancelled = true;
+        if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleId);
+        unsub?.();
       };
     }
+    const timer = setTimeout(attach, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      unsub?.();
+    };
   }, [currentUser]);
 
   const todayImportantSignature = useMemo(() => {
@@ -846,6 +894,21 @@ export default function App() {
       setIsPasswordPromptOpen(true);
     }
   }, [currentUser, setPendingAuthAction, setAuthActionDescription, setIsPasswordPromptOpen]);
+
+  const handleNavbarViewChange = useCallback((v: ViewMode) => {
+    persistViewPreference(v);
+    if (v === 'admin') {
+      requireAuth(() => startTransition(() => setCurrentView('admin')), 'acceder al panel de administración');
+    } else if (v === 'directory') {
+      setAdminSubTab('applicants');
+      requireAuth(() => startTransition(() => setCurrentView('admin')), 'acceder al registro de solicitantes');
+    } else if (v === 'maintenance') {
+      setAdminSubTab('maintenance');
+      requireAuth(() => startTransition(() => setCurrentView('admin')), 'acceder a mantención y bloqueos');
+    } else {
+      startTransition(() => setCurrentView(v));
+    }
+  }, [requireAuth]);
 
   // Reservation CRUD Operations Hook
   const {
@@ -1095,20 +1158,7 @@ export default function App() {
         isSidebarHidden={isSidebarHidden}
         onToggleSidebar={toggleSidebar}
         currentView={currentView}
-        onViewChange={(v) => {
-          persistViewPreference(v);
-          if (v === 'admin') {
-            requireAuth(() => setCurrentView('admin'), 'acceder al panel de administración');
-          } else if (v === 'directory') {
-            setAdminSubTab('applicants');
-            requireAuth(() => setCurrentView('admin'), 'acceder al registro de solicitantes');
-          } else if (v === 'maintenance') {
-            setAdminSubTab('maintenance');
-            requireAuth(() => setCurrentView('admin'), 'acceder a mantención y bloqueos');
-          } else {
-            setCurrentView(v);
-          }
-        }}
+        onViewChange={handleNavbarViewChange}
         onNewReservation={(!currentUser || userCanCreateReservations(currentUser)) ? () => {
           requireAuth(() => {
             if (!userCanCreateReservations(currentUser)) {
@@ -1281,14 +1331,18 @@ export default function App() {
             setIsDetailModalOpen(true);
           } : undefined}
         />}
-        {isSpaceAvailabilityOpen && <SpaceAvailabilityModal
-          initialDate={format(selectedDailyDate, 'yyyy-MM-dd')}
-          onClose={() => setIsSpaceAvailabilityOpen(false)}
-          onReserve={userCanCreateReservations(currentUser) ? params => {
-            setIsSpaceAvailabilityOpen(false);
-            openCreateModal(params);
-          } : undefined}
-        />}
+        {isSpaceAvailabilityOpen && (
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <SpaceAvailabilityModal
+              initialDate={format(selectedDailyDate, 'yyyy-MM-dd')}
+              onClose={() => setIsSpaceAvailabilityOpen(false)}
+              onReserve={userCanCreateReservations(currentUser) ? params => {
+                setIsSpaceAvailabilityOpen(false);
+                openCreateModal(params);
+              } : undefined}
+            />
+          </Suspense>
+        )}
         {/* Filter and Search Bar - Kept hidden by default, toggled via Navbar or active filter ribbon */}
         {currentView !== 'admin' && isFilterBarOpen && (
           <FilterBar
@@ -1489,8 +1543,10 @@ export default function App() {
         )}
 
         {isDeleteDayModalOpen && userCanDeleteReservations(currentUser) && (
-          <DeleteDayReservationsModal initialDate={format(selectedDailyDate, 'yyyy-MM-dd')}
-            onClose={() => setIsDeleteDayModalOpen(false)} onConfirm={handleDeleteDay} />
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <DeleteDayReservationsModal initialDate={format(selectedDailyDate, 'yyyy-MM-dd')}
+              onClose={() => setIsDeleteDayModalOpen(false)} onConfirm={handleDeleteDay} />
+          </Suspense>
         )}
 
         {currentView === 'calendar' && (
@@ -1509,11 +1565,13 @@ export default function App() {
                 isHistoricalLoading={isHistoricalLoading}
                 onNavigateToDay={(day) => {
                   setSelectedDailyDate(day);
-                  if (isMobileDevice()) {
-                    setCurrentView('mobile');
-                  } else {
-                    setCurrentView('daily');
-                  }
+                  startTransition(() => {
+                    if (isMobileDevice()) {
+                      setCurrentView('mobile');
+                    } else {
+                      setCurrentView('daily');
+                    }
+                  });
                 }}
                 onSelectReservation={handleCalendarSelectReservation}
                 onEditReservation={
@@ -1541,22 +1599,11 @@ export default function App() {
               conflictReservationIds={conflictReservationIds}
               globalFilters={filters}
               onFilterChange={setFilters}
-              onClearGlobalFilters={() =>
-                setFilters({
-                  search: '',
-                  espacio: '',
-                  tipoActividad: '',
-                  fechaDesde: '',
-                  fechaHasta: '',
-                  soloRecurrentes: false,
-                  soloImportantes: false,
-                  soloConTopamiento: false
-                })
-              }
+              onClearGlobalFilters={handleClearGlobalFilters}
               spaces={spaces}
               selectedDate={selectedDailyDate}
               initialDate={selectedDailyDate}
-              onDateChange={(date) => setSelectedDailyDate(date)}
+              onDateChange={handleDailyDateChange}
               spaceBlocks={spaceBlocks}
               onNavigateToMaintenance={() => {
                 setAdminSubTab('maintenance');
@@ -1633,7 +1680,7 @@ export default function App() {
               spaces={spaces}
               spaceBlocks={spaceBlocks}
               selectedDate={selectedDailyDate}
-              onDateChange={(date) => setSelectedDailyDate(date)}
+              onDateChange={handleDailyDateChange}
               onSelectReservation={(r) => {
                 setSelectedReservation(r);
                 setIsDetailModalOpen(true);
@@ -1882,7 +1929,8 @@ export default function App() {
 
       {/* Modals */}
       {contextMenuState && (
-        <ReservationContextMenu
+        <Suspense fallback={null}>
+          <ReservationContextMenu
           reservation={
             contextMenuState.reservation
               ? (reservations.find(r => r.id === contextMenuState.reservation?.id) || contextMenuState.reservation)
@@ -2007,6 +2055,7 @@ export default function App() {
               : undefined
           }
         />
+        </Suspense>
       )}
       {pendingSeriesMove && <Suspense fallback={<ModalLoadingFallback />}>
         <RecurringMoveScopeModal original={pendingSeriesMove.original} target={pendingSeriesMove.target}

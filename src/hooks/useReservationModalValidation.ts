@@ -23,6 +23,7 @@ import { sameScheduleSlot, type ScheduleSlot } from '../utils/recurringSchedule'
 import {
   findDailyBirthdayLimitViolations,
   formatBirthdayLimitMessage,
+  isBirthdayActivityType,
   type DailyBirthdayLimitViolation
 } from '../utils/birthdayLimit';
 
@@ -276,23 +277,35 @@ export function useReservationModalValidation({
   }, [preserveExistingSchedule, bookingMode, generateFullSeries, specificDates]);
 
   const birthdayLimitViolations = useMemo<DailyBirthdayLimitViolation[]>(() => {
+    if (!isBirthdayActivityType(formData.tipoActividad)) {
+      return [];
+    }
     const candidates: Partial<Reservation>[] =
       reviewSlots && reviewSlots.length > 0
         ? reviewSlots.map((slot, idx) => ({
-            ...formData,
             id: slot.sourceId || `CANDIDATE_SLOT_${idx}_${slot.fecha}`,
+            tipoActividad: formData.tipoActividad,
             fecha: slot.fecha,
             horaInicio: slot.horaInicio,
             horaFin: slot.horaFin,
             espacio: slot.espacio,
             terminaDiaSiguiente: slot.terminaDiaSiguiente,
+            serieRecurrente: formData.serieRecurrente,
+            recurrenteId: formData.recurrenteId,
             estado: formData.estado || 'activa',
           }))
         : formData.fecha
         ? [
             {
-              ...formData,
               id: editingReservation?.id || 'CANDIDATE_SINGLE',
+              tipoActividad: formData.tipoActividad,
+              fecha: formData.fecha,
+              horaInicio: formData.horaInicio,
+              horaFin: formData.horaFin,
+              espacio: formData.espacio,
+              terminaDiaSiguiente: formData.terminaDiaSiguiente,
+              serieRecurrente: formData.serieRecurrente,
+              recurrenteId: formData.recurrenteId,
               estado: formData.estado || 'activa',
             },
           ]
@@ -308,7 +321,20 @@ export function useReservationModalValidation({
     return findDailyBirthdayLimitViolations(candidates, allReservations, {
       excludeReservationIds,
     });
-  }, [reviewSlots, formData, editingReservation?.id, allReservations]);
+  }, [
+    reviewSlots,
+    formData.tipoActividad,
+    formData.fecha,
+    formData.horaInicio,
+    formData.horaFin,
+    formData.espacio,
+    formData.terminaDiaSiguiente,
+    formData.serieRecurrente,
+    formData.recurrenteId,
+    formData.estado,
+    editingReservation?.id,
+    allReservations
+  ]);
 
   const hasBirthdayLimitBlock = useMemo(() => {
     return Boolean(birthdayLimitViolations.length > 0 && !(allowBirthdayLimitOverride && isManagerUser));

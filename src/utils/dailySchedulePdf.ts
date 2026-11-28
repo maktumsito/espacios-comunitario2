@@ -136,22 +136,16 @@ export async function generateDailySchedulePdf(options: DailySchedulePdfOptions)
     targetDate = new Date();
   }
 
-  // Filter reservations for this exact date (excluding disabled-space-only reservations)
-  const filteredDailyReservations = filterEnabledSpaceReservations(reservations, spaces).filter((r) => {
-    if (!r.fecha || !isDispatchableReservation(r)) return false;
-    if (r.fecha !== dateStr) return false;
-    if (
-      selectedActivityTypes &&
-      !selectedActivityTypes.includes('ALL')
-    ) {
+  // Filter by exact date first to avoid scanning the full catalog on multi-thousand record sets
+  const dateMatching = reservations.filter((r) => {
+    if (!r.fecha || r.fecha !== dateStr || !isDispatchableReservation(r)) return false;
+    if (selectedActivityTypes && !selectedActivityTypes.includes('ALL')) {
       const actType = (r.tipoActividad || '').trim().toUpperCase();
-      const matches = selectedActivityTypes.some(
-        (t) => t.trim().toUpperCase() === actType
-      );
-      if (!matches) return false;
+      return selectedActivityTypes.some((t) => t.trim().toUpperCase() === actType);
     }
     return true;
   });
+  const filteredDailyReservations = filterEnabledSpaceReservations(dateMatching, spaces);
 
   // Calculate ordered space names (respecting space activation)
   const enabledSpaces = getEnabledSpaces(spaces);
@@ -206,24 +200,23 @@ export async function generateDailySchedulePdf(options: DailySchedulePdfOptions)
     }
   });
 
-  // Calculate important reservations (next 3 days window)
+  // Calculate important reservations (next 3 days window) using fast ISO string bounds
   let importantUpcomingReservations: Reservation[] = [];
   if (include3DaysImportant) {
     try {
-      const start = startOfDay(targetDate);
-      const end = endOfDay(addDays(targetDate, 3));
+      const startIso = format(startOfDay(targetDate), 'yyyy-MM-dd');
+      const endIso = format(addDays(startOfDay(targetDate), 3), 'yyyy-MM-dd');
       importantUpcomingReservations = reservations
         .filter((r) => {
           if (r.importante !== 'Sí') return false;
           if (r.estado === 'cancelada' || r.estado === 'rechazada' || (r as any).eliminada === true || r.reemplazadaPorReservaId) return false;
           if (!r.fecha) return false;
-          const rDate = parseISO(r.fecha);
-          if (isNaN(rDate.getTime())) return false;
-          return isWithinInterval(rDate, { start, end });
+          const fecha = r.fecha.length === 10 ? r.fecha : r.fecha.trim().slice(0, 10);
+          return fecha >= startIso && fecha <= endIso;
         })
         .sort((a, b) => {
-          if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
-          return (a.horaInicio || '').localeCompare(b.horaInicio || '');
+          if (a.fecha !== b.fecha) return a.fecha < b.fecha ? -1 : 1;
+          return (a.horaInicio || '') < (b.horaInicio || '') ? -1 : (a.horaInicio || '') > (b.horaInicio || '') ? 1 : 0;
         });
     } catch {
       importantUpcomingReservations = [];

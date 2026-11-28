@@ -343,8 +343,11 @@ export function registerDataApi(
     string,
     {
       docs: any[];
+      docsByteSize: number;
       version: string;
-      history: { baseVersion: string; version: string; upserts: any[]; removedIds: string[] }[];
+      history: { baseVersion: string; version: string; upserts: any[]; removedIds: string[]; bytes: number }[];
+      historyBytes: number;
+      cachedListenBuffer?: { version: string; content: Buffer; gzip?: Promise<Buffer> };
       lastUse: number;
       stop: () => void;
       ready: Promise<void>;
@@ -406,7 +409,9 @@ export function registerDataApi(
         let sequence = 0;
         view = {
           docs: [],
+          docsByteSize: 2,
           history: [],
+          historyBytes: 2,
           version: "",
           lastUse: Date.now(),
           stop: () => {},
@@ -458,12 +463,18 @@ export function registerDataApi(
             const ids = new Set(current.docs.map(doc => doc.id));
             const baseVersion = current.version;
             current.version = `${epoch}:${++sequence}`;
+            current.docsByteSize = Buffer.byteLength(JSON.stringify(current.docs));
+            current.cachedListenBuffer = undefined;
             if (baseVersion && body.light === true) {
-              current.history.push({ baseVersion, version: current.version, upserts,
-                removedIds: [...previous.keys()].filter(id => !ids.has(id)) });
-              // Bound history by both revisions and bytes for busy or large views.
-              while (current.history.length > 32 || Buffer.byteLength(JSON.stringify(current.history)) > 4_000_000)
-                current.history.shift();
+              const removedIds = [...previous.keys()].filter(id => !ids.has(id));
+              const entryBytes = Buffer.byteLength(JSON.stringify({ baseVersion, version: current.version, upserts, removedIds }));
+              current.history.push({ baseVersion, version: current.version, upserts, removedIds, bytes: entryBytes });
+              current.historyBytes += entryBytes;
+              // Bound history by both revisions and bytes without re-stringifying the entire history array.
+              while (current.history.length > 32 || (current.history.length > 0 && current.historyBytes > 4_000_000)) {
+                const dropped = current.history.shift();
+                if (dropped) current.historyBytes = Math.max(2, current.historyBytes - dropped.bytes);
+              }
             }
             ready();
           },
@@ -493,8 +504,8 @@ export function registerDataApi(
           }
           const delta = { baseVersion: body.version, upserts: [...upserts.values()], removedIds: [...removed],
             orderedIds: view.docs.map(doc => doc.id) };
-          if (Buffer.byteLength(JSON.stringify(delta)) < Buffer.byteLength(JSON.stringify(view.docs)))
-            return { version: view.version, delta };
+          if (Buffer.byteLength(JSON.stringify(delta)) < view.docsByteSize)
+            return { view, message: { version: view.version, delta } };
         }
       }
       const message =
@@ -504,19 +515,36 @@ export function registerDataApi(
               version: view.version,
               docs: view.docs,
             };
-      return message;
+      return { view, message };
   };
   app.post(
     "/api/data/listen",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const message = await readView(req.body, (req as any).user);
-      const content = Buffer.from(JSON.stringify(message) + "\n");
+      const { view, message } = await readView(req.body, (req as any).user);
+      let content: Buffer;
+      let precompressed: Buffer | undefined;
+      if ('docs' in message) {
+        if (!view.cachedListenBuffer || view.cachedListenBuffer.version !== view.version) {
+          const buf = Buffer.from(JSON.stringify(message) + "\n");
+          view.cachedListenBuffer = {
+            version: view.version,
+            content: buf,
+            gzip: buf.length > 2048 ? gzipAsync(buf) : undefined,
+          };
+        }
+        content = view.cachedListenBuffer.content;
+        if (view.cachedListenBuffer.gzip && req.acceptsEncodings('gzip', 'identity') === 'gzip') {
+          precompressed = await view.cachedListenBuffer.gzip;
+        }
+      } else {
+        content = Buffer.from(JSON.stringify(message) + "\n");
+      }
       res.set({
         "Cache-Control": "no-store",
         "Content-Type": "application/x-ndjson",
       });
-      await sendDataContent(req, res, content);
+      await sendDataContent(req, res, content, precompressed);
     }),
   );
   app.post('/api/data/listen-batch', sessions.requireAuth, wrap(async (req, res) => {
@@ -525,7 +553,10 @@ export function registerDataApi(
       throw new ApiFailure(400, 'Lote de consultas no válido.');
     }
     const results = await Promise.all(queries.map(async query => {
-      try { return await readView(query, (req as any).user); }
+      try {
+        const { message } = await readView(query, (req as any).user);
+        return message;
+      }
       catch (error: any) {
         const rawMsg = String(error?.message || '');
         const nativeCode = String(error?.code || '').toLowerCase().replace(/_/g, '-');

@@ -55,6 +55,10 @@ export function getDb(): Firestore {
 }
 
 let authInstance: Auth | null = null;
+export async function loadFirebaseApp() {
+  return getFirebaseApp();
+}
+
 export function getFirebaseAuth(): Auth {
   if (!authInstance) {
     authInstance = getAuth(getFirebaseApp());

@@ -86,4 +86,26 @@ describe('fuzzySearch', () => {
     expect(results.length).toBe(2);
     expect(results.map(r => r.id).sort()).toEqual(['res-exact-1', 'res-fuzzy-2']);
   });
+
+  it('supports multi-token queries across distinct fields and preserves typo tolerance at scale (>300 rows)', () => {
+    const multiToken = fuzzySearchReservations(sampleReservations, 'gonzalez auditorio');
+    expect(multiToken.length).toBe(1);
+    expect(multiToken[0].id).toBe('res-auditorio');
+
+    const bulk: Reservation[] = Array.from({ length: 600 }, (_, i) => ({
+      id: `bulk-${i}`,
+      espacio: i === 420 ? 'Auditorio Principal' : 'SALA 2',
+      fecha: '2026-10-15',
+      horaInicio: '10:00',
+      horaFin: '11:00',
+      responsable: `Vecino ${i}`,
+      tipoActividad: 'Taller',
+      descripcion: `Sesión comunitaria ${i}`,
+      actividadRecurrente: 'No',
+      estado: 'activa',
+    }));
+
+    const typoBulk = fuzzySearchReservations(bulk, 'auditoro');
+    expect(typoBulk.some((r) => r.id === 'bulk-420')).toBe(true);
+  });
 });
