@@ -991,7 +991,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       )}
 
       {/* 1. UNIFIED COMPACT HEADER & COMPARISON TOOLBAR */}
-      <section aria-label="Comparar espacios" className="agenda-controls relative z-30 bg-white border border-slate-200 rounded-xl px-2 py-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 shadow-2xs">
+      <section aria-label="Comparar espacios" className="agenda-controls soft-toolbar relative z-30 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         {/* Left Cluster: Date Navigator + Availability Quick Filters + Active Filter Pill */}
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {/* Unified Date Navigator */}
@@ -1379,7 +1379,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       )}
 
       {/* 2. MAIN HORIZONTAL/VERTICAL DAILY TIMETABLE GRID */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+      <div className="soft-card overflow-hidden">
         <div
           ref={scrollContainerRef}
           onScroll={() => {

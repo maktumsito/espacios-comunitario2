@@ -369,7 +369,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         </div>
       </aside>
 
-      <header className="no-print sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur-md text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-card)] bg-white/95 backdrop-blur-md text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
         <div className="mx-auto flex h-15 w-full max-w-[1680px] items-center justify-between gap-2 px-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             {onToggleSidebar && (
@@ -391,7 +391,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               </button>
             )}
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold lg:text-base">
+              <p className="truncate text-sm font-bold tracking-tight text-slate-900 lg:text-base">
                 <span className="lg:hidden">CCD Diaguitas</span>
                 <span className="hidden lg:inline">{isSidebarHidden ? "CCD Diaguitas" : pageTitle}</span>
               </p>
@@ -403,7 +403,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               <div
                 role="navigation"
                 aria-label="Navegación rápida de escritorio"
-                className="ml-3 hidden items-center gap-1 border-l border-slate-200 pl-3 lg:flex"
+                className="ml-3 hidden items-center gap-1 border-l border-slate-200/80 pl-3 lg:flex"
               >
                 {navItems.map(({ view, id, label, Icon, active, count }) => (
                   <button
@@ -412,12 +412,12 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                     type="button"
                     onClick={() => run(() => onViewChange(view))}
                     aria-current={active ? "page" : undefined}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${active ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${active ? "bg-blue-50/90 text-blue-700 ring-1 ring-blue-200/80 shadow-2xs" : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"}`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span>{label}</span>
                     {!!count && (
-                      <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
                         {count}
                       </span>
                     )}

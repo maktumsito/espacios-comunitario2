@@ -41,28 +41,28 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
   return (
     <section
       aria-label="Vistas de la agenda"
-      className="agenda-controls mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:px-3"
+      className="agenda-controls soft-toolbar mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 sm:px-4"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <h1 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
           Agenda
         </h1>
         {view !== "calendar" && onBackToMonth && (
           <button
             type="button"
             onClick={onBackToMonth}
-            className="inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+            className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
             title="Volver a la cuadrícula mensual (Alt+1)"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Mes</span>
           </button>
         )}
-        <p className="text-xs font-medium text-slate-600" aria-live="polite" aria-atomic="true">
+        <p className="text-xs font-medium text-slate-500" aria-live="polite" aria-atomic="true">
           {summary}
         </p>
         {availabilityHint && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
             <span>{availabilityHint}</span>
           </span>

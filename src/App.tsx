@@ -1270,9 +1270,9 @@ export default function App() {
           activeFiltersCount={activeFiltersCount}
           onToggleFilters={() => setIsFilterBarOpen(open => !open)}
           onOpenAvailability={() => setIsSpaceAvailabilityOpen(true)}
-          onPrevPeriod={currentView === 'daily' || currentView === 'timeline' ? undefined : () => setSelectedDailyDate(d => currentView === 'calendar' ? subMonths(d, 1) : subDays(d, 1))}
-          onNextPeriod={currentView === 'daily' || currentView === 'timeline' ? undefined : () => setSelectedDailyDate(d => currentView === 'calendar' ? addMonths(d, 1) : addDays(d, 1))}
-          onGoToday={currentView === 'daily' || currentView === 'timeline' ? undefined : () => setSelectedDailyDate(new Date())}
+          onPrevPeriod={undefined}
+          onNextPeriod={undefined}
+          onGoToday={undefined}
           onBackToMonth={currentView !== 'calendar' ? () => { persistViewPreference('calendar'); setCurrentView('calendar'); } : undefined}
           upcomingReplacementsCount={dueReplacements.length}
           onOpenUpcomingReplacement={dueReplacements.length > 0 ? () => {

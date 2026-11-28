@@ -7,7 +7,7 @@ import { computeRoomDayFreeSlots, filterEnabledSpaceReservations, formatDuration
 import { getChileanHolidayInfo, ChileanHoliday } from '../utils/holidayUtils';
 import { useReservationDateIndex } from '../utils/reservationIndex';
 import { getActiveWindowStartDate } from '../services/reservationService';
-import { getActivityColorText, formatDisplayTitle } from '../utils/reservationVisuals';
+import { formatDisplayTitle, ReservationTypeVisual } from '../utils/reservationVisuals';
 import {
   ChevronLeft,
   ChevronRight,
@@ -44,10 +44,10 @@ const ColorLegendBar: React.FC = () => {
     { label: 'Topamiento / Conflicto', color: '#e11d48', bg: '#fff1f2', border: '#fb7185' },
   ];
   return (
-    <details className="bg-white border border-slate-200 rounded-xl p-2 shadow-2xs">
-      <summary className="min-h-9 cursor-pointer py-2 text-sm font-medium text-slate-600">Colores por tipo de actividad</summary>
-      <div className="flex items-center justify-between flex-wrap gap-2 pt-2 text-sm">
-        <div className="flex items-center space-x-1.5 text-slate-500 font-bold shrink-0">
+    <details className="soft-toolbar px-3 py-1.5">
+      <summary className="min-h-8 cursor-pointer py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 select-none">Colores por tipo de actividad</summary>
+      <div className="flex items-center justify-between flex-wrap gap-2 pt-2 pb-1 text-sm border-t border-slate-100">
+        <div className="flex items-center space-x-1.5 text-slate-500 font-semibold text-xs shrink-0">
           <Sparkles className="w-3.5 h-3.5 text-blue-600" />
           <span>Código de Colores:</span>
         </div>
@@ -55,11 +55,11 @@ const ColorLegendBar: React.FC = () => {
           {items.map((item) => (
             <div
               key={item.label}
-              className="flex items-center space-x-1 px-2 py-0.5 rounded-md border text-xs font-semibold text-slate-900"
+              className="flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg border text-xs font-semibold text-slate-800"
               style={{ backgroundColor: item.bg, borderColor: item.border }}
             >
               <span
-                className="w-3 h-3 rounded-sm shrink-0"
+                className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: item.color }}
               />
               <span>{item.label}</span>
@@ -94,35 +94,35 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
   isHistoricalLoading
 }) => {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl px-3 sm:px-4 py-2 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-2">
+    <div className="soft-toolbar px-3.5 sm:px-4 py-2 flex flex-col sm:flex-row items-center justify-between gap-2">
       <div className="flex items-center space-x-2.5">
-        <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg border border-blue-100">
+        <div className="p-2 bg-blue-50/90 text-blue-600 rounded-xl border border-blue-100/80">
           <CalendarIcon className="w-4 h-4" />
         </div>
         <div>
           <div className="flex items-center space-x-2">
-            <h2 className="text-sm sm:text-base font-bold text-slate-900 capitalize leading-tight">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 capitalize leading-tight">
               {format(currentDate, 'MMMM yyyy', { locale: es })}
             </h2>
             {isHistoricalLoading && (
-              <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-semibold border border-blue-200 animate-pulse">
+              <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full font-semibold border border-blue-200 animate-pulse">
                 Sincronizando mes histórico...
               </span>
             )}
           </div>
-          <p className="text-[11px] text-slate-500">
-            Selecciona un día para ver todas sus actividades y reservar.
+          <p className="hidden sm:block text-xs text-slate-500">
+            Clic en un día para ver detalle · Doble clic para abrir cuadrícula horaria
           </p>
         </div>
       </div>
 
-      <div className="flex items-center space-x-1.5">
+      <div className="inline-flex items-center rounded-xl border border-slate-200/90 bg-slate-50/80 p-0.5 gap-0.5">
         <button
           type="button"
           id="btn-cal-prev-month"
           aria-label="Mes anterior"
           onClick={onPrevMonth}
-          className="min-h-11 min-w-11 p-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg border border-slate-200 shadow-xs transition cursor-pointer"
+          className="min-h-9 min-w-9 p-2 hover:bg-white text-slate-600 hover:text-slate-900 rounded-lg hover:shadow-2xs transition cursor-pointer flex items-center justify-center"
           title="Mes anterior"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -133,7 +133,7 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
           id="btn-cal-today"
           aria-label="Ir a la fecha de hoy"
           onClick={onToday}
-          className="min-h-11 px-3 py-2 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 rounded-lg border border-slate-200 shadow-xs transition cursor-pointer"
+          className="min-h-9 px-3 py-1.5 hover:bg-white text-xs font-bold text-slate-700 hover:text-blue-700 rounded-lg hover:shadow-2xs transition cursor-pointer"
         >
           Hoy
         </button>
@@ -143,7 +143,7 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
           id="btn-cal-next-month"
           aria-label="Mes siguiente"
           onClick={onNextMonth}
-          className="min-h-11 min-w-11 p-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg border border-slate-200 shadow-xs transition cursor-pointer"
+          className="min-h-9 min-w-9 p-2 hover:bg-white text-slate-600 hover:text-slate-900 rounded-lg hover:shadow-2xs transition cursor-pointer flex items-center justify-center"
           title="Mes siguiente"
         >
           <ChevronRight className="w-4 h-4" />
@@ -159,14 +159,14 @@ CalendarHeader.displayName = 'CalendarHeader';
  */
 const CalendarWeekDaysHeader = memo(() => {
   return (
-    <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/90 text-center text-xs font-bold text-slate-600 py-2">
+    <div className="grid grid-cols-7 border-b border-slate-200/80 bg-slate-50/70 text-center text-xs font-semibold text-slate-500 py-2">
       <div>Lun</div>
       <div>Mar</div>
       <div>Mié</div>
       <div>Jue</div>
       <div>Vie</div>
-      <div className="text-blue-600">Sáb</div>
-      <div className="text-blue-600">Dom</div>
+      <div className="text-blue-600/90">Sáb</div>
+      <div className="text-blue-600/90">Dom</div>
     </div>
   );
 });
@@ -174,7 +174,7 @@ CalendarWeekDaysHeader.displayName = 'CalendarWeekDaysHeader';
 
 interface CalendarEventTagProps {
   reservation: Reservation;
-  color: string;
+  visual: ReservationTypeVisual;
   onSelectReservation: (reserva: Reservation) => void;
 }
 
@@ -183,7 +183,7 @@ interface CalendarEventTagProps {
  */
 const CalendarEventTag = memo<CalendarEventTagProps>(({
   reservation,
-  color,
+  visual,
   onSelectReservation
 }) => {
   const [showTooltip, setShowTooltip] = useState(false);
@@ -206,12 +206,18 @@ const CalendarEventTag = memo<CalendarEventTagProps>(({
       onBlur={() => setShowTooltip(false)}
       onContextMenu={() => setShowTooltip(false)}
       aria-label={`Actividad: ${displayTitle} a las ${reservation.horaInicio} en ${formatDisplayTitle(reservation.espacio)}`}
-      className={`w-full text-left relative min-h-7 text-xs px-2 py-1 rounded-md truncate font-bold text-white flex items-center gap-1.5 shadow-sm transition-[filter,transform,box-shadow] hover:brightness-105 hover:shadow-md active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 cursor-pointer border border-black/10 ${
-        isCancelled ? 'opacity-50 line-through grayscale-[50%]' : ''
+      className={`w-full text-left relative min-h-7 text-xs px-2 py-1 rounded-md truncate font-semibold flex items-center gap-1.5 transition-[background-color,transform,box-shadow] hover:brightness-[0.98] hover:shadow-xs active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 cursor-pointer border ${
+        isCancelled ? 'opacity-55 line-through grayscale-[40%]' : ''
       }`}
-      style={{ backgroundColor: isCancelled ? '#64748b' : color, color: getActivityColorText(isCancelled ? '#64748b' : color) }}
+      style={{
+        backgroundColor: isCancelled ? '#f1f5f9' : visual.background,
+        borderColor: isCancelled ? '#cbd5e1' : visual.border,
+        borderLeftColor: isCancelled ? '#94a3b8' : visual.accent,
+        borderLeftWidth: '3.5px',
+        color: isCancelled ? '#64748b' : '#0f172a'
+      }}
     >
-      <span className="font-mono tabular-nums text-xs font-bold shrink-0">{reservation.horaInicio}</span>
+      <span className="font-mono tabular-nums text-xs font-bold text-slate-700 shrink-0">{reservation.horaInicio}</span>
       {reservation.solicitudEliminacion && !isCancelled && (
         <span className="shrink-0 text-xs" title="Solicitud de eliminación en espera">⏳</span>
       )}
@@ -400,26 +406,23 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
         {dayBlocks.slice(0, 1).map((block) => (
           <div
             key={block.id}
-            className="text-xs px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-bold flex items-center space-x-1 shadow-2xs truncate"
+            className="text-xs px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-300 border-l-[3.5px] border-l-amber-500 font-semibold flex items-center space-x-1 truncate"
             title={`Bloqueado por ${block.motivo}: ${block.espacio} (${block.todoElDia ? 'Todo el día' : `${block.horaInicio} - ${block.horaFin}`})`}
           >
-            <Hammer className="w-2.5 h-2.5 shrink-0" />
+            <Hammer className="w-2.5 h-2.5 shrink-0 text-amber-700" />
             <span className="truncate">{block.espacio}</span>
           </div>
         ))}
-        {dayReservations.slice(0, Math.max(0, 2 - dayBlocks.slice(0, 1).length)).map((res) => {
-          const color = getReservationTypeVisual(res).accent;
-          return (
-            <CalendarEventTag
-              key={res.id}
-              reservation={res}
-              color={color}
-              onSelectReservation={onSelectReservation}
-            />
-          );
-        })}
+        {dayReservations.slice(0, Math.max(0, 2 - dayBlocks.slice(0, 1).length)).map((res) => (
+          <CalendarEventTag
+            key={res.id}
+            reservation={res}
+            visual={getReservationTypeVisual(res)}
+            onSelectReservation={onSelectReservation}
+          />
+        ))}
         {dayReservations.length > Math.max(0, 2 - dayBlocks.slice(0, 1).length) && (
-          <div className="text-xs font-bold text-blue-700 bg-blue-50/90 border border-blue-200/80 px-1.5 py-0.2 rounded text-center truncate">
+          <div className="text-xs font-semibold text-blue-700 bg-blue-50/70 border border-blue-100 px-1.5 py-0.5 rounded-md text-center truncate">
             +{dayReservations.length - Math.max(0, 2 - dayBlocks.slice(0, 1).length)} más
           </div>
         )}
@@ -612,8 +615,8 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
   }, [onNavigateToDay, selectedDay]);
 
   return (
-    <div data-calendar-date={selectedDayStr} className="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-xs space-y-2.5">
-      <div className={`flex flex-col items-start justify-between gap-2 ${isExpanded ? 'pb-2.5 border-b border-slate-200' : ''}`}>
+    <div data-calendar-date={selectedDayStr} className="soft-card p-3 sm:p-3.5 space-y-2.5">
+      <div className={`flex flex-col items-start justify-between gap-2 ${isExpanded ? 'pb-2.5 border-b border-slate-100' : ''}`}>
         <div>
           <div className="flex items-center flex-wrap gap-2">
             <h3 className="text-sm font-bold text-slate-900 capitalize flex items-center gap-1.5">
@@ -950,10 +953,10 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start">
       {/* Month Grid */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      <div className="soft-card overflow-hidden">
         <CalendarWeekDaysHeader />
 
-        <div className="grid grid-cols-7 auto-rows-fr gap-px bg-slate-200">
+        <div className="grid grid-cols-7 auto-rows-fr gap-px bg-slate-200/75">
           {calendarDaysData.map((dayData) => (
             <CalendarDayCell
               key={dayData.dateStr}

@@ -83,7 +83,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
     <section
       id="reservation-filters"
       aria-label="Filtros de reservas"
-      className="mb-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+      className="soft-card mb-4 p-4 sm:p-5"
       onKeyDown={(event) => {
         if (
           event.key !== "Escape" ||

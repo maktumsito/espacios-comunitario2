@@ -32,7 +32,8 @@ it('uses the configured type color in the creation preview, calendar pill and le
   );
   const { rerender } = render(view(types));
   const pill = () => screen.getByRole('button', { name: 'Actividad: Yoga a las 10:00 en Sala 2' });
-  expect(pill().style.backgroundColor).toBe('rgb(18, 52, 86)');
+  expect(pill().style.borderLeftColor).toBe('rgb(18, 52, 86)');
+  expect(pill().style.backgroundColor).toBe('rgb(212, 218, 225)');
   const preview = screen.getByText(/Así se verá Charla en la agenda/);
   expect((preview.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(18, 52, 86)');
   expect((screen.getByText('Charla', { selector: 'div > span' }).previousElementSibling as HTMLElement).style.backgroundColor).toBe('rgb(18, 52, 86)');
@@ -41,7 +42,8 @@ it('uses the configured type color in the creation preview, calendar pill and le
   fireEvent.click(pill());
   expect(select).toHaveBeenCalledExactlyOnceWith(reservation);
   rerender(view([{ ...types[0], color: '#654321' }, types[1]]));
-  expect(pill().style.backgroundColor).toBe('rgb(101, 67, 33)');
+  expect(pill().style.borderLeftColor).toBe('rgb(101, 67, 33)');
+  expect(pill().style.backgroundColor).toBe('rgb(227, 221, 215)');
   expect((preview.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(101, 67, 33)');
 });
 

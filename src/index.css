@@ -26,26 +26,26 @@
   font-family: var(--font-sans);
   color-scheme: light;
 
-  /* Soft UI Design System Tokens */
-  --bg-main: #F5F7FA;
+  /* Soft Institucional Unified Design System Tokens */
+  --bg-main: #F4F6FA;
   --surface-card: #FFFFFF;
-  --surface-subtle: #EEF2F6;
+  --surface-subtle: #EEF2F7;
   --surface-hover: #F8FAFC;
   --border-subtle: #E2E8F0;
-  --border-card: #E5E9F0;
-  --text-primary: #28323C;
-  --text-secondary: #5F6B7A;
-  --text-muted: #8E9BAA;
-  --color-primary-brand: #315CB8;
-  --color-primary-light: #EBF1FA;
+  --border-card: #E3E8F0;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --color-primary-brand: #2563EB;
+  --color-primary-light: #EFF6FF;
   --color-accent-amber: #D97706;
   --color-accent-emerald: #059669;
-  --color-accent-rose: #DC2626;
+  --color-accent-rose: #E11D48;
 
   /* Free-Space & Occupancy Semantic Tokens */
   --avail-free-bg: #ECFDF5;
   --avail-free-bg-hover: #D1FAE5;
-  --avail-free-border: #6EE7B7;
+  --avail-free-border: #A7F3D0;
   --avail-free-text: #065F46;
   --avail-busy-bg: #FFF1F2;
   --avail-busy-border: #FECDD3;
@@ -54,12 +54,18 @@
   --avail-maint-border: #FDE68A;
   --avail-maint-text: #92400E;
 
-  --shadow-soft-card: 0 4px 14px 0 rgba(20, 30, 50, 0.04), 0 1px 3px 0 rgba(20, 30, 50, 0.02);
-  --shadow-soft-elevated: 0 8px 28px -4px rgba(49, 92, 184, 0.08), 0 2px 8px -2px rgba(20, 30, 50, 0.03);
-  --shadow-soft-hover: 0 10px 25px -3px rgba(49, 92, 184, 0.12), 0 4px 10px -2px rgba(20, 30, 50, 0.04);
+  --shadow-soft-card: 0 2px 10px -2px rgba(15, 23, 42, 0.04), 0 1px 2px 0 rgba(15, 23, 42, 0.02);
+  --shadow-soft-elevated: 0 10px 28px -6px rgba(37, 99, 235, 0.08), 0 2px 8px -2px rgba(15, 23, 42, 0.04);
+  --shadow-soft-hover: 0 8px 22px -4px rgba(37, 99, 235, 0.10), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
 }
 
-/* Soft UI utility classes */
+/* Soft Institucional utility classes */
+.soft-toolbar {
+  background-color: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--border-card);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-soft-card);
+}
 .soft-card {
   background-color: var(--surface-card);
   border: 1px solid var(--border-card);
