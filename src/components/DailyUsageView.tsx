@@ -995,7 +995,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         {/* Left Cluster: Date Navigator + Availability Quick Filters + Active Filter Pill */}
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {/* Unified Date Navigator */}
-          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
+          <div className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
             <button
               id="btn-schedule-prev"
               type="button"
@@ -1007,7 +1007,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
 
-            <span className="px-1.5 text-xs font-bold text-slate-800 capitalize whitespace-nowrap">
+            <span className="w-20 shrink-0 px-1.5 text-center text-xs font-bold text-slate-800 capitalize whitespace-nowrap">
               {format(selectedDate, "EEEE", { locale: es })}
             </span>
 
