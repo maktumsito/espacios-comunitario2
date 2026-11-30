@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { EquipmentItem, ReservationEquipmentRequest, Reservation } from '../types';
 import { calculateEquipmentAvailability } from '../services/equipmentService';
-import { timeToMinutes } from '../utils/conflictDetector';
+import { getNextDayIso, timeToMinutes } from '../utils/conflictDetector';
 import {
   Video,
   Presentation,
@@ -31,6 +31,7 @@ interface EquipmentSelectorProps {
   equipmentList: EquipmentItem[];
   selectedEquipment: ReservationEquipmentRequest[];
   onChange: (items: ReservationEquipmentRequest[]) => void;
+  terminaDiaSiguiente?: boolean;
   excludeReservationId?: string;
   disabled?: boolean;
   defaultExpanded?: boolean;
@@ -60,6 +61,7 @@ export const EquipmentSelector: React.FC<EquipmentSelectorProps> = ({
   equipmentList,
   selectedEquipment,
   onChange,
+  terminaDiaSiguiente = false,
   excludeReservationId,
   disabled = false,
   defaultExpanded = false
@@ -71,17 +73,54 @@ export const EquipmentSelector: React.FC<EquipmentSelectorProps> = ({
   const startMin = timeToMinutes(startTime);
   const endMin = timeToMinutes(endTime);
 
-  // Calculate live availability on the fly
+  // Calculate live availability on the fly (including post-midnight hours when overnight)
   const availability = useMemo(() => {
-    return calculateEquipmentAvailability(
+    const isOvernight = Boolean(terminaDiaSiguiente) || endMin < startMin;
+    if (!isOvernight) {
+      return calculateEquipmentAvailability(
+        date,
+        startMin,
+        endMin,
+        allReservations,
+        equipmentList,
+        excludeReservationId
+      );
+    }
+    const day1 = calculateEquipmentAvailability(
       date,
       startMin,
+      24 * 60,
+      allReservations,
+      equipmentList,
+      excludeReservationId
+    );
+    const day2 = calculateEquipmentAvailability(
+      getNextDayIso(date),
+      0,
       endMin,
       allReservations,
       equipmentList,
       excludeReservationId
     );
-  }, [date, startMin, endMin, allReservations, equipmentList, excludeReservationId]);
+    const day2ById = new Map(day2.map((entry) => [entry.item.id, entry]));
+    return day1.map((entry) => {
+      const nextEntry = day2ById.get(entry.item.id);
+      if (!nextEntry) return entry;
+      const availableQuantity = Math.min(entry.availableQuantity, nextEntry.availableQuantity);
+      const usedQuantity = Math.max(entry.usedQuantity, nextEntry.usedQuantity);
+      const occupyingById = new Map<string, (typeof entry.occupyingReservations)[number]>();
+      for (const occ of [...entry.occupyingReservations, ...nextEntry.occupyingReservations]) {
+        occupyingById.set(occ.reservationId, occ);
+      }
+      return {
+        ...entry,
+        usedQuantity,
+        availableQuantity,
+        isAvailable: availableQuantity > 0,
+        occupyingReservations: [...occupyingById.values()]
+      };
+    });
+  }, [date, startMin, endMin, terminaDiaSiguiente, allReservations, equipmentList, excludeReservationId]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();

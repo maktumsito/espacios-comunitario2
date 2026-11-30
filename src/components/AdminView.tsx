@@ -31,6 +31,10 @@ import {
   checkActivityTypeDependencies,
   checkEquipmentDependencies
 } from '../utils/referentialIntegrity';
+import {
+  evaluateEquipmentStockReduction,
+  evaluateSpaceCapacityReduction
+} from '../utils/businessRulesEngine';
 
 const MaintenanceDashboardView = lazyWithRetry(
   () => import('./MaintenanceDashboardView').then(m => ({ default: m.MaintenanceDashboardView })),
@@ -373,6 +377,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
         isCustom: true
       };
 
+      const stockCheck = evaluateEquipmentStockReduction(
+        finalItem,
+        finalItem.totalQuantity,
+        reservations || [],
+        effectiveEquipment
+      );
+      if (!stockCheck.allowed) {
+        setEquipmentFormError(
+          stockCheck.message ||
+            'El stock no puede reducirse por debajo de lo ya comprometido en reservas activas.'
+        );
+        return;
+      }
+
       if (onSaveEquipment) {
         await onSaveEquipment(finalItem);
       } else {
@@ -403,6 +421,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (!beginAdminOperation()) { return; }
     try {
       const newQty = Math.max(0, item.totalQuantity + delta);
+      if (delta < 0) {
+        const stockCheck = evaluateEquipmentStockReduction(
+          item,
+          newQty,
+          reservations || [],
+          effectiveEquipment
+        );
+        if (!stockCheck.allowed) {
+          reportAdminError(
+            new Error(
+              stockCheck.message ||
+                'No es posible reducir el stock por debajo de reservas activas comprometidas.'
+            )
+          );
+          return;
+        }
+      }
       const updated: EquipmentItem = { ...item, totalQuantity: newQty };
       if (onSaveEquipment) {
         await onSaveEquipment(updated);
@@ -2169,6 +2204,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           >
             <MaintenanceDashboardView
               blocks={spaceBlocks || []}
+              reservations={reservations || []}
               availableSpaces={spaces}
               onSaveBlock={onSaveBlock || (async () => {})}
               onSaveBlocksBatch={onSaveBlocksBatch}
@@ -2613,6 +2649,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             <form onSubmit={handleSaveSpaceSubmit} className="space-y-4">
               <AdminFormError message={spaceFormError} />
+              {isSpaceFormOpen && spaceForm.name.trim() && spaceForm.capacity !== undefined && (() => {
+                const capImpact = evaluateSpaceCapacityReduction(
+                  { ...spaceForm, name: spaceForm.name.trim().toUpperCase() },
+                  Number(spaceForm.capacity),
+                  reservations || []
+                );
+                return capImpact.hasImpact ? (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] font-semibold text-amber-900">
+                    {capImpact.message}
+                  </div>
+                ) : null;
+              })()}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Nombre del Espacio *

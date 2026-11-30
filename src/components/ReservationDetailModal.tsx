@@ -56,6 +56,7 @@ import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { ConfirmationModal } from './common/ConfirmationModal';
 import { BaseModal } from './common/BaseModal';
 import { canReplaceOccurrence } from '../utils/reservationReplacement';
+import { canRecordAttendance, normalizeLifecycleState } from '../utils/businessRulesEngine';
 
 
 interface ReservationDetailModalProps {
@@ -207,9 +208,12 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
         }
       });
     } else {
+      const attendanceNotice = reservation.realizada === 'Sí'
+        ? '\n\nAtención: Esta actividad ya registra asistencia confirmada. Al cancelarla dejará de contabilizarse en los indicadores activos.'
+        : '';
       openConfirm({
         title: '¿Cancelar esta reserva?',
-        message: `La actividad ${scheduleSummary} se marcará como cancelada en el historial y su horario quedará liberado de inmediato para nuevas reservas.`,
+        message: `La actividad ${scheduleSummary} se marcará como cancelada en el historial y su horario quedará liberado de inmediato para nuevas reservas.${attendanceNotice}`,
         confirmLabel: 'Cancelar esta reserva',
         variant: 'warning',
         onConfirm: async () => {
@@ -249,9 +253,24 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: typeVisual.accent }} />
                   <span>{typeVisual.label}</span>
                 </span>
-                {reservation.estado !== 'cancelada' && (
+                {normalizeLifecycleState(reservation.estado) === 'activa' && (
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                     ✓ Confirmada
+                  </span>
+                )}
+                {normalizeLifecycleState(reservation.estado) === 'cancelada' && (
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    Cancelada
+                  </span>
+                )}
+                {normalizeLifecycleState(reservation.estado) === 'rechazada' && (
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">
+                    Rechazada
+                  </span>
+                )}
+                {normalizeLifecycleState(reservation.estado) === 'eliminada' && (
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300">
+                    Eliminada
                   </span>
                 )}
                 {reservation.importante === 'Sí' && (
@@ -1045,7 +1064,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                       {savingReplacement ? 'Guardando…' : replacementActive ? 'Desactivar reemplazo' : 'Reactivar reemplazo'}
                     </button>
                   )}
-                  {onOpenCheckIn && (
+                  {onOpenCheckIn && canRecordAttendance(reservation).allowed && (
                     <button
                       id="btn-detail-checkin"
                       type="button"

@@ -1,7 +1,8 @@
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { ModalOverlay } from './common/ModalOverlay';
 import React, { useState, useMemo, useRef } from 'react';
-import { SpaceBlock, SpaceInfo } from '../types';
+import { SpaceBlock, SpaceInfo, Reservation } from '../types';
+import { evaluateMaintenanceBlockImpact } from '../utils/businessRulesEngine';
 import { SPACES_LIST } from '../data/spacesData';
 import { X, AlertTriangle, Check, Hammer, Repeat } from 'lucide-react';
 import { format, parseISO, addMonths, addDays, getDay, isAfter } from 'date-fns';
@@ -27,6 +28,7 @@ interface SpaceBlockModalProps {
   defaultSpace?: string;
   defaultDate?: string;
   availableSpaces?: SpaceInfo[];
+  reservations?: Reservation[];
 }
 
 export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
@@ -37,7 +39,8 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
   editingBlock,
   defaultSpace,
   defaultDate,
-  availableSpaces
+  availableSpaces,
+  reservations = []
 }) => {
   const spacesList = useMemo(() => {
     const catalog = availableSpaces && availableSpaces.length > 0 ? availableSpaces : SPACES_LIST;
@@ -115,6 +118,49 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
     }
     return dates;
   }, [esRecurrente, fechaInicio, fechaFinRecurrencia, diasSemana]);
+
+  const impactAnalysis = useMemo(() => {
+    if (!espacio || reservations.length === 0) {
+      return { affectedCount: 0, conflicts: [] };
+    }
+    const candidateDates = esRecurrente && previewRecurringDates.length > 0
+      ? previewRecurringDates
+      : [fechaInicio];
+    const allConflicts = candidateDates.flatMap((d) =>
+      evaluateMaintenanceBlockImpact(
+        {
+          id: editingBlock?.id || 'DRAFT_BLOCK',
+          espacio,
+          fechaInicio: d,
+          fechaFin: esRecurrente ? d : (fechaFin || d),
+          motivo,
+          todoElDia,
+          horaInicio,
+          horaFin,
+          bloquearSubEspacios,
+          activo: true
+        },
+        reservations
+      ).conflicts
+    );
+    return {
+      affectedCount: allConflicts.length,
+      conflicts: allConflicts
+    };
+  }, [
+    espacio,
+    reservations,
+    esRecurrente,
+    previewRecurringDates,
+    fechaInicio,
+    fechaFin,
+    editingBlock?.id,
+    motivo,
+    todoElDia,
+    horaInicio,
+    horaFin,
+    bloquearSubEspacios
+  ]);
 
   if (!isOpen) return null;
 
@@ -569,6 +615,29 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
               Inhabilitar también divisiones internas o salas contiguas compuestas
             </span>
           </label>
+
+          {impactAnalysis.affectedCount > 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5 text-xs text-amber-950">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Este bloqueo impactará {impactAnalysis.affectedCount} reserva(s) activa(s) existente(s)
+                </span>
+              </div>
+              <ul className="space-y-0.5 text-[11px] text-amber-900 list-disc pl-4">
+                {impactAnalysis.conflicts.slice(0, 3).map((c) => (
+                  <li key={`${c.reserva.id}-${c.fecha}`}>
+                    {formatDateDDMMYYYY(c.fecha)} · {c.horaInicio}–{c.horaFin} · {c.reserva.tipoActividad} ({c.reserva.responsable})
+                  </li>
+                ))}
+              </ul>
+              {impactAnalysis.affectedCount > 3 && (
+                <p className="text-[10.5px] font-semibold text-amber-800">
+                  ...y {impactAnalysis.affectedCount - 3} reserva(s) más. Revisa la pestaña de Conflictos tras guardar.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Modal Footer Buttons */}
           <div className="pt-3 border-t border-slate-200 flex items-center justify-end space-x-2">

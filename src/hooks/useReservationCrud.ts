@@ -3,8 +3,13 @@ import { getDraftStorageKey, removeStoredDraft } from './useReservationAutosave'
 import type { DeleteScope } from '../types';
 import { useCallback, useRef } from 'react';
 import { addWeeks, format, parseISO } from 'date-fns';
-import { Reservation, BatchUpdateInfo, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
-import { normalizeSpaceName } from '../data/spacesData';
+import { Reservation, BatchUpdateInfo, isSingleDayMultiSpaceReservation, SpaceBlock, SpaceInfo, EquipmentItem } from '../types';
+import { normalizeSpaceName, SPACES_LIST } from '../data/spacesData';
+import {
+  canRecordAttendance,
+  canRequestDeletion,
+  validateReservationBusinessRules
+} from '../utils/businessRulesEngine';
 import { buildReplacementBatch, preserveReplacementExceptions } from '../utils/reservationReplacement';
 import { buildMergedReservation } from '../utils/mergeReservations';
 import { applyChangedSeriesFields, scopedScheduleSlots } from '../utils/recurringSchedule';
@@ -43,6 +48,7 @@ import { getTimeIntervalsForReservation } from '../utils/conflictDetector';
 import { findMaintenanceBlockConflicts, formatBlockConflictMessage } from '../utils/conflictDetector';
 import {
   AuthUser,
+  isCoordinatorOrAdmin,
   userCanCreateReservations,
   userCanEditReservations,
   userCanDeleteReservations
@@ -50,6 +56,8 @@ import {
 
 export interface UseReservationCrudProps {
   spaceBlocks?: readonly SpaceBlock[];
+  spaces?: readonly SpaceInfo[];
+  equipmentList?: readonly EquipmentItem[];
   reservations: Reservation[];
   setReservations: React.Dispatch<React.SetStateAction<Reservation[]>>;
   currentUser: AuthUser | null;
@@ -115,6 +123,8 @@ export interface UseReservationCrudReturn {
 
 export function useReservationCrud({
   spaceBlocks = [],
+  spaces = SPACES_LIST,
+  equipmentList,
   reservations,
   setReservations,
   currentUser,
@@ -165,13 +175,22 @@ export function useReservationCrud({
     }
   };
 
+  const getCatalogSpaces = (): readonly SpaceInfo[] =>
+    spaces && spaces.length > 0 ? spaces : SPACES_LIST;
+  const getCatalogEquipment = (): readonly EquipmentItem[] =>
+    equipmentList && equipmentList.length > 0 ? equipmentList : getStoredEquipment();
+
   const handleRequestDelete = useCallback((reserva: Reservation) => {
+    if (reserva.estado === 'eliminada') {
+      triggerSyncToast('Esta reserva ya fue eliminada.', 'warning');
+      return;
+    }
     const series=reserva.serieRecurrente||reserva.recurrenteId;
     const targets=series?reservations.filter(r=>r.serieRecurrente===series||r.recurrenteId===series):[];
     deleteSelection.current=structuredClone([...targets.filter(r=>r.id!==reserva.id),reserva]);
     setDeleteTargetReservation(reserva);
     setIsDeleteModalOpen(true);
-  }, [reservations,setDeleteTargetReservation, setIsDeleteModalOpen]);
+  }, [reservations,setDeleteTargetReservation, setIsDeleteModalOpen, triggerSyncToast]);
 
   const handleDelete = useCallback(async (id: string, isSeries?: boolean, seriesId?: string,selection?:Reservation[]) => {
     if (!userCanDeleteReservations(currentUser)) {
@@ -275,6 +294,11 @@ export function useReservationCrud({
     scope?: DeleteScope,
     reviewedSelection?: Reservation[]
   ) => {
+    const deleteReqCheck = canRequestDeletion(reservation, currentUser);
+    if (!deleteReqCheck.allowed) {
+      triggerSyncToast(deleteReqCheck.reason || 'No se puede enviar la solicitud de eliminación.', 'error');
+      throw new Error(deleteReqCheck.reason || 'No se puede enviar la solicitud de eliminación.');
+    }
     try {
       const solicitudInfo = {
         solicitadoPor: currentUser?.username || 'usuario',
@@ -644,6 +668,11 @@ export function useReservationCrud({
       triggerSyncToast('Permiso denegado: No tienes autorización para modificar reservas (gestión controlada por Cristian Shute).', 'error');
       return null;
     }
+    const attendanceCheck = canRecordAttendance(reserva);
+    if (!attendanceCheck.allowed) {
+      triggerSyncToast(attendanceCheck.reason || 'No se puede registrar asistencia en esta reserva.', 'error');
+      return null;
+    }
     const previousSnapshot = reserva;
     const nextVal = reserva.realizada === 'Sí' ? 'No' : 'Sí';
     const optimisticUpdated: Reservation = {
@@ -713,6 +742,22 @@ export function useReservationCrud({
       if (conflicts.length) throw new Error(formatConflictMessage(conflicts[0]));
       const blocks = findMaintenanceBlockConflicts(occupancyChanged.filter(r => isReservationActiveForAvailability(r)), spaceBlocks);
       if (blocks.length) throw new Error(formatBlockConflictMessage(blocks[0]));
+    }
+    const importRules = validateReservationBusinessRules({
+      candidates: imported,
+      existingReservations: allKnown,
+      spaces: getCatalogSpaces(),
+      spaceBlocks,
+      equipmentCatalog: getCatalogEquipment(),
+      user: currentUser,
+      mode: 'import',
+      previousById: existing,
+      allowHolidayOverride: true,
+      allowExtensionOverride: true,
+      excludeReservationIds: imported.map(r => r.id)
+    });
+    if (!importRules.valid) {
+      throw new Error(importRules.errors[0]?.message || 'La importación incumple reglas de negocio.');
     }
     const confirmedWrite = await saveReservationsBatch(imported);
     applyConfirmed(confirmedWrite);
@@ -790,6 +835,10 @@ export function useReservationCrud({
     try {
       const today = getChileLocalDateString();
       const seriesIdForExceptions = reserva.serieRecurrente || reserva.recurrenteId;
+      if ((allowConflictOverride || allowBirthdayLimitOverride) && !isCoordinatorOrAdmin(currentUser)) {
+        triggerSyncToast('Permiso denegado: Solo Administradores o Coordinadores pueden autorizar excepciones de topamiento o límite diario.', 'error');
+        return false;
+      }
       const editScope = batchUpdateInfo?.scope || (updateWholeSeries ? 'series' : 'single');
       const sourceDate = reservations.find(r => r.id === (batchUpdateInfo?.sourceReservationId || reserva.id))?.fecha || reserva.fecha;
       const editCutoff = getSeriesEditStartDate(editScope, sourceDate, today);
@@ -869,6 +918,23 @@ export function useReservationCrud({
         }
         const blocks = findMaintenanceBlockConflicts(occupancyChangedUpdated.filter(r=>isReservationActiveForAvailability(r)),spaceBlocks);
         if (blocks.length) throw new Error(formatBlockConflictMessage(blocks[0]));
+        const batchRuleCheck = validateReservationBusinessRules({
+          candidates: activeUpdated,
+          existingReservations: cleanReservations,
+          spaces: getCatalogSpaces(),
+          spaceBlocks,
+          equipmentCatalog: getCatalogEquipment(),
+          user: currentUser,
+          mode: 'edit',
+          previousById: existingById,
+          allowConflictOverride,
+          allowBirthdayLimitOverride,
+          allowHolidayOverride: Boolean(batchUpdateInfo.replacementOriginal || reserva.claveAutorizacionFeriado),
+          excludeReservationIds: [...cleanAffectedIds, ...(batchUpdateInfo.deletedIds || [])]
+        });
+        if (!batchRuleCheck.valid) {
+          throw new Error(batchRuleCheck.errors[0]?.message || 'La operación incumple una regla de negocio.');
+        }
         const changedIds = new Set([...cleanAffectedIds,...(batchUpdateInfo.deletedIds||[])]);
         const afterChanges = [...cleanReservations.filter(r=>!changedIds.has(r.id)),...activeUpdated.filter(r=>isReservationActiveForAvailability(r))];
         for (const row of activeUpdated.filter(r=>isReservationActiveForAvailability(r))) {
@@ -1158,6 +1224,22 @@ export function useReservationCrud({
 
           const blocks=findMaintenanceBlockConflicts(occupancyChangedSeriesList,spaceBlocks);
           if(blocks.length)throw new Error(formatBlockConflictMessage(blocks[0]));
+          const seriesEditRuleCheck = validateReservationBusinessRules({
+            candidates: updatedSeriesList,
+            existingReservations: cleanReservations,
+            spaces: getCatalogSpaces(),
+            spaceBlocks,
+            equipmentCatalog: getCatalogEquipment(),
+            user: currentUser,
+            mode: 'edit',
+            previousById: seriesMatchById,
+            allowConflictOverride,
+            allowBirthdayLimitOverride,
+            excludeReservationIds: seriesMatches.map((m) => m.id)
+          });
+          if (!seriesEditRuleCheck.valid) {
+            throw new Error(seriesEditRuleCheck.errors[0]?.message || 'La serie incumple una regla de negocio.');
+          }
           const materialSeriesList = updatedSeriesList.filter((r) =>
             hasReservationMaterialChange(seriesMatchById.get(r.id), r)
           );
@@ -1308,6 +1390,20 @@ export function useReservationCrud({
         if (seriesBlocks.length > 0) {
           throw new Error(formatBlockConflictMessage(seriesBlocks[0]));
         }
+        const createSeriesRules = validateReservationBusinessRules({
+          candidates: seriesList,
+          existingReservations: cleanReservations,
+          spaces: getCatalogSpaces(),
+          spaceBlocks,
+          equipmentCatalog: getCatalogEquipment(),
+          user: currentUser,
+          mode: 'create',
+          allowConflictOverride,
+          allowBirthdayLimitOverride
+        });
+        if (!createSeriesRules.valid) {
+          throw new Error(createSeriesRules.errors[0]?.message || 'La creación de serie incumple una regla de negocio.');
+        }
 
         const confirmedWrite = await saveReservationsBatch(seriesList, { allowConflictOverride, allowBirthdayLimitOverride, intent:'create' });
             void safeAudit({
@@ -1414,6 +1510,22 @@ export function useReservationCrud({
           if (singleBlocks.length > 0) {
             throw new Error(formatBlockConflictMessage(singleBlocks[0]));
           }
+        }
+        const singleRuleCheck = validateReservationBusinessRules({
+          candidates: [cleanReserva],
+          existingReservations: cleanReservations,
+          spaces: getCatalogSpaces(),
+          spaceBlocks,
+          equipmentCatalog: getCatalogEquipment(),
+          user: currentUser,
+          mode: isEditing ? 'edit' : 'create',
+          previousById: existingRes ? new Map([[existingRes.id, existingRes]]) : undefined,
+          allowConflictOverride,
+          allowBirthdayLimitOverride,
+          excludeReservationIds: [cleanReserva.id]
+        });
+        if (!singleRuleCheck.valid) {
+          throw new Error(singleRuleCheck.errors[0]?.message || 'La reserva incumple una regla de negocio.');
         }
 
         const confirmedWrite = await saveReservation(cleanReserva, { allowConflictOverride, allowBirthdayLimitOverride, ...(isEditing ? {} : {intent:'create' as const}) });

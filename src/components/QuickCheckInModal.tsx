@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BaseModal } from './common/BaseModal';
 import { Reservation, CheckInRecord } from '../types';
+import { canRecordAttendance } from '../utils/businessRulesEngine';
 import { AuthUser } from '../services/authService';
 import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
@@ -64,7 +65,7 @@ export const QuickCheckInModal: React.FC<QuickCheckInModalProps> = ({
   if (!isOpen || !reservation) return null;
 
   const handleAdjustParticipants = (delta: number) => {
-    setParticipants(prev => Math.max(0, prev + delta));
+    setParticipants(prev => Math.max(0, Math.min(10000, prev + delta)));
   };
 
   const handleAddNotePreset = (preset: string) => {
@@ -79,6 +80,15 @@ export const QuickCheckInModal: React.FC<QuickCheckInModalProps> = ({
     e?.preventDefault();
     if (isSaving) return;
 
+    const attendanceCheck = canRecordAttendance(reservation);
+    if (!attendanceCheck.allowed) {
+      showToast.error(
+        attendanceCheck.reason || 'No se puede registrar asistencia en esta reserva.'
+      );
+      return;
+    }
+
+    const safeParticipants = Math.max(0, Math.min(10000, Number(participants) || 0));
     setIsSaving(true);
     try {
       const actorName = currentUser?.name || currentUser?.username || 'Personal Auxiliar / Recepción';
@@ -88,14 +98,14 @@ export const QuickCheckInModal: React.FC<QuickCheckInModalProps> = ({
         registradoPor: actorName,
         fechaHora: nowIso,
         estado: status,
-        participantesReales: participants,
+        participantesReales: safeParticipants,
         notas: notes.trim() || undefined
       };
 
       const updatedReservation: Reservation = {
         ...reservation,
         realizada: status,
-        cantidadParticipantes: participants,
+        cantidadParticipantes: safeParticipants,
         checkInRegistro: checkInRecord
       };
 

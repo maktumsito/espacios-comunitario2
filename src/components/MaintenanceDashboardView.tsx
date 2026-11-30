@@ -1,6 +1,6 @@
 import { ModalOverlay } from './common/ModalOverlay';
 import React, { useState, useMemo } from 'react';
-import { SpaceBlock, SpaceInfo } from '../types';
+import { SpaceBlock, SpaceInfo, Reservation } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import {
@@ -19,6 +19,7 @@ import { SpaceBlockModal } from './SpaceBlockModal';
 
 interface MaintenanceDashboardViewProps {
   blocks: SpaceBlock[];
+  reservations?: Reservation[];
   onSaveBlock: (block: SpaceBlock) => Promise<void>;
   onSaveBlocksBatch?: (blocks: SpaceBlock[]) => Promise<SpaceBlock[] | void>;
   onDeleteBlock: (id: string) => Promise<void>;
@@ -27,6 +28,7 @@ interface MaintenanceDashboardViewProps {
 
 export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> = ({
   blocks,
+  reservations = [],
   onSaveBlock,
   onSaveBlocksBatch,
   onDeleteBlock,
@@ -337,6 +339,7 @@ export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> =
           onSaveBatch={onSaveBlocksBatch}
           editingBlock={editingBlock}
           availableSpaces={spacesList}
+          reservations={reservations}
         />
       )}
 

@@ -1,5 +1,6 @@
 import type { ActivityTypeItem, Reservation, SpaceInfo } from '../types';
 import { ACTIVITY_TYPES, SPACES_LIST } from '../data/spacesData';
+import { canonicalizeReservationStatus } from './dataNormalization';
 import {
   getTimeIntervalsForReservation,
   isReservationActiveForAvailability,
@@ -29,6 +30,11 @@ export interface AnalyticsSummary {
   importantes: number;
   recurrentes: number;
   totalParticipantes: number;
+  realizadasCount: number;
+  noAsistidasCount: number;
+  canceladasCount: number;
+  rechazadasCount: number;
+  promedioParticipantes: number;
   dateRangeLabel: string;
   spaceCounts: ComputedSpaceMetric[];
   activityCounts: ComputedActivityMetric[];
@@ -120,8 +126,18 @@ export function computeAnalyticsSummary(
   let impCount = 0;
   let recCount = 0;
   let totalPart = 0;
+  let realizadasCount = 0;
+  let noAsistidasCount = 0;
+  let canceladasCount = 0;
+  let rechazadasCount = 0;
   let minDate = '';
   let maxDate = '';
+
+  for (const row of uniqueReservations) {
+    const status = canonicalizeReservationStatus(row.estado);
+    if (status === 'cancelada' || status === 'suspendida') canceladasCount++;
+    else if (status === 'rechazada') rechazadasCount++;
+  }
 
   const catalogSpaces = spaces.length > 0 ? spaces : SPACES_LIST;
   const exactRooms = new Map(catalogSpaces.map((space) => [space.name.trim().toUpperCase(), space.id]));
@@ -139,6 +155,8 @@ export function computeAnalyticsSummary(
     const r = activeReservations[i];
     if (r.importante === 'Sí') impCount++;
     if (r.actividadRecurrente === 'Sí') recCount++;
+    if (r.realizada === 'Sí') realizadasCount++;
+    else if (r.realizada === 'No') noAsistidasCount++;
     const part = safeParticipantCount(r.cantidadParticipantes);
     totalPart += part;
 
@@ -241,6 +259,12 @@ export function computeAnalyticsSummary(
     importantes: impCount,
     recurrentes: recCount,
     totalParticipantes: totalPart,
+    realizadasCount,
+    noAsistidasCount,
+    canceladasCount,
+    rechazadasCount,
+    promedioParticipantes:
+      totalCount > 0 ? Math.round((totalPart / totalCount) * 10) / 10 : 0,
     dateRangeLabel: minDate && maxDate ? `Fechas: ${minDate} a ${maxDate}.` : 'Sin datos cargados.',
     spaceCounts: computedSpaceCounts,
     activityCounts: computedActivityCounts,

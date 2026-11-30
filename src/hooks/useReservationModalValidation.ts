@@ -17,8 +17,10 @@ import {
   LoanScheduleLimitResult,
   ActivityDescriptionValidationResult
 } from '../utils/validationUtils';
+import { calculateEquipmentAvailability } from '../services/equipmentService';
+import { getTimeIntervalsForReservation } from '../utils/conflictDetector';
 import { formatDateDDMMYYYY, WEEKDAYS } from '../utils/dateUtils';
-import { CustomScheduleSlot } from '../types';
+import { CustomScheduleSlot, EquipmentItem } from '../types';
 import { sameScheduleSlot, type ScheduleSlot } from '../utils/recurringSchedule';
 import {
   findDailyBirthdayLimitViolations,
@@ -35,6 +37,7 @@ interface UseReservationModalValidationProps {
   preserveExistingSchedule?: boolean;
   reviewSlots?: ScheduleSlot[];
   allReservations?: Reservation[];
+  equipmentList?: EquipmentItem[];
   allowBirthdayLimitOverride?: boolean;
   isManagerUser?: boolean;
   formData: Partial<Reservation>;
@@ -76,8 +79,9 @@ interface UseReservationModalValidationProps {
 
 export function useReservationModalValidation({
   preserveExistingSchedule = false,
-  reviewSlots,
+  reviewSlots = [],
   allReservations = [],
+  equipmentList = [],
   allowBirthdayLimitOverride = false,
   isManagerUser = false,
   formData,
@@ -418,6 +422,74 @@ export function useReservationModalValidation({
     formData.tipoActividad
   ]);
 
+  const equipmentShortageError = useMemo(() => {
+    const requested = (formData.equipamientoSolicitado || []).filter(
+      (item) => Number(item.quantity) > 0
+    );
+    if (requested.length === 0 || equipmentList.length === 0) return '';
+
+    const candidateSlots =
+      reviewSlots.length > 0
+        ? reviewSlots.map((slot) => ({
+            fecha: slot.fecha,
+            horaInicio: slot.horaInicio,
+            horaFin: slot.horaFin,
+            terminaDiaSiguiente: Boolean(
+              slot.terminaDiaSiguiente ?? formData.terminaDiaSiguiente
+            )
+          }))
+        : formData.fecha && formData.horaInicio && formData.horaFin
+          ? [
+              {
+                fecha: formData.fecha,
+                horaInicio: formData.horaInicio,
+                horaFin: formData.horaFin,
+                terminaDiaSiguiente: Boolean(formData.terminaDiaSiguiente)
+              }
+            ]
+          : [];
+
+    if (candidateSlots.length === 0) return '';
+
+    const excludeId = editingReservation?.id;
+    const excludeSeriesId =
+      !preserveExistingSchedule && editingReservation
+        ? undefined
+        : editingReservation?.serieRecurrente || editingReservation?.recurrenteId;
+
+    for (const slot of candidateSlots) {
+      for (const interval of getTimeIntervalsForReservation(slot)) {
+        const availability = calculateEquipmentAvailability(
+          interval.date,
+          interval.startMin,
+          interval.endMin,
+          allReservations,
+          equipmentList,
+          excludeId,
+          excludeSeriesId
+        );
+        for (const req of requested) {
+          const match = availability.find((entry) => entry.item.id === req.equipmentId);
+          if (match && Number(req.quantity) > match.availableQuantity) {
+            return `Stock insuficiente para '${match.item.name}' el ${formatDateDDMMYYYY(interval.date)}: solicitas ${req.quantity}, quedan ${match.availableQuantity} disponible(s).`;
+          }
+        }
+      }
+    }
+    return '';
+  }, [
+    formData.equipamientoSolicitado,
+    formData.fecha,
+    formData.horaInicio,
+    formData.horaFin,
+    formData.terminaDiaSiguiente,
+    reviewSlots,
+    equipmentList,
+    allReservations,
+    editingReservation,
+    preserveExistingSchedule
+  ]);
+
   const isFormSubmitDisabled = useMemo(() => {
     if (isSubmitting) return true;
     if (!timeValidation.isValid) return true;
@@ -428,6 +500,7 @@ export function useReservationModalValidation({
     if (!phoneValidation.isValid) return true;
     if (loanScheduleCheck.requiresAuthorization && !isExtensionAuthorized) return true;
     if (hasBirthdayLimitBlock) return true;
+    if (equipmentShortageError) return true;
     if (!patternDatesValidation.isValid) return true;
     if (!specificDatesValidation.isValid) return true;
     if (!formData.responsable?.trim()) return true;
@@ -447,6 +520,7 @@ export function useReservationModalValidation({
     loanScheduleCheck.requiresAuthorization,
     isExtensionAuthorized,
     hasBirthdayLimitBlock,
+    equipmentShortageError,
     patternDatesValidation.isValid,
     specificDatesValidation.isValid,
     formData.responsable,
@@ -531,8 +605,8 @@ export function useReservationModalValidation({
   }, [formData.responsable, formData.rut, rutValidation.isValid, formData.emailContacto, emailValidation.isValid, formData.telefonoContacto, phoneValidation.isValid]);
 
   const isStep4ResourcesCompleted = useMemo(() => {
-    return true; // Resources & documentation are optional or default-configured
-  }, []);
+    return !equipmentShortageError;
+  }, [equipmentShortageError]);
 
   const validateStep1Activity = (showAlert = true): boolean => {
     if (!formData.descripcion || !formData.descripcion.trim()) {
@@ -654,7 +728,11 @@ export function useReservationModalValidation({
     return true;
   };
 
-  const validateStep4Resources = (_showAlert = true): boolean => {
+  const validateStep4Resources = (showAlert = true): boolean => {
+    if (equipmentShortageError) {
+      if (showAlert) showFormFeedback(`⚠️ ${equipmentShortageError}`, 'warning');
+      return false;
+    }
     return true;
   };
 
@@ -675,6 +753,7 @@ export function useReservationModalValidation({
     hasStep1Conflict,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,
+    equipmentShortageError,
     potentialDuplicates,
     // 5-step wizard exports
     isStep1ActivityCompleted,

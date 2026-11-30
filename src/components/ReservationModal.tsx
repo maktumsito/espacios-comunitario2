@@ -1105,6 +1105,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     preserveExistingSchedule: isEditingRecurring && updateScope !== 'single' && Boolean(initialFormBaseline && initialFormBaseline.schedule === scheduleFingerprint),
     reviewSlots,
     allReservations,
+    equipmentList: effectiveEquipment,
     allowBirthdayLimitOverride,
     isManagerUser,
     formData,

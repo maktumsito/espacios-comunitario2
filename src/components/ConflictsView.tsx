@@ -2,8 +2,10 @@ import { formatDisplayTitle } from '../utils/reservationVisuals';
 import React, { useState, useMemo } from 'react';
 import { usePagination } from '../hooks/usePagination';
 import { PaginationControls } from './common/PaginationControls';
-import { Reservation, SpaceBlock, SpaceInfo } from '../types';
+import { Reservation, SpaceBlock, SpaceInfo, EquipmentItem } from '../types';
 import { detectAllConflicts, detectReservationsBlockedByMaintenance, timeToMinutes } from '../utils/conflictDetector';
+import { getStoredEquipment } from '../services/equipmentService';
+import { detectAllEquipmentShortages } from '../utils/businessRulesEngine';
 import { getSpaceColor } from '../data/spacesData';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
@@ -27,6 +29,7 @@ interface ConflictsViewProps {
   reservations: Reservation[];
   spaces?: SpaceInfo[];
   spaceBlocks?: SpaceBlock[];
+  equipmentList?: EquipmentItem[];
   onSelectReservation: (reserva: Reservation) => void;
   onEditReservation: (reserva: Reservation) => void;
 }
@@ -35,6 +38,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
   reservations,
   spaces,
   spaceBlocks,
+  equipmentList,
   onSelectReservation,
   onEditReservation
 }) => {
@@ -46,6 +50,14 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
   };
   const conflicts = useMemo(()=>detectAllConflicts(reservations),[reservations]);
   const maintenanceCollisions = useMemo(()=>spaceBlocks ? detectReservationsBlockedByMaintenance(reservations, spaceBlocks) : [],[reservations,spaceBlocks]);
+  const equipmentShortages = useMemo(
+    () =>
+      detectAllEquipmentShortages(
+        reservations,
+        equipmentList && equipmentList.length > 0 ? equipmentList : getStoredEquipment()
+      ),
+    [reservations, equipmentList]
+  );
 
   const pagination = usePagination(conflicts, { initialPageSize: 20 });
   const maintenancePagination = usePagination(maintenanceCollisions, { initialPageSize: 20 });
@@ -157,7 +169,48 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
         </div>
       )}
 
-      {conflicts.length === 0 && maintenanceCollisions.length === 0 ? (
+      {equipmentShortages.length > 0 && (
+        <div className="bg-rose-50 border border-rose-300 rounded-2xl p-5 space-y-3 shadow-xs">
+          <div className="flex items-center space-x-2.5 text-rose-900">
+            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+            <h3 className="text-sm font-extrabold">
+              Déficit de Equipamiento Físico Compartido ({equipmentShortages.length})
+            </h3>
+          </div>
+          <div className="space-y-2">
+            {equipmentShortages.map((shortage) => (
+              <div
+                key={`${shortage.date}-${shortage.equipmentId}-${shortage.intervalLabel}`}
+                className="bg-white border border-rose-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1 text-xs">
+                  <div className="font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                    <span>{shortage.equipmentName}</span>
+                    <span className="text-[11px] font-mono bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md border border-rose-200">
+                      Solicitado: {shortage.requestedTotal} / Stock: {shortage.availableStock} (Déficit: {shortage.deficit})
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    {formatDateDDMMYYYY(shortage.date)} · {shortage.intervalLabel} ·{' '}
+                    {shortage.reservations.map((r) => `${r.tipoActividad} (${r.espacio})`).join(', ')}
+                  </div>
+                </div>
+                {shortage.reservations[0] && (
+                  <button
+                    type="button"
+                    onClick={() => onEditReservation(shortage.reservations[0])}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition shrink-0"
+                  >
+                    Revisar reserva
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {conflicts.length === 0 && maintenanceCollisions.length === 0 && equipmentShortages.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 space-y-3 shadow-xs">
           <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center border border-emerald-200">
             <CheckCircle2 className="w-6 h-6" />

@@ -13,6 +13,7 @@ import {
 import { fetchReservationById } from './services/reservationService';
 import { queryReservationsBySeries } from './services/reservationService';
 import { getChileLocalDateString, parseDateToNoon } from './utils/dateUtils';
+import { canRecordAttendance } from './utils/businessRulesEngine';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from './utils/spaceAvailability';
 import { checkSingleConflict, findMaintenanceBlockConflicts, formatBlockConflictMessage } from './utils/conflictDetector';
 import { canReplaceOccurrence, setReplacementActive } from './utils/reservationReplacement';
@@ -933,6 +934,8 @@ export default function App() {
     handleMergeReservations
   } = useReservationCrud({
     spaceBlocks,
+    spaces,
+    equipmentList: equipment,
     reservations,
     setReservations,
     currentUser,
@@ -1000,13 +1003,24 @@ export default function App() {
   }, [setSelectedReservation, setIsDetailModalOpen]);
 
   const handleOpenCheckIn = useCallback((reservation: Reservation) => {
+    const check = canRecordAttendance(reservation);
+    if (!check.allowed) {
+      triggerSyncToast(check.reason || 'No se puede registrar asistencia en esta reserva.', 'warning');
+      return;
+    }
     requireAuth(() => {
       setCheckInReservation(reservation);
       setIsCheckInModalOpen(true);
     }, 'registrar asistencia de la reserva');
-  }, [requireAuth]);
+  }, [requireAuth, triggerSyncToast]);
 
   const handleSaveCheckIn = useCallback(async (updated: Reservation) => {
+    const check = canRecordAttendance(updated);
+    if (!check.allowed) {
+      const msg = check.reason || 'No se puede registrar asistencia en una reserva no activa.';
+      triggerSyncToast(msg, 'error');
+      throw new Error(msg);
+    }
     try {
       const confirmed = await saveReservation(updated);
       const savedRes = confirmed.reservations[0] || updated;
@@ -1806,6 +1820,7 @@ export default function App() {
               reservations={reservations}
               spaces={spaces}
               spaceBlocks={spaceBlocks}
+              equipmentList={equipment}
               onSelectReservation={(r) => {
                 setSelectedReservation(r);
                 setIsDetailModalOpen(true);

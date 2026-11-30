@@ -12,6 +12,8 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { Reservation, EquipmentItem } from '../types';
+import { calculateEquipmentAvailability } from '../services/equipmentService';
+import { getTimeIntervalsForReservation } from '../utils/conflictDetector';
 import { EquipmentSelector } from './EquipmentSelector';
 import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
 import { CommitmentLetterCard } from './CommitmentLetterCard';
@@ -76,9 +78,32 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
       suggestions.push('PARLANTE / AMPLIFICADOR', 'MESAS PLEGABLES');
     }
 
-    // Match with available equipment items
+    // Match with currently available equipment items for the scheduled slot(s)
+    const intervals =
+      formData.fecha && formData.horaInicio && formData.horaFin
+        ? getTimeIntervalsForReservation({
+            fecha: formData.fecha,
+            horaInicio: formData.horaInicio,
+            horaFin: formData.horaFin,
+            terminaDiaSiguiente: Boolean(formData.terminaDiaSiguiente)
+          })
+        : [];
     const matched = effectiveEquipment
       .filter(eq => suggestions.some(s => eq.name.toUpperCase().includes(s) || s.includes(eq.name.toUpperCase())))
+      .filter(eq => {
+        if (intervals.length === 0) return eq.totalQuantity > 0;
+        return intervals.every(slot => {
+          const entry = calculateEquipmentAvailability(
+            slot.date,
+            slot.startMin,
+            slot.endMin,
+            allReservations,
+            effectiveEquipment,
+            editingReservation?.id
+          ).find(a => a.item.id === eq.id);
+          return entry ? entry.availableQuantity > 0 : eq.totalQuantity > 0;
+        });
+      })
       .map(eq => ({ equipmentId: eq.id, equipmentName: eq.name, quantity: 1 }));
 
     if (matched.length > 0) {
@@ -113,6 +138,7 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
           equipmentList={effectiveEquipment}
           selectedEquipment={formData.equipamientoSolicitado || []}
           onChange={(items) => setFormData((prev) => ({ ...prev, equipamientoSolicitado: items }))}
+          terminaDiaSiguiente={Boolean(formData.terminaDiaSiguiente)}
           excludeReservationId={editingReservation?.id}
         />
       </div>
