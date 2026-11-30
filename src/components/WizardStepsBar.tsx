@@ -6,6 +6,7 @@ export interface WizardStepsBarProps {
   isStep1Completed: boolean;
   isStep2Completed: boolean;
   isStep3Completed: boolean;
+  showResourcesStep: boolean;
   isStep4Completed: boolean;
   isStep5Completed?: boolean;
   descripcion?: string;
@@ -20,6 +21,7 @@ export const WizardStepsBar: React.FC<WizardStepsBarProps> = React.memo(({
   isStep1Completed,
   isStep2Completed,
   isStep3Completed,
+  showResourcesStep,
   isStep4Completed,
   isStep5Completed,
   descripcion,
@@ -59,18 +61,18 @@ export const WizardStepsBar: React.FC<WizardStepsBarProps> = React.memo(({
       sublabel: 'Revisión final',
       isCompleted: Boolean(isStep5Completed)
     }
-  ];
+  ].filter(step => step.num !== 4 || showResourcesStep);
 
   const currentStepObj = steps.find(s => s.num === wizardStep) || steps[0];
 
   return (
     <nav id="reservation-wizard-stepper" aria-label="Pasos del registro" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-        <p className="font-medium text-slate-700" aria-live="polite">Paso {wizardStep} de 5 <span className="text-slate-400">·</span> {currentStepObj.label}</p>
+        <p className="font-medium text-slate-700" aria-live="polite">Paso {steps.indexOf(currentStepObj) + 1} de {steps.length} <span className="text-slate-400">·</span> {currentStepObj.label}</p>
         <p className="text-slate-600">* Campo obligatorio</p>
       </div>
-      <ol className="grid grid-cols-5 gap-1 sm:gap-2">
-        {steps.map((st) => {
+      <ol className={`grid gap-1 sm:gap-2 ${showResourcesStep ? "grid-cols-5" : "grid-cols-4"}`}>
+        {steps.map((st, index) => {
           const isActive = wizardStep === st.num;
           const isDone = st.isCompleted && st.num < wizardStep;
 
@@ -81,7 +83,7 @@ export const WizardStepsBar: React.FC<WizardStepsBarProps> = React.memo(({
               id={`wizard-step-tab-${st.num}`}
               onClick={() => onSelectStep(st.num)}
               aria-current={isActive ? 'step' : undefined}
-              aria-label={`Paso ${st.num}: ${st.label}`}
+              aria-label={`Paso ${index + 1}: ${st.label}`}
               title={st.sublabel}
               className={`flex h-full min-h-11 w-full flex-col items-center justify-center gap-1 rounded-lg border p-1 text-center transition-colors min-[380px]:min-h-16 sm:min-h-16 sm:flex-row sm:justify-start sm:gap-2 sm:p-2.5 sm:text-left ${
                 isActive
@@ -100,7 +102,7 @@ export const WizardStepsBar: React.FC<WizardStepsBarProps> = React.memo(({
                     : 'bg-slate-100 text-slate-500'
                 }`}
               >
-                {isDone ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : st.num}
+                {isDone ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : index + 1}
               </div>
               <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                 <span

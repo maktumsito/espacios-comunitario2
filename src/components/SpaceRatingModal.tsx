@@ -26,6 +26,42 @@ interface SpaceRatingModalProps {
   onSaveRating: (rating: SpaceRating) => void | Promise<void>;
 }
 
+function StarRatingInput({
+  id, label, description, value, onChange, disabled,
+}: {
+  id: string;
+  label: string;
+  description?: string;
+  value: number | null;
+  onChange: (value: number) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 pb-2">
+      <legend className="px-1 text-sm font-semibold text-slate-900">{label}</legend>
+      {description && <p id={id + '-description'} className="text-xs text-slate-600">{description}</p>}
+      <div className="flex flex-wrap items-center gap-x-1">
+        {[1, 2, 3, 4, 5].map(star => {
+          const inputId = id + '-star-' + star;
+          return (
+            <div key={star}>
+              <input id={inputId} type="radio" name={id} value={star} checked={star === value}
+                aria-describedby={description ? id + '-description' : undefined}
+                onChange={() => onChange(star)} className="peer sr-only" />
+              <label htmlFor={inputId}
+                className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-amber-50 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-700 peer-disabled:cursor-not-allowed">
+                <span className="sr-only">{star} de 5 estrellas en {label}</span>
+                <Star aria-hidden="true" className={star <= (value ?? 0) ? 'h-5 w-5 fill-amber-500 text-amber-700' : 'h-5 w-5'} />
+              </label>
+            </div>
+          );
+        })}
+        <span className="px-1 text-xs font-semibold text-slate-700" aria-hidden="true">{value ? value + '/5' : 'Sin calificar'}</span>
+      </div>
+    </fieldset>
+  );
+}
+
 export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
   isOpen,
   onClose,
@@ -163,74 +199,6 @@ export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
     catch(error:any) {setValidationError(error?.message || 'No se pudo guardar. Tus datos se conservaron para reintentar.');}
     finally {savingRef.current=false;setIsSaving(false);}
   };
-
-  const StarRatingInput = ({
-    id,
-    label,
-    description,
-    value,
-    onChange
-  }: {
-    id: string;
-    label: string;
-    description?: string;
-    value: number | null;
-    onChange: (val: number) => void;
-  }) => (
-    <div
-      role="radiogroup"
-      aria-labelledby={`${id}-label`}
-      className="p-3 bg-white rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs"
-    >
-      <div>
-        <span id={`${id}-label`} className="text-xs font-bold text-slate-800 block">{label}</span>
-        {description && <span className="text-[10px] text-slate-500 block">{description}</span>}
-      </div>
-      <div className="flex items-center space-x-1">
-        {[1, 2, 3, 4, 5].map((star) => (
-          <button
-            key={star}
-            id={`${id}-star-${star}`}
-            type="button"
-            role="radio"
-            aria-checked={star === value}
-            aria-label={`${star} de 5 estrellas en ${label}`}
-            disabled={isFutureOrBlocked}
-            onClick={() => onChange(star)}
-            onKeyDown={(e) => {
-              if (isFutureOrBlocked) return;
-              if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                onChange(Math.min(5, (value || 0) + 1));
-              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-                e.preventDefault();
-                onChange(Math.max(1, (value || 1) - 1));
-              }
-            }}
-            className={`p-1 text-slate-300 hover:text-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 rounded-lg transition ${
-              isFutureOrBlocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-            }`}
-          >
-            <Star
-              className={`w-5 h-5 transition-transform hover:scale-110 ${
-                value && star <= value ? 'text-amber-400 fill-amber-400' : 'text-slate-200'
-              }`}
-            />
-          </button>
-        ))}
-        <span
-          aria-live="polite"
-          className={`text-xs font-semibold px-2 py-0.5 rounded-md min-w-[76px] text-center ml-1 ${
-            value && value > 0
-              ? 'text-slate-800 font-mono font-bold bg-slate-100 border border-slate-200'
-              : 'text-amber-800 bg-amber-50 border border-amber-200 text-[10.5px]'
-          }`}
-        >
-          {value && value > 0 ? `${value}/5` : 'Sin calificar'}
-        </span>
-      </div>
-    </div>
-  );
 
   const headerElement = (
     <div className="px-5 py-4 bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 text-white flex items-center justify-between">
@@ -382,6 +350,7 @@ export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
             </label>
 
             <StarRatingInput
+              disabled={isFutureOrBlocked}
               id="rating-general"
               label="1. Calificación General del Préstamo"
               description="Evaluación global de la entrega y experiencia del solicitante"
@@ -390,6 +359,7 @@ export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
             />
 
             <StarRatingInput
+              disabled={isFutureOrBlocked}
               id="rating-limpieza"
               label="2. Limpieza y Orden al entregar"
               description="¿Dejaron el piso, mesas, baños y espacio sin basura acumulada?"
@@ -398,6 +368,7 @@ export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
             />
 
             <StarRatingInput
+              disabled={isFutureOrBlocked}
               id="rating-puntualidad"
               label="3. Puntualidad en la entrega"
               description="¿Terminaron y desocuparon el recinto a la hora comprometida?"
@@ -406,6 +377,7 @@ export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
             />
 
             <StarRatingInput
+              disabled={isFutureOrBlocked}
               id="rating-cuidado"
               label="4. Cuidado del Mobiliario e Instalaciones"
               description="¿Cuidaron sillas, mesas, vidrios, enchufes y equipamiento?"
@@ -414,6 +386,7 @@ export const SpaceRatingModal: React.FC<SpaceRatingModalProps> = ({
             />
 
             <StarRatingInput
+              disabled={isFutureOrBlocked}
               id="rating-comportamiento"
               label="5. Comportamiento y Cumplimiento de Normas"
               description="¿Hubo trato respetuoso, control de ruidos y respeto al personal?"

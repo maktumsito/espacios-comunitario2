@@ -20,3 +20,13 @@ it('preserves rating data and shows a rejected write',async()=> {
   expect(close).not.toHaveBeenCalled();expect(screen.getByText('Guardado rechazado')).toBeTruthy();
   expect((screen.getByDisplayValue('Comentario conservado') as HTMLTextAreaElement).value).toBe('Comentario conservado');
 });
+
+it('keeps focus on the selected star while another rating is chosen', () => {
+  render(<SpaceRatingModal isOpen reservation={reservation} existingRating={rating} onClose={vi.fn()} onSaveRating={vi.fn()} />);
+  const radio = screen.getByRole<HTMLInputElement>('radio', { name: /3 de 5 estrellas.*Limpieza/ });
+  radio.focus();
+  fireEvent.click(radio);
+  expect(radio.checked).toBe(true);
+  expect(document.activeElement).toBe(radio);
+  expect(screen.getByRole('radio', { name: /3 de 5 estrellas.*Limpieza/ })).toBe(radio);
+});

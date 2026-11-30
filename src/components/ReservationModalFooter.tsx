@@ -31,13 +31,10 @@ interface ReservationModalFooterProps {
   setShowCommitmentLetterModal: (show: boolean) => void;
   isWizardMode: boolean;
   wizardStep: 1 | 2 | 3 | 4 | 5;
-  setWizardStep: React.Dispatch<React.SetStateAction<1 | 2 | 3 | 4 | 5>>;
-  scrollToModalTop: () => void;
+  showResourcesStep: boolean;
+  onNextStep: () => void;
+  onPreviousStep: () => void;
   onClose: () => void;
-  validateStep1: (showFeedback: boolean) => boolean;
-  validateStep2: (showFeedback: boolean) => boolean;
-  validateStep3?: (showFeedback: boolean) => boolean;
-  validateStep4?: (showFeedback: boolean) => boolean;
   isFormSubmitDisabled: boolean;
   isEditingExisting: boolean;
   conflicts: Reservation[];
@@ -79,11 +76,10 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
   setShowCommitmentLetterModal,
   isWizardMode,
   wizardStep,
-  setWizardStep,
-  scrollToModalTop,
+  showResourcesStep,
+  onNextStep,
+  onPreviousStep,
   onClose,
-  validateStep1,
-  validateStep2,
   isFormSubmitDisabled,
   isEditingExisting,
   conflicts,
@@ -103,8 +99,6 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
   isStep2Completed,
   isStep3Completed = true,
   isStep4Completed = true,
-  validateStep3,
-  validateStep4
 }) => {
   const nextStepHint = !isWizardMode || wizardStep === 5
     ? null
@@ -224,10 +218,7 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
             <button
               type="button"
               id="btn-wizard-prev"
-              onClick={() => {
-                setWizardStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : 1));
-                scrollToModalTop();
-              }}
+              onClick={onPreviousStep}
               aria-label="Anterior"
               className="min-h-11 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-sm font-medium transition-colors flex items-center justify-center gap-1"
             >
@@ -252,7 +243,7 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
               key="wizard-next"
               type="button"
               aria-describedby={nextStepHint ? 'reservation-next-step-hint' : undefined}
-              aria-label={wizardStep === 1 ? 'Siguiente: Fecha y espacio' : wizardStep === 2 ? 'Siguiente: Solicitante' : wizardStep === 3 ? 'Siguiente: Recursos' : 'Revisar reserva'}
+              aria-label={wizardStep === 1 ? 'Siguiente: Fecha y espacio' : wizardStep === 2 ? 'Siguiente: Solicitante' : wizardStep === 3 && showResourcesStep ? 'Siguiente: Recursos' : 'Revisar reserva'}
               disabled={
                 wizardStep === 1
                   ? !isStep1Completed
@@ -264,30 +255,7 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
                   ? !isStep4Completed
                   : false
               }
-              onClick={(event) => {
-                event.preventDefault();
-                if (wizardStep === 1) {
-                  if (validateStep1 && !validateStep1(true)) return;
-                  setWizardStep(2);
-                  scrollToModalTop();
-                } else if (wizardStep === 2) {
-                  if (!timeValidation.isValid) {
-                    validateStep2 && validateStep2(true);
-                    return;
-                  }
-                  if (validateStep2 && !validateStep2(true)) return;
-                  setWizardStep(3);
-                  scrollToModalTop();
-                } else if (wizardStep === 3) {
-                  if (validateStep3 && !validateStep3(true)) return;
-                  setWizardStep(4);
-                  scrollToModalTop();
-                } else if (wizardStep === 4) {
-                  if (validateStep4 && !validateStep4(true)) return;
-                  setWizardStep(5);
-                  scrollToModalTop();
-                }
-              }}
+              onClick={onNextStep}
               className={`min-h-11 min-w-0 flex-1 px-4 py-2.5 rounded-lg text-white text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 sm:flex-none ${
                 (wizardStep === 1
                   ? !isStep1Completed
@@ -302,13 +270,13 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
                   : 'bg-blue-600 hover:bg-blue-700 cursor-pointer'
               }`}
             >
-              <span className="sm:hidden">{wizardStep === 4 ? 'Revisar reserva' : 'Siguiente'}</span>
+              <span className="sm:hidden">{(wizardStep === 4 || (wizardStep === 3 && !showResourcesStep)) ? 'Revisar reserva' : 'Siguiente'}</span>
               <span className="hidden sm:inline">
                 {wizardStep === 1
                   ? 'Siguiente: Fecha y espacio'
                   : wizardStep === 2
                   ? 'Siguiente: Solicitante'
-                  : wizardStep === 3
+                  : wizardStep === 3 && showResourcesStep
                   ? 'Siguiente: Recursos'
                   : 'Revisar reserva'}
               </span>

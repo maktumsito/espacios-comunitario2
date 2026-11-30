@@ -703,8 +703,11 @@ describe('Auditoría Funcional y de Lógica de Negocio — 500 Escenarios de Sim
       } else {
         // Cross-check: metrics promedioParticipantes handles zero and rounding consistently
         const r1 = makeRes({ id: `M1_${i}`, fecha: baseDate, cantidadParticipantes: 10, realizada: 'Sí' });
-        const r2 = makeRes({ id: `M2_${i}`, fecha: addChileCalendarDays(baseDate, 1), cantidadParticipantes: 15, realizada: 'No' });
-        const r3 = makeRes({ id: `M3_${i}`, fecha: addChileCalendarDays(baseDate, 2), estado: 'cancelada', cantidadParticipantes: 100 });
+        const r2 = makeRes({
+          id: 'M2_' + i, fecha: addChileCalendarDays(baseDate, 1), cantidadParticipantes: 15, realizada: 'No',
+          checkInRegistro: { estado: 'No', participantesReales: 0, registradoPor: 'Operación QA', fechaHora: baseDate + 'T15:00:00Z' },
+        });
+        const r3 = makeRes({ id: 'M3_' + i, fecha: addChileCalendarDays(baseDate, 2), estado: 'cancelada', cantidadParticipantes: 100 });
         const summary = computeAnalyticsSummary([r1, r2, r3], SPACES);
         expect(summary.total).toBe(2);
         expect(summary.totalParticipantes).toBe(25);

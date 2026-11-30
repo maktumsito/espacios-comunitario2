@@ -149,11 +149,11 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
           <div className="text-[11px] leading-relaxed">
             <span className="font-bold">Requiere carta de compromiso. </span>
             <span>
-              Podrás revisarla en el paso 4: Recursos.
+              Podrás revisarla en Recursos.
             </span>
           </div>
         </div>
-      ) : <p className="text-sm text-slate-500">Los recursos y documentos opcionales se configuran en el paso 4.</p>}
+      ) : <p className="text-sm text-slate-500">Puedes agregar recursos, documentos o notas al revisar la reserva.</p>}
 
       {/* Actividad Importante / Prioridad Institucional */}
       <div className="space-y-1.5">

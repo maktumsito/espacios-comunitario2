@@ -1,24 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { getAttendanceStatus } from '../utils/reservationAttendance';
+import React, { useEffect, useRef, useState } from 'react';
+import { Calendar, CheckCircle2, Clock, Save } from 'lucide-react';
 import { BaseModal } from './common/BaseModal';
-import { Reservation, CheckInRecord } from '../types';
+import type { Reservation, CheckInRecord } from '../types';
 import { canRecordAttendance } from '../utils/businessRulesEngine';
-import { AuthUser } from '../services/authService';
-import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
+import type { AuthUser } from '../services/authService';
+import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import {
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Users,
-  MapPin,
-  Calendar,
-  Sparkles,
-  User,
-  Phone,
-  Save,
-  MessageSquare
-} from 'lucide-react';
-import { showToast } from '../services/toastNotificationService';
 
 interface QuickCheckInModalProps {
   isOpen: boolean;
@@ -28,13 +16,20 @@ interface QuickCheckInModalProps {
   onSaveCheckIn: (updatedReservation: Reservation) => Promise<boolean | void> | boolean | void;
 }
 
+const FORM_ID = 'quick-check-in-form';
+const MAX_PARTICIPANTS = 10_000;
+const STATUS_OPTIONS = [
+  { value: 'Sí', label: 'Realizada', id: 'si' },
+  { value: 'No', label: 'No asistió', id: 'no' },
+  { value: 'Pendiente', label: 'Pendiente', id: 'pendiente' },
+] as const;
 const COMMON_OBSERVATIONS = [
   'Espacio entregado limpio y ordenado',
   'Actividad finalizó puntualmente',
-  'No se presentó la organización (No-show)',
+  'No se presentó la organización',
   'Asistencia menor a la declarada',
   'Asistencia mayor a la declarada',
-  'Equipamiento devuelto conforme'
+  'Equipamiento devuelto conforme',
 ];
 
 export const QuickCheckInModal: React.FC<QuickCheckInModalProps> = ({
@@ -42,319 +37,195 @@ export const QuickCheckInModal: React.FC<QuickCheckInModalProps> = ({
   onClose,
   reservation,
   currentUser,
-  onSaveCheckIn
+  onSaveCheckIn,
 }) => {
-  const [status, setStatus] = useState<'Sí' | 'No' | 'Pendiente'>('Sí');
-  const [participants, setParticipants] = useState<number>(0);
-  const [notes, setNotes] = useState<string>('');
+  const [status, setStatus] = useState<CheckInRecord['estado']>('Pendiente');
+  const [participants, setParticipants] = useState('');
+  const [notes, setNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [countError, setCountError] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const saving = useRef(false);
+  const countInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (reservation && isOpen) {
-      const initialStatus =
-        reservation.realizada === 'Sí' || reservation.realizada === 'No' || reservation.realizada === 'Pendiente'
-          ? reservation.realizada
-          : reservation.realizada ? 'Sí' : 'Pendiente';
-
-      setStatus(initialStatus as 'Sí' | 'No' | 'Pendiente');
-      setParticipants(reservation.cantidadParticipantes || 0);
-      setNotes(reservation.checkInRegistro?.notas || '');
-    }
+    if (!reservation || !isOpen) return;
+    const record = reservation.checkInRegistro;
+    setStatus(getAttendanceStatus(reservation));
+    const initialParticipants = record?.participantesReales ?? reservation.cantidadParticipantes;
+    setParticipants(initialParticipants == null ? '' : String(initialParticipants));
+    setNotes(record?.notas || '');
+    setSaveError('');
+    setCountError(false);
   }, [reservation, isOpen]);
 
   if (!isOpen || !reservation) return null;
 
-  const handleAdjustParticipants = (delta: number) => {
-    setParticipants(prev => Math.max(0, Math.min(10000, prev + delta)));
+  const closeWhenIdle = () => {
+    if (!saving.current) onClose();
+  };
+  const adjustParticipants = (delta: number) => {
+    setParticipants(previous => String(Math.max(0, Math.min(MAX_PARTICIPANTS, (parseInt(previous, 10) || 0) + delta))));
+    setCountError(false);
+  };
+  const addNote = (preset: string) => {
+    setNotes(previous => {
+      const existing = previous.trim();
+      return existing ? existing + (/[.!?]$/.test(existing) ? ' ' : '. ') + preset : preset;
+    });
   };
 
-  const handleAddNotePreset = (preset: string) => {
-    if (!notes) {
-      setNotes(preset);
-    } else if (!notes.includes(preset)) {
-      setNotes(prev => `${prev.trim()}. ${preset}`);
-    }
-  };
-
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (isSaving) return;
-
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving.current) return;
+    setSaveError('');
     const attendanceCheck = canRecordAttendance(reservation);
     if (!attendanceCheck.allowed) {
-      showToast.error(
-        attendanceCheck.reason || 'No se puede registrar asistencia en esta reserva.'
-      );
+      setSaveError(attendanceCheck.reason || 'No se puede registrar asistencia en esta reserva.');
+      return;
+    }
+    const actual = Number(participants);
+    if (status === 'Sí' && (!participants.trim() || !Number.isInteger(actual) || actual < 0 || actual > MAX_PARTICIPANTS)) {
+      setCountError(true);
+      countInput.current?.focus();
       return;
     }
 
-    const safeParticipants = Math.max(0, Math.min(10000, Number(participants) || 0));
+    saving.current = true;
     setIsSaving(true);
     try {
-      const actorName = currentUser?.name || currentUser?.username || 'Personal Auxiliar / Recepción';
-      const nowIso = new Date().toISOString();
-
-      const checkInRecord: CheckInRecord = {
-        registradoPor: actorName,
-        fechaHora: nowIso,
+      const record: CheckInRecord = {
+        registradoPor: currentUser?.name || currentUser?.username || 'Personal operativo',
+        fechaHora: new Date().toISOString(),
         estado: status,
-        participantesReales: safeParticipants,
-        notas: notes.trim() || undefined
+        ...(status === 'Pendiente' ? {} : { participantesReales: status === 'No' ? 0 : actual }),
+        ...(notes.trim() ? { notas: notes.trim() } : {}),
       };
-
-      const updatedReservation: Reservation = {
-        ...reservation,
-        realizada: status,
-        cantidadParticipantes: safeParticipants,
-        checkInRegistro: checkInRecord
-      };
-
-      await onSaveCheckIn(updatedReservation);
-      onClose();
-    } catch (error: any) {
-      // App.tsx handleSaveCheckIn reports the error toast; avoid duplicate toasts
-      if (!error?.__toastShown) {
-        showToast.error(error?.message || 'No se pudo guardar el registro de asistencia.');
+      const result = await onSaveCheckIn({ ...reservation, realizada: status, checkInRegistro: record });
+      if (result === false) {
+        setSaveError('No se pudo confirmar la asistencia. Tus datos siguen en el formulario. Vuelve a intentar.');
+        return;
       }
+      onClose();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'No se pudo guardar la asistencia. Vuelve a intentar.');
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
   };
 
+  const prior = reservation.checkInRegistro;
+  const forecast = reservation.cantidadParticipantes;
   const displayTitle = formatDisplayTitle(reservation.descripcion || reservation.tipoActividad);
 
   return (
     <BaseModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={closeWhenIdle}
+      closeOnBackdrop={false}
+      showCloseButton={!isSaving}
       maxWidth="lg"
       id="quick-check-in-modal"
-      title="Registro Rápido de Asistencia / Ejecución"
-      subtitle="Check-in operativo para recepción y personal auxiliar"
-      icon={<CheckCircle2 className="w-5 h-5 text-emerald-600" />}
+      title="Registrar asistencia"
+      icon={<CheckCircle2 aria-hidden="true" className="h-5 w-5 text-emerald-700" />}
       footer={
-        <div className="flex items-center justify-between w-full">
-          <span className="text-xs text-slate-500">
-            Registrado por: <strong>{currentUser?.name || currentUser?.username || 'Auxiliar'}</strong>
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSaving}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              id="btn-save-checkin"
-              onClick={() => handleSubmit()}
-              disabled={isSaving}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-4 h-4" />
-              <span>{isSaving ? 'Guardando…' : 'Guardar Asistencia'}</span>
-            </button>
-          </div>
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={closeWhenIdle} disabled={isSaving}
+            className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            Cancelar
+          </button>
+          <button type="submit" form={FORM_ID} id="btn-save-checkin" disabled={isSaving}
+            className="flex min-h-11 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+            <Save aria-hidden="true" className="h-4 w-4" />
+            {isSaving ? 'Guardando…' : 'Guardar asistencia'}
+          </button>
         </div>
       }
     >
-      <div className="space-y-4 text-xs">
-        {/* Reservation Summary Card */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="font-bold text-sm text-slate-900 truncate" title={displayTitle}>
-              {displayTitle}
-            </h4>
-            <span className="shrink-0 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold text-[10px]">
-              {formatDisplayTitle(reservation.espacio)}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-slate-600 text-[11px]">
-            <span className="inline-flex items-center gap-1 font-mono font-medium">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              {formatDateDDMMYYYY(reservation.fecha)}
-            </span>
-            <span className="inline-flex items-center gap-1 font-mono font-bold text-blue-700">
-              <Clock className="w-3.5 h-3.5 text-blue-500" />
-              {reservation.horaInicio} – {reservation.horaFin}
-            </span>
-            {reservation.responsable && (
-              <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                {formatDisplayTitle(reservation.responsable)}
-              </span>
-            )}
-          </div>
+      <form id={FORM_ID} onSubmit={handleSubmit} noValidate className="space-y-4 text-sm" aria-busy={isSaving}>
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <h3 className="break-words font-semibold text-slate-900">{displayTitle}</h3>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+            <span>{formatDisplayTitle(reservation.espacio)}</span>
+            <span className="inline-flex items-center gap-1"><Calendar aria-hidden="true" className="h-4 w-4" />{formatDateDDMMYYYY(reservation.fecha)}</span>
+            <span className="inline-flex items-center gap-1"><Clock aria-hidden="true" className="h-4 w-4" />{reservation.horaInicio} – {reservation.horaFin}</span>
+          </p>
+          {reservation.responsable && <p className="break-words text-slate-600">{formatDisplayTitle(reservation.responsable)}</p>}
         </div>
 
-        {/* 1-Tap Status Selector */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            1. Estado de Ejecución de la Actividad
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              id="checkin-status-si"
-              onClick={() => setStatus('Sí')}
-              className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition cursor-pointer text-center ${
-                status === 'Sí'
-                  ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-2 ring-emerald-500/20 font-bold shadow-xs'
-                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <CheckCircle2 className={`w-5 h-5 ${status === 'Sí' ? 'text-emerald-600' : 'text-slate-400'}`} />
-              <span className="text-xs">Realizada</span>
-              <span className="text-[10px] text-emerald-700 font-medium">Asistió</span>
-            </button>
-
-            <button
-              type="button"
-              id="checkin-status-no"
-              onClick={() => {
-                setStatus('No');
-                setParticipants(0);
-              }}
-              className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition cursor-pointer text-center ${
-                status === 'No'
-                  ? 'bg-rose-50 border-rose-500 text-rose-900 ring-2 ring-rose-500/20 font-bold shadow-xs'
-                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <XCircle className={`w-5 h-5 ${status === 'No' ? 'text-rose-600' : 'text-slate-400'}`} />
-              <span className="text-xs">No Asistió</span>
-              <span className="text-[10px] text-rose-700 font-medium">No-show</span>
-            </button>
-
-            <button
-              type="button"
-              id="checkin-status-pendiente"
-              onClick={() => setStatus('Pendiente')}
-              className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition cursor-pointer text-center ${
-                status === 'Pendiente'
-                  ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20 font-bold shadow-xs'
-                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Clock className={`w-5 h-5 ${status === 'Pendiente' ? 'text-amber-600' : 'text-slate-400'}`} />
-              <span className="text-xs">Pendiente</span>
-              <span className="text-[10px] text-amber-700 font-medium">En espera</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Real Attendance Count */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-              <Users className="w-3.5 h-3.5 text-blue-600" />
-              <span>2. Cantidad Real de Asistentes</span>
-            </label>
-            {reservation.cantidadParticipantes !== undefined && (
-              <button
-                type="button"
-                onClick={() => setParticipants(reservation.cantidadParticipantes || 0)}
-                className="text-[10px] text-blue-700 hover:underline font-semibold cursor-pointer"
-              >
-                Restablecer a declarada ({reservation.cantidadParticipantes})
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => handleAdjustParticipants(-5)}
-                className="px-2 py-1 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold text-xs shadow-2xs cursor-pointer"
-              >
-                -5
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustParticipants(-1)}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold text-xs shadow-2xs cursor-pointer"
-              >
-                -1
-              </button>
+        <fieldset disabled={isSaving} className="space-y-4">
+          <div>
+            <p id="checkin-status-label" className="mb-2 font-semibold text-slate-900">Estado de la actividad</p>
+            <div role="group" aria-labelledby="checkin-status-label" className="grid grid-cols-3 gap-2">
+              {STATUS_OPTIONS.map(({ value, label, id }) => (
+                <button key={value} id={'checkin-status-' + id} type="button"
+                  aria-pressed={status === value}
+                  onClick={() => { setStatus(value); setCountError(false); }}
+                  className={`min-h-11 rounded-lg border px-1 py-2 text-sm font-semibold transition-colors ${status === value
+                    ? 'border-blue-700 bg-blue-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>
+                  {label}
+                </button>
+              ))}
             </div>
+          </div>
 
-            <input
-              type="number"
-              min={0}
-              max={500}
-              value={participants}
-              onChange={(e) => setParticipants(Math.max(0, parseInt(e.target.value) || 0))}
-              className="w-24 px-3 py-2 border border-slate-300 rounded-xl text-center font-mono font-bold text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => handleAdjustParticipants(1)}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold text-xs shadow-2xs cursor-pointer"
-              >
-                +1
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustParticipants(5)}
-                className="px-2 py-1 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold text-xs shadow-2xs cursor-pointer"
-              >
-                +5
-              </button>
+          {status === 'Sí' && (
+            <div className="space-y-2">
+              <label htmlFor="checkin-participants" className="block font-semibold">Asistentes reales</label>
+              {forecast != null && <p id="checkin-forecast" className="text-slate-600">Participantes previstos: {forecast}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <input id="checkin-participants" ref={countInput} type="number" inputMode="numeric" min={0} max={MAX_PARTICIPANTS} step={1}
+                  value={participants} onChange={event => { setParticipants(event.target.value); setCountError(false); }}
+                  aria-invalid={countError} aria-describedby={[forecast != null && 'checkin-forecast', countError && 'checkin-count-error'].filter(Boolean).join(' ') || undefined}
+                  className="min-h-11 w-24 rounded-lg border border-slate-400 px-2 text-base text-slate-900" />
+                {[-5, -1, 1, 5].map(delta => (
+                  <button key={delta} type="button" onClick={() => adjustParticipants(delta)}
+                    aria-label={delta > 0 ? 'Sumar ' + delta : 'Restar ' + Math.abs(delta)}
+                    className="min-h-11 min-w-11 rounded-lg border border-slate-300 px-2 font-semibold hover:bg-slate-50">
+                    {delta > 0 ? '+' + delta : delta}
+                  </button>
+                ))}
+              </div>
+              {countError && <p id="checkin-count-error" role="alert" className="text-rose-800">Ingresa un número entero entre 0 y 10.000.</p>}
             </div>
-            <span className="text-xs text-slate-500 ml-1">personas presentes</span>
+          )}
+          {status === 'No' && <p className="text-slate-700">Se registrarán 0 asistentes.</p>}
+
+          <div className="space-y-2">
+            <label htmlFor="checkin-notes" className="block font-semibold">Observaciones <span className="font-normal text-slate-600">(opcional)</span></label>
+            <textarea id="checkin-notes" rows={3} value={notes} onChange={event => setNotes(event.target.value)}
+              className="w-full rounded-lg border border-slate-400 px-3 py-2 text-base text-slate-900" />
+            <details className="rounded-lg border border-slate-200 px-3">
+              <summary className="min-h-11 cursor-pointer content-center py-2 font-semibold text-blue-800">Sugerencias de observaciones</summary>
+              <div className="flex flex-wrap gap-2 pb-3">
+                {COMMON_OBSERVATIONS.map(preset => (
+                  <button key={preset} type="button" disabled={notes.includes(preset)} onClick={() => addNote(preset)}
+                    className="min-h-11 rounded-lg bg-slate-100 px-3 text-left text-sm text-slate-800 hover:bg-blue-50 disabled:opacity-50">
+                    + {preset}
+                  </button>
+                ))}
+              </div>
+            </details>
           </div>
-        </div>
+        </fieldset>
 
-        {/* Quick Observation Chips & Notes */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1">
-            <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-            <span>3. Observaciones / Novedades de la Ejecución</span>
-          </label>
-
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {COMMON_OBSERVATIONS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => handleAddNotePreset(preset)}
-                className="text-[11px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-800 text-slate-600 transition cursor-pointer"
-              >
-                + {preset}
-              </button>
-            ))}
-          </div>
-
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={2}
-            placeholder="Comentarios adicionales del estado de la sala, equipamiento o desarrollo (opcional)…"
-            className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
-          />
-        </div>
-
-        {/* Prior check-in trace if exists */}
-        {reservation.checkInRegistro && (
-          <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] text-slate-600 space-y-0.5">
-            <p className="font-semibold text-slate-700">Último registro previo:</p>
-            <p>
-              Por <strong>{reservation.checkInRegistro.registradoPor}</strong> el{' '}
-              {new Date(reservation.checkInRegistro.fechaHora).toLocaleString('es-CL')} — Estado:{' '}
-              <span className="font-bold">{reservation.checkInRegistro.estado}</span> (
-              {reservation.checkInRegistro.participantesReales ?? 0} personas).
-            </p>
-            {reservation.checkInRegistro.notas && (
-              <p className="italic text-slate-500">"{reservation.checkInRegistro.notas}"</p>
-            )}
-          </div>
+        {prior && (
+          <details className="break-words rounded-lg border border-slate-200 bg-slate-50 px-3 text-slate-700">
+            <summary className="min-h-11 cursor-pointer content-center py-2 font-semibold">Ver último registro</summary>
+            <div className="space-y-1 pb-3">
+              <p>{prior.registradoPor} · {new Date(prior.fechaHora).toLocaleString('es-CL', { timeZone: 'America/Santiago' })}</p>
+              <p>{STATUS_OPTIONS.find(option => option.value === prior.estado)?.label}
+                {prior.participantesReales != null && (' · ' + prior.participantesReales + ' asistentes')}
+              </p>
+              {prior.notas && <p>{prior.notas}</p>}
+            </div>
+          </details>
         )}
-      </div>
+        {isSaving && <p role="status" className="text-slate-700">Confirmando asistencia…</p>}
+        {saveError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-950">{saveError}</p>}
+      </form>
     </BaseModal>
   );
 };

@@ -20,7 +20,7 @@ it('loads all rooms together, retries failed reads, and passes the chosen date a
   await screen.findByRole('alert');
   expect(screen.queryByRole('button', { name: /^Reservar/ })).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Imprimir' }).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar disponibilidad' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Reservar SALA 2 de 08:30–22:00' }));
   expect(screen.getByRole('button', { name: 'Reservar SALA 3 de 08:30–22:00' })).toBeTruthy();
   expect(onReserve).toHaveBeenCalledWith({ date, space: 'SALA 2', startTime: '08:30', endTime: '22:00' });
@@ -34,7 +34,7 @@ it('keeps the new date visible if a previous request finishes late', async () =>
   render(<SpaceAvailabilityModal initialDate="2099-11-10" onClose={vi.fn()} />);
 
   fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '11/11/2099' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar disponibilidad' }));
   await screen.findByText('08:30–22:00');
   await act(async () => finishFirst({ fecha: '2099-11-10', loadedAt: '', spaces: [], reservations: [], blocks: [], equipment: [] }));
   expect(screen.getByText('08:30–22:00')).toBeTruthy();
@@ -50,7 +50,7 @@ it('includes both ends of the range and prefills the day of the selected slot', 
   render(<SpaceAvailabilityModal initialDate={start} onClose={vi.fn()} onReserve={onReserve} />);
   await screen.findByRole('region', { name: 'Martes, 10-11-2099' });
   const until = screen.getByLabelText('Hasta');
-  const consult = screen.getByRole<HTMLButtonElement>('button', { name: 'Consultar' });
+  const consult = screen.getByRole<HTMLButtonElement>('button', { name: 'Consultar disponibilidad' });
   const printButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Imprimir' });
   fireEvent.change(until, { target: { value: '09/11/2099' } });
   expect(consult.disabled).toBe(true);

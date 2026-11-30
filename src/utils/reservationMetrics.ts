@@ -1,3 +1,4 @@
+import { getAttendanceStatus } from './reservationAttendance';
 import type { ActivityTypeItem, Reservation, SpaceInfo } from '../types';
 import { ACTIVITY_TYPES, SPACES_LIST } from '../data/spacesData';
 import { canonicalizeReservationStatus } from './dataNormalization';
@@ -155,8 +156,9 @@ export function computeAnalyticsSummary(
     const r = activeReservations[i];
     if (r.importante === 'Sí') impCount++;
     if (r.actividadRecurrente === 'Sí') recCount++;
-    if (r.realizada === 'Sí') realizadasCount++;
-    else if (r.realizada === 'No') noAsistidasCount++;
+    const attendance = getAttendanceStatus(r);
+    if (attendance === 'Sí') realizadasCount++;
+    else if (attendance === 'No') noAsistidasCount++;
     const part = safeParticipantCount(r.cantidadParticipantes);
     totalPart += part;
 

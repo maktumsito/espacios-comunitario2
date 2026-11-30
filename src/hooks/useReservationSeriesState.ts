@@ -139,15 +139,16 @@ export function useReservationSeriesState({
     if (updateScope === 'series') {
       return seriesReservations;
     }
+    const earliestAffectedDate = getSeriesEditStartDate(updateScope, editingReservation.fecha, today);
     if (updateScope === 'dateRange') {
       if (!rangeStartDate || !rangeEndDate) return [];
       const minD = rangeStartDate <= rangeEndDate ? rangeStartDate : rangeEndDate;
       const maxD = rangeStartDate <= rangeEndDate ? rangeEndDate : rangeStartDate;
-      const res = seriesReservations.filter((r) => r.fecha >= minD && r.fecha <= maxD);
+      const res = seriesReservations.filter((r) => r.fecha >= earliestAffectedDate && r.fecha >= minD && r.fecha <= maxD);
       return res.length > 0 ? res : [];
     }
     if (updateScope === 'selected') {
-      const res = seriesReservations.filter((r) => selectedOccurrenceIds.has(r.id));
+      const res = seriesReservations.filter((r) => r.fecha >= earliestAffectedDate && selectedOccurrenceIds.has(r.id));
       return res;
     }
     return safeEditingRes;

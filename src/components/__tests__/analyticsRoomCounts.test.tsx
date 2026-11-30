@@ -21,7 +21,7 @@ it('attributes shared bookings and distinguishes catalog names that differ only 
     espacio, cantidadParticipantes: 4, actividadRecurrente: 'No', estado: 'activa',
   }));
   render(<AnalyticsView reservations={reservations} spaces={spaces} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Lista / Barras Simples' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lista y tabla' }));
   const listCard = screen.getByRole('heading', { name: 'Uso y Demanda por Espacio' }).closest('.rounded-2xl') as HTMLElement;
   for (const room of names) {
     const row = within(listCard).getByText(room, { exact: true }).parentElement?.parentElement;

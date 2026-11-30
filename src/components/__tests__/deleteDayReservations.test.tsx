@@ -16,7 +16,7 @@ it('shows the complete day count and only deletes the reviewed date after confir
   expect(onConfirm).not.toHaveBeenCalled();
   await screen.findByRole('button', { name: 'Eliminar 2 reservas' });
   expect(queryDay).toHaveBeenCalledWith(row.fecha);
-  expect(screen.getByText(/2 reservas del 06-10-2026/)).toBeTruthy();
+  expect(screen.getByText(/Confirmas eliminar.*06-10-2026/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
   expect(onConfirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Eliminar 2 reservas' }));
@@ -28,8 +28,8 @@ it('discards a late response after switching dates and disables deletion for an 
   queryDay.mockImplementationOnce(() => new Promise<Reservation[]>(done => { resolve = done; })).mockResolvedValueOnce([]);
   const onConfirm = vi.fn();
   render(<DeleteDayReservationsModal initialDate={row.fecha} onConfirm={onConfirm} onClose={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText('Fecha de las reservas'), { target: { value: '2026-10-07' } });
-  await screen.findByText('No hay reservas para eliminar el 07-10-2026.');
+  fireEvent.change(screen.getByLabelText('Fecha de las reservas'), { target: { value: '07/10/2026' } });
+  await screen.findByText(/No hay reservas para eliminar el .*07-10-2026/);
   await act(async () => { resolve([row]); });
   expect((screen.getByRole('button', { name: 'Eliminar 0 reservas' }) as HTMLButtonElement).disabled).toBe(true);
   expect(onConfirm).not.toHaveBeenCalled();
@@ -87,6 +87,6 @@ it('deletes only checked reservations and supports selecting all or none', async
   fireEvent.click(screen.getByRole('button', { name: 'Seleccionar todas' }));
   expect(screen.getAllByRole('checkbox').every(checkbox => (checkbox as HTMLInputElement).checked)).toBe(true);
   fireEvent.click(screen.getAllByRole('checkbox')[0]);
-  fireEvent.click(screen.getByRole('button', { name: 'Eliminar 1 reservas' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Eliminar 1 reserva' }));
   await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(row.fecha, [{ ...row, id: 'two', espacio: 'SALA 3' }]));
 });

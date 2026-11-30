@@ -1,3 +1,4 @@
+import type { SuggestedReservationSlot } from '../utils/conflictRecommender';
 import type { AdditionalSpaceSlot } from '../types';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
@@ -70,6 +71,7 @@ interface ReservationModalProps {
   onDelete?: (id: string, isSeries?: boolean, seriesId?: string) => void | Promise<void>;
   onRequestDelete?: (reserva: Reservation) => void;
   editingReservation?: Reservation | null;
+  suggestedSlot?: SuggestedReservationSlot;
   isDuplicating?: boolean;
   onDuplicateReservation?: (reserva: Reservation) => void;
   allReservations: Reservation[];
@@ -99,6 +101,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   onDelete,
   onRequestDelete,
   editingReservation: suppliedEditingReservation,
+  suggestedSlot,
   isDuplicating = false,
   onDuplicateReservation,
   allReservations,
@@ -240,6 +243,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   const [recurrenceEndDate, setRecurrenceEndDate] = useState(format(addMonths(new Date(), 3), 'yyyy-MM-dd'));
 
   // Progressive Wizard UX State (5 steps)
+  const wizardFocusPending = useRef(false);
+  const [resourcesRequested, setResourcesRequested] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const editToday = getChileLocalDateString();
   const specificDates = useMemo(() => {
@@ -256,6 +261,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   const [isWizardMode, setIsWizardMode] = useState<boolean>(!editingReservation || isDuplicating);
   const [isEditingLoading, setIsEditingLoading] = useState<boolean>(false);
   const initializedFormKey = useRef<string | null>(null);
+  const appliedSuggestion = useRef<SuggestedReservationSlot | undefined>(undefined);
   const [initializationRevision, setInitializationRevision] = useState(0);
   const [initialFormBaseline, setInitialFormBaseline] = useState<{form: Partial<Reservation>; schedule: string; history: Reservation[]} | null>(null);
 
@@ -263,6 +269,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   // Sync wizard step on open
   useEffect(() => {
     if (isOpen) {
+      setResourcesRequested(false);
       setWizardStep(1);
       setIsWizardMode(!editingReservation || isDuplicating);
     }
@@ -457,8 +464,22 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     selectedDays, recurrenceStartDate, recurrenceEndDate, useCustomSchedulesPerDate, dateSchedules,
     useCustomSchedulesPerDay, daySchedules, enableSingleSecondSpace, singleSecondSpace, singleSecondStartTime, singleSecondEndTime, additionalSpaces});
   useEffect(() => {
-    if (isOpen && initializationRevision > 0) setInitialFormBaseline({form: structuredClone(formData), schedule: scheduleFingerprint,
-      history: editingReservation ? allReservations.filter(r=>belongsToSeries(r,editingReservation)) : []});
+    if (!isOpen || initializationRevision === 0) return;
+    setInitialFormBaseline({
+      form: structuredClone(formData),
+      schedule: scheduleFingerprint,
+      history: editingReservation ? allReservations.filter(r => belongsToSeries(r, editingReservation)) : [],
+    });
+    if (suggestedSlot && editingReservation && !isDuplicating && appliedSuggestion.current !== suggestedSlot) {
+      appliedSuggestion.current = suggestedSlot;
+      const { fecha, espacio, horaInicio, horaFin } = suggestedSlot;
+      setFormData(previous => ({
+        ...previous, fecha, espacio, horaInicio, horaFin,
+        terminaDiaSiguiente: horaFin < horaInicio,
+      }));
+      setUpdateScope('single');
+      setCurrentCalendarMonth(parseISO(fecha));
+    }
   }, [initializationRevision]);
 
   // Feriados en Chile & Clave de autorización CCD
@@ -614,7 +635,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   const excludeReservationIds = replacementSource ? [replacementSource.id] : seriesExcludeReservationIds;
 
   useEffect(() => {
-    if (!isOpen) { initializedFormKey.current = null; return; }
+    if (!isOpen) { initializedFormKey.current = null; appliedSuggestion.current = undefined; return; }
     const key = JSON.stringify([editingReservation?.id || replacementSource?.id || 'new', isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime]);
     if (initializedFormKey.current === key) return;
     initializedFormKey.current = key;
@@ -896,9 +917,16 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     if (foundDays.size > 0) {
       setSelectedDays(Array.from(foundDays).sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b)));
     }
-    setInitialFormBaseline(null);
-    setInitializationRevision((rev) => rev + 1);
-  }, [isOpen, editingReservation, isDuplicating, allReservations]);
+    if (suggestedSlot && appliedSuggestion.current === suggestedSlot) {
+      setInitialFormBaseline(previous => previous && {
+        ...previous,
+        history: allReservations.filter(row => belongsToSeries(row, editingReservation)),
+      });
+    } else {
+      setInitialFormBaseline(null);
+      setInitializationRevision((rev) => rev + 1);
+    }
+  }, [isOpen, editingReservation, isDuplicating, allReservations, suggestedSlot]);
 
   // Synchronize start date if primary date changes
   const handlePrimaryDateChange = (newDate: string) => {
@@ -1146,7 +1174,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   const scrollToModalTop = () => {
     const modalBody = document.querySelector('#reservation-modal-form-body');
     if (modalBody) {
-      modalBody.scrollTo({ top: 0, behavior: 'smooth' });
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      modalBody.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' });
     }
   };
 
@@ -1221,6 +1250,12 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     (replacementSource ? 0 : (cakeSlots.length === 1 && activeCakeRows.length === 1
       ? activeCakeRows[0].cantidadTortas
       : activeCakeRows.find(row => row.fecha === date && row.cantidadTortas)?.cantidadTortas)) ?? 0;
+  const showResourcesStep = Boolean(
+    resourcesRequested || wizardStep === 4 || cakeDates.length || previousCakes
+    || formData.equipamientoSolicitado?.length || formData.cartaCompromisoAdjunta
+    || formData.montaje || formData.comentarios?.trim() || formData.requiereCartaCompromiso
+    || isCommitmentLetterEligible(formData.tipoActividad, formData.tipoPrestamo)
+  );
   const requestedCakes = cakeDates.reduce((sum, date) => sum + cakeQuantityForDate(date), 0);
   const estimatedCakeStock = cakeStock === null ? null : cakeStock + previousCakes - requestedCakes;
   const { executeSave } = useReservationSaveHandler({
@@ -1402,49 +1437,41 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     return valid;
   }, [validateStep4Resources, focusFirstInvalidFieldForStep]);
 
+  useEffect(() => {
+    if (!wizardFocusPending.current) return;
+    wizardFocusPending.current = false;
+    document.getElementById('wizard-step-tab-' + wizardStep)?.focus({ preventScroll: true });
+  }, [wizardStep]);
+
+  const goToWizardStep = (step: 1 | 2 | 3 | 4 | 5) => {
+    if (step !== wizardStep) wizardFocusPending.current = true;
+    setWizardStep(step);
+    scrollToModalTop();
+  };
+
+  const advanceWizard = () => {
+    const validators = [validateStep1WithFocus, validateStep2WithFocus, validateStep3WithFocus, validateStep4WithFocus];
+    if (!validators[wizardStep - 1]?.(true)) return;
+    if (wizardStep === 3 && !showResourcesStep) {
+      goToWizardStep(5);
+    } else if (wizardStep < 5) {
+      goToWizardStep(([2, 3, 4, 5] as const)[wizardStep - 1]);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isWizardMode && wizardStep !== 5) {
+      advanceWizard();
+      return;
+    }
     if (replacementSource) {
       if (!formData.motivoReemplazo?.trim()) {
         showFormFeedback('Indica el motivo del reemplazo.');
         return;
       }
-      if (isWizardMode && wizardStep !== 5) {
-        showFormFeedback('Revisa el resumen antes de confirmar el reemplazo.');
-        return;
-      }
       executeSave(false);
       return;
-    }
-    if (isWizardMode) {
-      if (wizardStep === 1) {
-        if (validateStep1WithFocus(true)) {
-          setWizardStep(2);
-          scrollToModalTop();
-        }
-        return;
-      }
-      if (wizardStep === 2) {
-        if (validateStep2WithFocus(true)) {
-          setWizardStep(3);
-          scrollToModalTop();
-        }
-        return;
-      }
-      if (wizardStep === 3) {
-        if (validateStep3WithFocus(true)) {
-          setWizardStep(4);
-          scrollToModalTop();
-        }
-        return;
-      }
-      if (wizardStep === 4) {
-        if (validateStep4WithFocus(true)) {
-          setWizardStep(5);
-          scrollToModalTop();
-        }
-        return;
-      }
     }
     executeSave(allowConflictOverride);
   };
@@ -1568,6 +1595,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
           {isWizardMode && <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-7">
               <WizardStepsBar
                 wizardStep={wizardStep}
+                showResourcesStep={showResourcesStep}
                 isStep1Completed={isStep1ActivityCompleted}
                 isStep2Completed={isStep2DateTimeCompleted}
                 isStep3Completed={isStep3ApplicantCompleted}
@@ -1578,19 +1606,22 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                 descripcion={formData.descripcion}
                 equipamientoCount={formData.equipamientoSolicitado?.length || 0}
                 onSelectStep={(targetStep) => {
-                  const prerequisites = [validateStep1WithFocus, validateStep2WithFocus, validateStep3WithFocus];
-                  for (const validate of prerequisites.slice(0, targetStep - 1)) {
+                  const prerequisites = [validateStep1WithFocus, validateStep2WithFocus, validateStep3WithFocus,
+                    ...(showResourcesStep ? [validateStep4WithFocus] : [])];
+                  for (const validate of targetStep > wizardStep ? prerequisites.slice(0, targetStep - 1) : []) {
                     if (!validate(false)) {
                       validate(true);
                       return;
                     }
                   }
-                  setWizardStep(targetStep);
-                  scrollToModalTop();
+                  goToWizardStep(targetStep);
                 }}
               />
           </div>}
           <div id="reservation-modal-form-body" className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-5 sm:px-7 sm:py-6">
+          {suggestedSlot && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+            Revisa la fecha, el horario y el espacio sugeridos. El cambio se guardará al confirmar.
+          </p>}
           {draftMode && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Estás editando el taller antes de importar. Guardar cambios solo actualiza la revisión; la base de datos se modifica al confirmar la importación.</p>}
           {!availableSpaces.length && !isEditingExisting && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">No hay espacios activos. Activa o crea un espacio en Administración antes de reservar.</p>}
           {/* Notification & Context Alerts */}
@@ -1924,9 +1955,10 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               conflicts={conflicts}
               candidateConflictDates={candidateConflictDates}
               onGoToStep={(step) => {
-                setWizardStep(step);
-                scrollToModalTop();
+                if (step === 4) setResourcesRequested(true);
+                goToWizardStep(step);
               }}
+              showResourcesStep={showResourcesStep}
               descargarCartaAlCrear={descargarCartaAlCrear}
             />
           )}
@@ -1984,13 +2016,11 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             setShowCommitmentLetterModal={setShowCommitmentLetterModal}
             isWizardMode={isWizardMode}
             wizardStep={wizardStep}
-            setWizardStep={setWizardStep}
-            scrollToModalTop={scrollToModalTop}
+            showResourcesStep={showResourcesStep}
+            onNextStep={advanceWizard}
+            onPreviousStep={() => goToWizardStep(wizardStep === 5 && !showResourcesStep
+              ? 3 : ([1, 1, 2, 3, 4] as const)[wizardStep - 1])}
             onClose={() => { if (!isSubmittingRef.current) onClose(); }}
-            validateStep1={validateStep1WithFocus}
-            validateStep2={validateStep2WithFocus}
-            validateStep3={validateStep3WithFocus}
-            validateStep4={validateStep4WithFocus}
             isFormSubmitDisabled={isFormSubmitDisabled || isEditingLoading || (!availableSpaces.length && !isEditingExisting)}
             isEditingExisting={isEditingExisting}
             conflicts={conflicts}

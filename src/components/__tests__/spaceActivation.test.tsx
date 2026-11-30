@@ -10,10 +10,10 @@ import { PrintScheduleModal } from '../PrintScheduleModal';
 import { findAlternativeFreeSpaces } from '../../utils/conflictRecommender';
 import type { Reservation, SpaceInfo } from '../../types';
 
-vi.mock('../D3AnalyticsCharts', () => ({
+vi.mock('../D3AnalyticsCharts', async importOriginal => ({
+  ...await importOriginal<typeof import('../D3AnalyticsCharts')>(),
   D3SpaceBarChart: () => null,
   D3ActivityDonutChart: () => null,
-  D3HourlyOccupancyChart: () => null,
 }));
 
 afterEach(cleanup);
@@ -93,12 +93,32 @@ it('hides unused deactivated spaces in AnalyticsView while preserving deactivate
       spaces={[{ ...room, activo: false }, inactiveRoom, customActiveRoom]}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Lista / Barras Simples' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lista y tabla' }));
   const listCard = screen.getByRole('heading', { name: 'Uso y Demanda por Espacio' }).closest('.rounded-2xl') as HTMLElement;
   expect(within(listCard).getByText('SALA 2')).toBeTruthy();
   expect(within(listCard).getByText('SALA AUDIO / VIDEO')).toBeTruthy();
   expect(within(listCard).queryByText('BOX 1')).toBeNull();
 });
+it('shows hourly values as a table and lets the user open an active room in the agenda', () => {
+  const openAgenda = vi.fn();
+  const openFilters = vi.fn();
+  render(<AnalyticsView
+    reservations={[{ ...row, espacio: room.name, horaInicio: '10:00', horaFin: '11:00' }]}
+    spaces={[room, inactiveRoom]}
+    hasActiveFilters
+    onOpenFilters={openFilters}
+    onOpenSpaceAgenda={openAgenda}
+  />);
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar filtros del informe' }));
+  expect(openFilters).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Lista y tabla' }));
+  const table = screen.getByRole('table', { name: 'Cantidad de reservas por hora' });
+  expect(within(table).getByRole('row', { name: '10:00 1' })).toBeTruthy();
+  expect(within(table).getByRole('row', { name: '11:00 0' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ver reservas de ' + room.name + ' en la agenda' }));
+  expect(openAgenda).toHaveBeenCalledExactlyOnceWith(room.name);
+});
+
 it('excludes deactivated spaces from PrintScheduleModal even when showing all spaces', () => {
   render(
     <PrintScheduleModal

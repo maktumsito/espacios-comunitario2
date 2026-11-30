@@ -1,5 +1,6 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import React, { useState, useMemo } from 'react';
+import React, { useDeferredValue, useState, useMemo } from 'react';
+import { normalizeApplicantNameKey } from '../services/applicantDirectoryService';
 import { subDays, format } from 'date-fns';
 import { SpaceRating, Reservation } from '../types';
 import { addChileCalendarDays, formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
@@ -26,7 +27,7 @@ import { ConfirmationModal } from './common/ConfirmationModal';
 interface RatingsDashboardViewProps {
   ratings: SpaceRating[];
   reservations: Reservation[];
-  currentUser?: { name?: string; role?: string; email?: string; [key: string]: any } | null;
+  currentUser?: { name?: string; role?: string; email?: string;[key: string]: any } | null;
   onOpenRatingModal: (reservation: Reservation, rating?: SpaceRating) => void;
   onDeleteRating: (ratingId: string) => void;
 }
@@ -39,6 +40,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
   onDeleteRating
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearch = useDeferredValue(searchTerm);
   const [filterMode, setFilterMode] = useState<'all' | 'incidents' | 'positive'>('all');
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [autoSendSuccess, setAutoSendSuccess] = useState(false);
@@ -60,9 +62,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
 
   // Filter reservations strictly to Birthday Loans from the current weekend or past 7 days (never in advance)
   const birthdayReservations = useMemo(() => {
-    return reservations.filter(r => 
-      isEligibleForRating(r) && 
-      r.fecha >= oneWeekAgoStr && 
+    return reservations.filter(r =>
+      isEligibleForRating(r) &&
+      r.fecha >= oneWeekAgoStr &&
       r.fecha <= currentWeekendEndStr
     );
   }, [reservations, oneWeekAgoStr, currentWeekendEndStr]);
@@ -88,15 +90,12 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
 
   // Filtered ratings list (strictly Birthday loans ratings from 1 week ago onwards)
   const filteredRatings = useMemo(() => {
+    const query = normalizeApplicantNameKey(deferredSearch);
     return ratings
-      .filter(r => r.esCumpleanos !== false && r.fecha >= oneWeekAgoStr) // Only birthday ratings from 1 week ago onwards
+      .filter(r => r.esCumpleanos !== false && r.fecha >= oneWeekAgoStr)
       .filter((r) => {
-        const matchSearch =
-          !searchTerm.trim() ||
-          r.responsable.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          r.espacio.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          r.tipoActividad.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          (r.auxiliarName && r.auxiliarName.toLowerCase().includes(searchTerm.toLowerCase()));
+        const matchSearch = !query || [r.responsable, r.espacio, r.tipoActividad, r.auxiliarName]
+          .some(text => normalizeApplicantNameKey(text).includes(query));
 
         if (!matchSearch) return false;
 
@@ -105,7 +104,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
 
         return true;
       });
-  }, [ratings, searchTerm, filterMode, oneWeekAgoStr]);
+  }, [ratings, deferredSearch, filterMode, oneWeekAgoStr]);
 
   // Overall statistics
   const stats = useMemo(() => {
@@ -170,32 +169,28 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setPendingTab('ready')}
-              className={`flex-1 py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center space-x-1.5 ${
-                pendingTab === 'ready'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`flex-1 py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center space-x-1.5 ${pendingTab === 'ready'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               <span>Por calificar</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-xs ${
-                pendingTab === 'ready' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'
-              }`}>
+              <span className={`px-1.5 py-0.2 rounded-full text-xs ${pendingTab === 'ready' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'
+                }`}>
                 {readyToRateReservations.length}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setPendingTab('upcoming')}
-              className={`flex-1 py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center space-x-1.5 ${
-                pendingTab === 'upcoming'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`flex-1 py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center space-x-1.5 ${pendingTab === 'upcoming'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               <span>Próximos</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-xs ${
-                pendingTab === 'upcoming' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
-              }`}>
+              <span className={`px-1.5 py-0.2 rounded-full text-xs ${pendingTab === 'upcoming' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
+                }`}>
                 {upcomingReservations.length}
               </span>
             </button>
@@ -336,49 +331,62 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
           {/* Filters & Search Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
+                type="search"
                 aria-label="Buscar evaluaciones por solicitante, espacio o evaluador"
                 placeholder="Buscar evaluaciones"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="min-h-11 w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-base text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto pb-1 sm:pb-0">
+            <div role="group" aria-label="Filtrar evaluaciones" className="flex flex-wrap items-center gap-1.5">
               <button
+                type="button"
+                aria-pressed={filterMode === 'all'}
                 onClick={() => setFilterMode('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  filterMode === 'all'
-                    ? 'bg-amber-500 text-slate-950 shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filterMode === 'all'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
               >
-                Todos ({filteredRatings.length})
+                Todos ({stats.total})
               </button>
               <button
+                type="button"
+                aria-pressed={filterMode === 'positive'}
                 onClick={() => setFilterMode('positive')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  filterMode === 'positive'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                }`}
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filterMode === 'positive'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  }`}
               >
                 ⭐ Excelentes (4.0+)
               </button>
               <button
+                type="button"
+                aria-pressed={filterMode === 'incidents'}
                 onClick={() => setFilterMode('incidents')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  filterMode === 'incidents'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
-                }`}
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filterMode === 'incidents'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  }`}
               >
                 ⚠️ Incidentes / Daños
               </button>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-slate-700">
+            <p role="status">{filteredRatings.length} de {stats.total} evaluaciones</p>
+            {(searchTerm.trim() || filterMode !== 'all') && (
+              <button type="button" onClick={() => { setSearchTerm(''); setFilterMode('all'); }}
+                className="min-h-11 text-sm font-semibold text-blue-700 underline">
+                Limpiar filtros
+              </button>
+            )}
           </div>
 
           {/* Ratings Cards List */}
@@ -386,8 +394,8 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
             {filteredRatings.length === 0 ? (
               <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-xs">
                 <Cake className="w-10 h-10 text-amber-300 mx-auto mb-2" />
-                <p className="font-semibold text-slate-700">No hay evaluaciones de cumpleaños registradas desde la última semana</p>
-                <p className="mt-1">Selecciona un préstamo de cumpleaños del panel izquierdo para calificarlo.</p>
+                <p className="font-semibold text-slate-700">{stats.total ? 'Ninguna evaluación coincide con los filtros.' : 'No hay evaluaciones de cumpleaños en la última semana.'}</p>
+                <p className="mt-1 text-slate-600">{stats.total ? 'Cambia la búsqueda o limpia los filtros.' : 'Selecciona un préstamo de cumpleaños pendiente para evaluarlo.'}</p>
               </div>
             ) : (
               filteredRatings.map((rating) => {
@@ -396,11 +404,10 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                 return (
                   <div
                     key={rating.id}
-                    className={`p-4 bg-white rounded-2xl border transition shadow-2xs dynamic-hover-card space-y-3 ${
-                      rating.huboDanos || rating.puntajeGeneral <= 2
-                        ? 'border-rose-300 ring-1 ring-rose-200'
-                        : 'border-amber-200'
-                    }`}
+                    className={`p-4 bg-white rounded-2xl border transition shadow-2xs dynamic-hover-card space-y-3 ${rating.huboDanos || rating.puntajeGeneral <= 2
+                      ? 'border-rose-300 ring-1 ring-rose-200'
+                      : 'border-amber-200'
+                      }`}
                   >
                     {/* Card Header */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -449,13 +456,12 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
 
                       {/* Overall Star Badge */}
                       <div className="flex items-center space-x-2">
-                        <div className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center space-x-1.5 shadow-2xs ${
-                          rating.puntajeGeneral >= 4
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
-                            : rating.puntajeGeneral === 3
+                        <div className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center space-x-1.5 shadow-2xs ${rating.puntajeGeneral >= 4
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                          : rating.puntajeGeneral === 3
                             ? 'bg-amber-50 text-amber-800 border border-amber-300'
                             : 'bg-rose-50 text-rose-800 border border-rose-300'
-                        }`}>
+                          }`}>
                           <Star className="w-4 h-4 fill-current" />
                           <span className="text-sm font-black">{rating.puntajeGeneral}.0</span>
                         </div>

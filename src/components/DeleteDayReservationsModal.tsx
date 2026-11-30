@@ -1,3 +1,4 @@
+import { pluralize } from '../utils/pluralUtils';
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
@@ -77,7 +78,7 @@ export function DeleteDayReservationsModal({ initialDate, onClose, onConfirm }: 
           className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-50">Cancelar</button>
         <button type="button" onClick={() => { void confirm(); }} disabled={!canConfirm}
           className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold disabled:opacity-50">
-          {processing ? 'Eliminando...' : `Eliminar ${selectedRows.length} reservas`}
+          {processing ? 'Eliminando...' : `Eliminar ${pluralize(selectedRows.length, 'reserva', 'reservas')}`}
         </button>
       </div>}
     >
@@ -115,7 +116,7 @@ export function DeleteDayReservationsModal({ initialDate, onClose, onConfirm }: 
             </label>)}
           </div>
           {selectedRows.length > 0 && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
-            <p>¿Confirmas eliminar las <strong>{selectedRows.length} reserva(s) del {formatDateWithWeekdayChile(fecha)}</strong> seleccionadas?</p>
+            <p>¿Confirmas eliminar <strong>{pluralize(selectedRows.length, 'reserva', 'reservas')}</strong> del {formatDateWithWeekdayChile(fecha)}?</p>
             <p className="mt-2">Se liberarán los horarios correspondientes únicamente para las reservas marcadas (los respaldos quedan en Auditoría). Si seleccionas una sesión recurrente, se eliminará solo la sesión de este día.</p>
           </div>}
         </> : <p role="status" className="mt-4 text-sm">No hay reservas para eliminar el {formatDateWithWeekdayChile(fecha) || formatDateDDMMYYYY(fecha)}.</p>

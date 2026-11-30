@@ -1,6 +1,6 @@
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { FilterState, SpaceInfo, ActivityTypeItem } from "../types";
 import { SPACES_LIST, ACTIVITY_TYPES } from "../data/spacesData";
 import { X, AlertTriangle } from "lucide-react";
@@ -32,28 +32,13 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
   availableActivityTypes,
 }) => {
   const availableSpaces = getEnabledSpaces(spaceCatalog);
-  const [localSearch, setLocalSearch] = useState(filters.search || "");
-  useEffect(() => {
-    setLocalSearch(filters.search || "");
-  }, [filters.search]);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (localSearch !== filters.search)
-        onFilterChange({ ...filters, search: localSearch });
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [localSearch, filters, onFilterChange]);
   const invalidDates = Boolean(
     filters.fechaDesde &&
       filters.fechaHasta &&
       filters.fechaDesde > filters.fechaHasta,
   );
   const change = (patch: Partial<FilterState>) =>
-    onFilterChange({ ...filters, search: localSearch, ...patch });
-  const close = () => {
-    if (localSearch !== filters.search) change({ search: localSearch });
-    onClose?.();
-  };
+    onFilterChange({ ...filters, ...patch });
   const inputClass =
     "mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600";
   const active = [
@@ -94,7 +79,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
           return;
         event.preventDefault();
         event.stopPropagation();
-        close();
+        onClose();
       }}
     >
       <div className="mx-auto max-w-[1680px] space-y-4">
@@ -107,7 +92,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
             <button
               id="btn-close-filterbar"
               type="button"
-              onClick={close}
+              onClick={onClose}
               aria-label="Ocultar panel de filtros"
               className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-100"
             >
@@ -123,8 +108,8 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
               id="filter-search-input"
               type="search"
               placeholder="Actividad, solicitante o contacto"
-              value={localSearch}
-              onChange={(event) => setLocalSearch(event.target.value)}
+              value={filters.search}
+              onChange={(event) => change({ search: event.target.value })}
               className={inputClass}
             />
           </label>
@@ -274,10 +259,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
               key={item.key}
               type="button"
               aria-label={`Quitar filtro ${item.label}`}
-              onClick={() => {
-                if (item.key === "search") setLocalSearch("");
-                change({ [item.key]: item.reset });
-              }}
+              onClick={() => change({ [item.key]: item.reset })}
               className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-blue-50 px-3 text-sm text-blue-800"
             >
               <span className="break-words">{item.label}</span>
@@ -288,10 +270,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
             <button
               id="btn-reset-filters"
               type="button"
-              onClick={() => {
-                setLocalSearch("");
-                onResetFilters();
-              }}
+              onClick={onResetFilters}
               className="min-h-11 px-3 text-sm font-semibold text-blue-700 underline"
             >
               Limpiar filtros

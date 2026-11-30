@@ -114,3 +114,11 @@ it("opens authorized daily deletion from mobile tools and closes the drawer", ()
   fireEvent.click(screen.getByRole('button', { name: 'Más' }));
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Eliminar reservas de un día' })).toBeNull();
 });
+
+it("keeps conflicts reachable without a scheduling-overlap badge", () => {
+  const change = vi.fn();
+  render(<Navbar {...props} isSidebarHidden={false} conflictsCount={0} onViewChange={change} />);
+  const navigation = within(screen.getByLabelText("Navegaci\u00f3n principal"));
+  fireEvent.click(navigation.getByRole("button", { name: "Conflictos" }));
+  expect(change).toHaveBeenCalledExactlyOnceWith("conflicts");
+});

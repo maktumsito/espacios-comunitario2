@@ -349,6 +349,7 @@ export const D3ActivityDonutChart: React.FC<D3ActivityDonutChartProps> = ({ data
 };
 
 interface D3HourlyOccupancyChartProps {
+  showTable?: boolean;
   reservations: { id?: string; horaInicio?: string; horaFin?: string; estado?: string; terminaDiaSiguiente?: boolean }[];
 }
 
@@ -360,7 +361,7 @@ function parseMinutesFast(timeStr: string): number {
   return h * 60 + m;
 }
 
-export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ reservations }) => {
+export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ reservations, showTable = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const measuredWidth = useContainerWidth(containerRef, 500);
 
@@ -526,8 +527,26 @@ export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ 
   }, [hourlyData, measuredWidth]);
 
   return (
-    <div className="w-full">
-      <div ref={containerRef} className="w-full min-h-[180px]" />
-    </div>
+    <>
+      <div hidden={showTable}>
+        <div ref={containerRef} role="img" aria-label="Reservas por hora. Usa Lista y tabla para consultar los valores." className="w-full min-h-[180px]" />
+      </div>
+      {showTable && (
+        <table className="w-full max-w-md text-sm text-slate-700">
+          <caption className="sr-only">Cantidad de reservas por hora</caption>
+          <thead className="border-b border-slate-300">
+            <tr><th scope="col" className="p-2 text-left">Hora</th><th scope="col" className="p-2 text-right">Reservas</th></tr>
+          </thead>
+          <tbody>
+            {hourlyData.map(({ hour, count }) => (
+              <tr key={hour} className="border-b border-slate-200">
+                <th scope="row" className="p-2 text-left font-normal">{hour}</th>
+                <td className="p-2 text-right tabular-nums">{count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 };

@@ -1,3 +1,4 @@
+import type { SuggestedReservationSlot } from '../utils/conflictRecommender';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import React, { useState, useMemo } from 'react';
 import { usePagination } from '../hooks/usePagination';
@@ -31,7 +32,7 @@ interface ConflictsViewProps {
   spaceBlocks?: SpaceBlock[];
   equipmentList?: EquipmentItem[];
   onSelectReservation: (reserva: Reservation) => void;
-  onEditReservation: (reserva: Reservation) => void;
+  onEditReservation?: (reserva: Reservation, suggestion?: SuggestedReservationSlot) => void;
 }
 
 export const ConflictsView: React.FC<ConflictsViewProps> = ({
@@ -68,45 +69,45 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
     }));
   };
 
+  const groups = [
+    { id: 'conflict-overlaps', label: 'Topamientos de horario', count: conflicts.length },
+    { id: 'conflict-maintenance', label: 'Reservas con bloqueos', count: maintenanceCollisions.length },
+    { id: 'conflict-equipment', label: 'Faltas de equipamiento', count: equipmentShortages.length },
+  ].filter(group => group.count > 0);
+
   return (
     <div className="max-w-7xl mx-auto p-4 space-y-6">
-      {/* Banner */}
-      <div className="bg-rose-50 border border-rose-200 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start space-x-4">
-          <div className="p-3 bg-rose-100 text-rose-600 rounded-xl border border-rose-200 shrink-0">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-rose-950 flex items-center space-x-2">
-              <span>Inspector de Solapamientos y Conflictos de Horario</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-rose-600 text-white font-mono font-medium">
-                {conflicts.length} detectados
-              </span>
-            </h2>
-            <p className="text-xs text-rose-700/90 mt-1">
-              Se detectan reservas activas que comparten el mismo espacio físico y rango horario. Cada topamiento requiere revisar sus reservas; un horario con minutos no demuestra que sea un duplicado.
-            </p>
-          </div>
+      <header className="space-y-3">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Conflictos de reservas</h1>
+          <p className="mt-1 text-sm text-slate-700">Revisa las reservas activas cargadas que comparten espacio, coinciden con un bloqueo o superan el equipamiento disponible.</p>
         </div>
-
-      </div>
-      <DuplicateReview reservations={reservations} onReview={onSelectReservation} />
+        {groups.length > 0 && (
+          <nav aria-label="Ir a un tipo de conflicto" className="flex flex-wrap gap-2">
+            {groups.map(group => (
+              <a key={group.id} href={'#' + group.id} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-blue-800 hover:bg-blue-50">
+                {group.label} ({group.count})
+              </a>
+            ))}
+          </nav>
+        )}
+      </header>
 
       {/* Maintenance Collision Section if any exist */}
       {maintenanceCollisions.length > 0 && (
-        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 shadow-xs space-y-4">
+        <section id="conflict-maintenance" aria-labelledby="conflict-maintenance-heading" className="scroll-mt-24 bg-amber-50 border border-amber-300 rounded-2xl p-5 shadow-xs space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center space-x-3">
               <div className="p-2.5 bg-amber-200 text-amber-900 rounded-xl">
                 <Wrench className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-amber-950 flex items-center gap-2">
-                  <span>Reservas afectadas por Mantenciones o Bloqueos de Espacio</span>
+                <h2 id="conflict-maintenance-heading" className="text-base font-semibold text-amber-950 flex flex-wrap items-center gap-2">
+                  <span>Reservas con bloqueos</span>
                   <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-xs font-mono">
                     {maintenanceCollisions.length}
                   </span>
-                </h3>
+                </h2>
                 <p className="text-xs text-amber-800 mt-0.5">
                   Las siguientes reservas activas coinciden con periodos en los que el espacio está cerrado por mantenimiento, reparaciones o actividades institucionales.
                 </p>
@@ -145,37 +146,39 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => onSelectReservation(res)}
-                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition"
+                      className="min-h-11 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition"
                     >
                       Ver
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditReservation(res)}
-                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      <span>Reagendar</span>
-                    </button>
+                    {onEditReservation && (
+                      <button
+                        type="button"
+                        onClick={() => onEditReservation?.(res)}
+                        className="min-h-11 px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Reagendar</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
+        </section>
       )}
 
       {equipmentShortages.length > 0 && (
-        <div className="bg-rose-50 border border-rose-300 rounded-2xl p-5 space-y-3 shadow-xs">
+        <section id="conflict-equipment" aria-labelledby="conflict-equipment-heading" className="scroll-mt-24 bg-rose-50 border border-rose-300 rounded-2xl p-5 space-y-3 shadow-xs">
           <div className="flex items-center space-x-2.5 text-rose-900">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-            <h3 className="text-sm font-extrabold">
-              Déficit de Equipamiento Físico Compartido ({equipmentShortages.length})
-            </h3>
+            <h2 id="conflict-equipment-heading" className="text-base font-semibold">
+              Faltas de equipamiento ({equipmentShortages.length})
+            </h2>
           </div>
           <div className="space-y-2">
             {equipmentShortages.map((shortage) => (
@@ -198,8 +201,8 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                 {shortage.reservations[0] && (
                   <button
                     type="button"
-                    onClick={() => onEditReservation(shortage.reservations[0])}
-                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition shrink-0"
+                    onClick={() => onSelectReservation(shortage.reservations[0])}
+                    className="min-h-11 px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition shrink-0"
                   >
                     Revisar reserva
                   </button>
@@ -207,21 +210,23 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {conflicts.length === 0 && maintenanceCollisions.length === 0 && equipmentShortages.length === 0 ? (
+      {groups.length === 0 && (
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 space-y-3 shadow-xs">
           <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center border border-emerald-200">
             <CheckCircle2 className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">¡No hay conflictos de horario!</h3>
+          <h3 className="text-base font-bold text-slate-900">¡No hay conflictos en las reservas cargadas!</h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Todos los espacios y talleres tienen horarios asignados sin solapamientos en las fechas programadas.
+            Puedes revisar posibles duplicados en la sección siguiente.
           </p>
         </div>
-      ) : (
-        <div className="space-y-4">
+      )}
+      {conflicts.length > 0 && (
+        <section id="conflict-overlaps" aria-labelledby="conflict-overlaps-heading" className="scroll-mt-24 space-y-4">
+          <h2 id="conflict-overlaps-heading" className="text-base font-semibold text-slate-900">Topamientos de horario ({conflicts.length})</h2>
           <PaginationControls {...pagination} onPageChange={pagination.setCurrentPage} itemLabel="topamientos" />
           {pagination.paginatedItems.map((conflict, idx) => {
             const spaceColor = resolveSpaceColor(conflict.espacio);
@@ -324,15 +329,16 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
 
                     <div className="pt-2">
                       <button
-                        onClick={() => onEditReservation(conflict.reservaA)}
-                        className={`w-full flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition shadow-xs cursor-pointer ${
+                        type="button"
+                        onClick={() => onEditReservation ? onEditReservation(conflict.reservaA) : onSelectReservation(conflict.reservaA)}
+                        className={`w-full min-h-11 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition shadow-xs cursor-pointer ${
                           isRecA
                             ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
                             : 'bg-blue-600 hover:bg-blue-700 text-white'
                         }`}
                       >
                         {isRecA ? <RefreshCw className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
-                        <span>{isRecA ? 'Resolver y Corregir Toda la Serie' : 'Resolver / Editar Reserva'}</span>
+                        <span>{onEditReservation ? 'Editar reserva' : 'Ver reserva'}</span>
                       </button>
                     </div>
                   </div>
@@ -372,30 +378,32 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
 
                     <div className="pt-2">
                       <button
-                        onClick={() => onEditReservation(conflict.reservaB)}
-                        className={`w-full flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition shadow-xs cursor-pointer ${
+                        type="button"
+                        onClick={() => onEditReservation ? onEditReservation(conflict.reservaB) : onSelectReservation(conflict.reservaB)}
+                        className={`w-full min-h-11 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition shadow-xs cursor-pointer ${
                           isRecB
                             ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
                             : 'bg-blue-600 hover:bg-blue-700 text-white'
                         }`}
                       >
                         {isRecB ? <RefreshCw className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
-                        <span>{isRecB ? 'Resolver y Corregir Toda la Serie' : 'Resolver / Editar Reserva'}</span>
+                        <span>{onEditReservation ? 'Editar reserva' : 'Ver reserva'}</span>
                       </button>
                     </div>
                   </div>
                 </div>
 
                 {/* Smart Recommendation Accordion */}
-                <div className="pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between">
+                {onEditReservation && <div className="pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
+                      aria-expanded={isExpanded}
                       onClick={() => toggleSuggestions(conflictKey)}
-                      className="text-xs font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl border border-indigo-200 transition flex items-center space-x-1.5 cursor-pointer shadow-2xs"
+                      className="text-xs font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 min-h-11 px-3 py-1.5 rounded-xl border border-indigo-200 transition flex items-center space-x-1.5 cursor-pointer shadow-2xs"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>{isExpanded ? 'Ocultar sugerencias inteligentes' : 'Ver sugerencias para mover de horario o sala'}</span>
+                      <span>{isExpanded ? 'Ocultar sugerencias' : 'Ver sugerencias para mover de horario o sala'}</span>
                       {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
                     <span className="text-[11px] text-slate-500 font-medium">
@@ -406,7 +414,8 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                   {isExpanded && (
                     <div className="mt-3">
                       <ConflictRecommendationPanel
-                        defaultOpen={false}
+                        defaultOpen
+                        applyLabel="Revisar cambio"
                         title="Opciones recomendadas para reubicar la actividad"
                         subtitle="Puedes cambiarla a otro horario libre en este espacio, a otra sala disponible, o a otro día:"
                         currentSlot={{
@@ -419,25 +428,17 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                         allReservations={reservations}
                         customSpacesList={enabledSpaces}
                         excludeReservationId={conflict.reservaB.id}
-                        onApplyRecommendation={(rec) => {
-                          // Opens edit modal with this updated slot
-                          onEditReservation({
-                            ...conflict.reservaB,
-                            fecha: rec.fecha,
-                            horaInicio: rec.horaInicio,
-                            horaFin: rec.horaFin,
-                            espacio: rec.espacio
-                          });
-                        }}
+                        onApplyRecommendation={rec => onEditReservation(conflict.reservaB, rec)}
                       />
                     </div>
                   )}
-                </div>
+                </div>}
               </div>
             );
           })}
-        </div>
+        </section>
       )}
+      <DuplicateReview reservations={reservations} onReview={onSelectReservation} />
     </div>
   );
 };

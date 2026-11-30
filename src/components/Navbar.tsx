@@ -200,18 +200,14 @@ const NavbarComponent: React.FC<NavbarProps> = ({
       Icon: Star,
       active: currentView === "ratings",
     },
-    ...(conflictsCount > 0 || currentView === "conflicts"
-      ? [
-          {
-            view: "conflicts" as ViewMode,
-            id: "nav-tab-conflicts",
-            label: "Conflictos",
-            Icon: AlertTriangle,
-            active: currentView === "conflicts",
-            count: conflictsCount,
-          },
-        ]
-      : []),
+    {
+      view: "conflicts" as ViewMode,
+      id: "nav-tab-conflicts",
+      label: "Conflictos",
+      Icon: AlertTriangle,
+      active: currentView === "conflicts",
+      count: conflictsCount,
+    },
     {
       view: "analytics" as ViewMode,
       id: "nav-tab-analytics",

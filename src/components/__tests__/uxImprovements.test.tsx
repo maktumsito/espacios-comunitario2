@@ -58,7 +58,7 @@ describe('UX, privacy, and role improvements', () => {
     );
 
     expect(screen.getByLabelText(/¿A qué dirección o departamento pertenece\?/i)).toBeTruthy();
-    expect(screen.getByText(/Opcional\. Indica la unidad municipal/i)).toBeTruthy();
+    expect(screen.getByText(/Opcional\. Indica la direcci.n o departamento municipal/i)).toBeTruthy();
   });
 
   it('hides conflict override checkbox for non-manager staff and explains actionable alternatives', () => {
@@ -106,7 +106,7 @@ describe('UX, privacy, and role improvements', () => {
     );
 
     expect(screen.getByText('+56 9 5555 1234')).toBeTruthy();
-    expect(screen.getByText(/Dirección de Deportes/)).toBeTruthy();
+    expect(screen.getAllByText(/Dirección de Deportes/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/12\.345\.678-9/)).toBeNull();
     expect(screen.queryByText(/maria@ejemplo\.cl/)).toBeNull();
     expect(screen.queryByText(/Av\. Apoquindo 1234/)).toBeNull();
@@ -139,8 +139,10 @@ describe('UX, privacy, and role improvements', () => {
     );
 
     expect(document.querySelector('#btn-cal-add-for-day')).toBeNull();
-    const agendaCard = screen.getByRole('button', { name: /Ver detalles de reserva: Taller De Yoga Vecinal/i });
-    expect(agendaCard.getAttribute('title')).not.toContain('Teléfono');
+    const agendaCard = screen.getByRole('button', { name: /Actividad: Taller De Yoga Vecinal/i });
+    fireEvent.mouseEnter(agendaCard);
+    expect(agendaCard.textContent).toContain(sampleReservation.responsable);
+    expect(agendaCard.textContent).not.toContain(sampleReservation.telefonoContacto);
     expect(screen.getAllByText(/Sala 3/i).length).toBeGreaterThan(0);
   });
 });

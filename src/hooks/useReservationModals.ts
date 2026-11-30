@@ -97,16 +97,18 @@ export interface UseReservationModalsReturn {
 
   // Helper actions
   closeReservationModal: () => void;
-  openCreateModal: (params?: {
-    date?: string;
-    space?: string;
-    startTime?: string;
-    endTime?: string;
-    responsable?: string;
-    rut?: string;
-    phone?: string;
-    email?: string;
-  }) => void;
+  openCreateModal: (params?: ReservationCreateContext) => void;
+}
+
+export interface ReservationCreateContext {
+  date?: string;
+  space?: string;
+  startTime?: string;
+  endTime?: string;
+  responsable?: string;
+  rut?: string;
+  phone?: string;
+  email?: string;
 }
 
 export function useReservationModals(): UseReservationModalsReturn {
@@ -178,16 +180,7 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillEmail('');
   }, []);
 
-  const openCreateModal = useCallback((params?: {
-    date?: string;
-    space?: string;
-    startTime?: string;
-    endTime?: string;
-    responsable?: string;
-    rut?: string;
-    phone?: string;
-    email?: string;
-  }) => {
+  const openCreateModal = useCallback((params?: ReservationCreateContext) => {
     setEditingReservation(null);
     setIsDuplicating(false);
     setPrefillDate(params?.date || '');
@@ -196,7 +189,7 @@ export function useReservationModals(): UseReservationModalsReturn {
     const rawStart = params?.startTime || '08:30';
     const isEarly = rawStart < '08:30';
     setPrefillStartTime(isEarly ? '08:30' : rawStart);
-    setPrefillEndTime(params?.endTime || (isEarly ? '09:30' : '09:30'));
+    setPrefillEndTime(params?.endTime || '09:30');
     setPrefillResponsable(params?.responsable || '');
     setPrefillRut(params?.rut || '');
     setPrefillPhone(params?.phone || '');

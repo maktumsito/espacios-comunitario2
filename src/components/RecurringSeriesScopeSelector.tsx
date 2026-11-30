@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { Reservation, UpdateScope } from '../types';
 import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
+import { getSeriesEditStartDate } from '../utils/recurringEdits';
+import { pluralize } from '../utils/pluralUtils';
 
 interface RecurringSeriesScopeSelectorProps {
   editingReservation: Reservation;
@@ -44,6 +46,11 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
   selectedOccurrenceIds,
   setSelectedOccurrenceIds
 }) => {
+  const today = getChileLocalDateString();
+  const pendingStart = getSeriesEditStartDate('future', editingReservation.fecha, today);
+  const pendingFromSelected = seriesReservations.filter(row => row.fecha >= pendingStart);
+  const selectedCount = pendingFromSelected.filter(row => selectedOccurrenceIds.has(row.id)).length;
+
   return (
     <div className="p-4 rounded-2xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 space-y-4 shadow-2xs">
       <div className="flex items-start space-x-3">
@@ -60,7 +67,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
             </h4>
           </div>
           <p className="text-xs text-indigo-700/90 leading-relaxed">
-            Elige a qué sesiones pendientes aplicar los cambios. Las sesiones anteriores a la fecha seleccionada quedan intactas y fuera de la revisión.
+            Elige qué sesiones quieres modificar. «Toda la serie pendiente» incluye las sesiones desde hoy, aunque sean anteriores a la fecha que abriste.
           </p>
         </div>
       </div>
@@ -71,6 +78,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
         <button
           type="button"
           id="btn-scope-single"
+          aria-pressed={updateScope === 'single'}
           onClick={() => setUpdateScope('single')}
           className={`flex flex-col items-start p-3 rounded-xl text-left transition cursor-pointer border ${
             updateScope === 'single'
@@ -94,6 +102,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
         <button
           type="button"
           id="btn-scope-future"
+          aria-pressed={updateScope === 'future'}
           onClick={() => setUpdateScope('future')}
           className={`flex flex-col items-start p-3 rounded-xl text-left transition cursor-pointer border ${
             updateScope === 'future'
@@ -109,12 +118,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
             {updateScope === 'future' && <Check className="w-3.5 h-3.5 text-emerald-300" />}
           </div>
           <span className={`text-[11px] leading-tight ${updateScope === 'future' ? 'text-indigo-100' : 'text-indigo-700'}`}>
-            {(() => {
-              const todayStr = getChileLocalDateString();
-              const refDate = editingReservation.fecha > todayStr ? editingReservation.fecha : todayStr;
-              const futureCount = seriesReservations.filter((r) => r.fecha >= refDate).length;
-              return `Desde el ${formatDateDDMMYYYY(refDate)} en adelante (${futureCount} ${futureCount === 1 ? 'reserva' : 'reservas'})`;
-            })()}
+            Desde el {formatDateDDMMYYYY(pendingStart)} en adelante ({pendingFromSelected.length} {pendingFromSelected.length === 1 ? 'reserva' : 'reservas'})
           </span>
         </button>
 
@@ -122,6 +126,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
         <button
           type="button"
           id="btn-scope-series"
+          aria-pressed={updateScope === 'series'}
           onClick={() => setUpdateScope('series')}
           className={`flex flex-col items-start p-3 rounded-xl text-left transition cursor-pointer border ${
             updateScope === 'series'
@@ -132,12 +137,12 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
           <div className="flex items-center justify-between w-full mb-1">
             <span className="text-xs font-bold flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5" />
-              Toda la serie
+              Toda la serie pendiente
             </span>
             {updateScope === 'series' && <Check className="w-3.5 h-3.5 text-emerald-300" />}
           </div>
           <span className={`text-[11px] leading-tight ${updateScope === 'series' ? 'text-indigo-100' : 'text-indigo-700'}`}>
-            Todas las reservas pendientes ({seriesCount}). Las fechas pasadas no cambian.
+            Sesiones pendientes desde el {formatDateDDMMYYYY(today)}.
           </span>
         </button>
       </div>
@@ -155,10 +160,11 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
           <button
             type="button"
             id="btn-scope-dateRange"
+            aria-pressed={updateScope === 'dateRange'}
             onClick={() => {
               setUpdateScope('dateRange');
-              if (!rangeStartDate) setRangeStartDate(editingReservation.fecha);
-              if (!rangeEndDate) setRangeEndDate(seriesReservations[seriesReservations.length - 1]?.fecha || editingReservation.fecha);
+              if (!rangeStartDate || rangeStartDate < pendingStart) setRangeStartDate(pendingStart);
+              if (!rangeEndDate || rangeEndDate < pendingStart) setRangeEndDate(pendingFromSelected.at(-1)?.fecha || pendingStart);
             }}
             className={`flex flex-col items-start p-3 rounded-xl text-left transition cursor-pointer border ${
               updateScope === 'dateRange'
@@ -182,10 +188,11 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
           <button
             type="button"
             id="btn-scope-selected"
+            aria-pressed={updateScope === 'selected'}
             onClick={() => {
               setUpdateScope('selected');
-              if (selectedOccurrenceIds.size === 0) {
-                setSelectedOccurrenceIds(new Set([editingReservation.id]));
+              if (selectedCount === 0 && pendingFromSelected.length) {
+                setSelectedOccurrenceIds(new Set([pendingFromSelected[0].id]));
               }
             }}
             className={`flex flex-col items-start p-3 rounded-xl text-left transition cursor-pointer border ${
@@ -202,7 +209,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
               {updateScope === 'selected' && <Check className="w-3.5 h-3.5 text-emerald-300" />}
             </div>
             <span className={`text-[11px] leading-tight ${updateScope === 'selected' ? 'text-indigo-100' : 'text-indigo-700'}`}>
-              {selectedOccurrenceIds.size} de {seriesCount} marcadas
+              {selectedCount} de {pendingFromSelected.length} marcadas
             </span>
           </button>
         </div>
@@ -217,20 +224,20 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-700">Desde la fecha:</label>
+              <label htmlFor="input-range-start-date" className="text-xs font-semibold text-slate-700">Desde la fecha</label>
               <CalendarDateInput
                 id="input-range-start-date"
-                min={editingReservation.fecha}
+                min={pendingStart}
                 value={rangeStartDate}
                 onValueChange={(dateValue) => setRangeStartDate(dateValue)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-700">Hasta la fecha:</label>
+              <label htmlFor="input-range-end-date" className="text-xs font-semibold text-slate-700">Hasta la fecha</label>
               <CalendarDateInput
                 id="input-range-end-date"
-                min={editingReservation.fecha}
+                min={pendingStart}
                 value={rangeEndDate}
                 onValueChange={(dateValue) => setRangeEndDate(dateValue)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500"
@@ -251,12 +258,12 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
               <CheckSquare className="w-4 h-4 text-indigo-600" />
-              <span>Seleccionar Ocurrencias a Modificar ({selectedOccurrenceIds.size} de {seriesReservations.length})</span>
+              <span>Seleccionar Ocurrencias a Modificar ({selectedCount} de {pendingFromSelected.length})</span>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedOccurrenceIds(new Set(seriesReservations.map((r) => r.id)))}
+                onClick={() => setSelectedOccurrenceIds(new Set(pendingFromSelected.map((r) => r.id)))}
                 className="px-2 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md transition cursor-pointer"
               >
                 Marcar todas
@@ -272,7 +279,7 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
           </div>
 
           <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 border border-slate-100 rounded-lg p-1.5">
-            {seriesReservations.map((res) => {
+            {pendingFromSelected.map((res) => {
               const isChecked = selectedOccurrenceIds.has(res.id);
               const isCurrent = res.id === editingReservation.id;
               return (
@@ -318,10 +325,10 @@ export const RecurringSeriesScopeSelector: React.FC<RecurringSeriesScopeSelector
         <Info className="w-4 h-4 text-indigo-700 mt-0.5 shrink-0" />
         <div className="space-y-0.5">
           <p>
-            <strong>Resumen del impacto:</strong> Se actualizarán <strong>{affectedReservations.length} reserva(s)</strong>.
+            <strong>Se actualizarán {pluralize(affectedReservations.length, 'reserva', 'reservas')}.</strong>
             {updateScope === 'single' && ' Los cambios se aplicarán exclusivamente a esta fecha; el resto de la serie no se alterará.'}
-            {updateScope === 'future' && ` Se aplicará a las reservas desde el ${formatDateDDMMYYYY(editingReservation.fecha)} en adelante. Las anteriores se mantendrán intactas.`}
-            {updateScope === 'series' && ` Se aplicará a las ${seriesCount} reservas pendientes de la serie. Las sesiones anteriores a esta fecha se mantienen intactas.`}
+            {updateScope === 'future' && ` Se aplicará a las reservas desde el ${formatDateDDMMYYYY(pendingStart)} en adelante. Las anteriores se mantendrán intactas.`}
+            {updateScope === 'series' && ` Incluye las sesiones pendientes desde el ${formatDateDDMMYYYY(today)}.`}
             {updateScope === 'dateRange' && ` Se aplicará a las ${affectedReservations.length} reservas comprendidas en el rango seleccionado.`}
             {updateScope === 'selected' && ` Se aplicará exclusivamente a las ${affectedReservations.length} reservas que has marcado con el selector.`}
           </p>

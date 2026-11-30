@@ -37,6 +37,8 @@ export interface ConflictRecommendation {
   readonly score: number; // Higher is better recommendation
 }
 
+export type SuggestedReservationSlot = Pick<ConflictRecommendation, 'fecha' | 'espacio' | 'horaInicio' | 'horaFin'>;
+
 export interface RecommendationOptions {
   readonly minStartMinutes?: number; // default 08:00 (480)
   readonly maxEndMinutes?: number;   // default 22:00 (1320)

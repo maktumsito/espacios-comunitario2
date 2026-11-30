@@ -8,6 +8,8 @@ import {
   isReservationExcludedFromDirectory,
   matchesApplicantIdentity,
   categorizeApplicantActivity,
+  normalizeApplicantNameKey,
+  normalizeApplicantRutKey,
   ApplicantActivityCategory
 } from '../services/applicantDirectoryService';
 import { deduplicateReservationsById } from '../utils/reservationMetrics';
@@ -44,6 +46,12 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [filterType, setFilterType] = useState<'all' | 'with_incidents' | 'with_letters' | 'high_usage'>('all');
   const [activityCategoryFilter, setActivityCategoryFilter] = useState<'all' | ApplicantActivityCategory>('all');
+  const hasFilters = Boolean(searchTerm.trim() || filterType !== 'all' || activityCategoryFilter !== 'all');
+  const resetFilters = () => {
+    setSearchTerm('');
+    setFilterType('all');
+    setActivityCategoryFilter('all');
+  };
   const [selectedApplicant, setSelectedApplicant] = useState<ApplicantSummary | null>(null);
 
   // Build aggregated summaries (only applicant activities: prestamos, ensayos, cumpleaños, otros)
@@ -54,6 +62,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   // Filter list using deferred search term to keep keystrokes responsive at large dataset sizes
   const filteredSummaries = useMemo(() => {
     const q = deferredSearchTerm.trim().toLowerCase();
+    const nameQuery = normalizeApplicantNameKey(q);
+    const rutQuery = /^[\d.k-]+$/i.test(q) ? normalizeApplicantRutKey(q) : '';
+    const phoneQuery = /^[+\d().\s-]+$/.test(q) ? q.replace(/\D/g, '') : '';
     return allSummaries.filter((s) => {
       if (filterType === 'with_incidents' && s.incidentesCount === 0) return false;
       if (filterType === 'with_letters' && s.cartasAdjuntasCount === 0) return false;
@@ -67,9 +78,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
       }
 
       if (q) {
-        const matchName = s.responsable.toLowerCase().includes(q);
-        const matchRut = (s.rut || '').toLowerCase().includes(q);
-        const matchPhone = (s.telefonoContacto || '').toLowerCase().includes(q);
+        const matchName = normalizeApplicantNameKey(s.responsable).includes(nameQuery);
+        const matchRut = rutQuery && normalizeApplicantRutKey(s.rut).includes(rutQuery);
+        const matchPhone = phoneQuery && (s.telefonoContacto || '').replace(/\D/g, '').includes(phoneQuery);
         const matchEmail = (s.emailContacto || '').toLowerCase().includes(q);
         if (!matchName && !matchRut && !matchPhone && !matchEmail) return false;
       }
@@ -183,23 +194,25 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
       {/* Search and Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-96">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+          <div className="relative w-full sm:max-w-96">
+            <Search aria-hidden="true" className="w-4 h-4 absolute left-3 top-3.5 text-slate-500" />
             <input
-              type="text"
+              type="search"
+              aria-label="Buscar solicitantes por nombre, RUT, teléfono o correo"
               placeholder="Buscar por nombre, R.U.T., teléfono o correo..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+              className="min-h-11 w-full pl-9 pr-3 bg-slate-50 border border-slate-300 rounded-lg text-base focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
             />
           </div>
 
           {/* Condition Filters */}
-          <div className="flex items-center space-x-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+          <div role="group" aria-label="Filtrar por historial" className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             <button
               type="button"
+              aria-pressed={filterType === 'all'}
               onClick={() => setFilterType('all')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
                 filterType === 'all'
                   ? 'bg-slate-800 text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -209,8 +222,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={filterType === 'high_usage'}
               onClick={() => setFilterType('high_usage')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
                 filterType === 'high_usage'
                   ? 'bg-slate-800 text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -220,8 +234,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={filterType === 'with_letters'}
               onClick={() => setFilterType('with_letters')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
                 filterType === 'with_letters'
                   ? 'bg-slate-800 text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -231,8 +246,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={filterType === 'with_incidents'}
               onClick={() => setFilterType('with_incidents')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
                 filterType === 'with_incidents'
                   ? 'bg-rose-600 text-white'
                   : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
@@ -244,7 +260,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
         </div>
 
         {/* Activity Category Filter Pills (Préstamos, Ensayos, Cumpleaños, Otros) */}
-        <div className="flex items-center space-x-2 pt-2 border-t border-slate-100 overflow-x-auto text-xs">
+        <div role="group" aria-label="Filtrar por tipo de solicitud" className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
           <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] shrink-0 flex items-center gap-1">
             <Tag className="w-3 h-3" />
             <span>Tipo de Solicitud:</span>
@@ -252,8 +268,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
           <button
             type="button"
+            aria-pressed={activityCategoryFilter === 'all'}
             onClick={() => setActivityCategoryFilter('all')}
-            className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 ${
               activityCategoryFilter === 'all'
                 ? 'bg-blue-600 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -264,8 +281,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
           <button
             type="button"
+            aria-pressed={activityCategoryFilter === 'PRÉSTAMO'}
             onClick={() => setActivityCategoryFilter('PRÉSTAMO')}
-            className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'PRÉSTAMO'
                 ? 'bg-blue-700 text-white shadow-2xs'
                 : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
@@ -277,8 +295,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
           <button
             type="button"
+            aria-pressed={activityCategoryFilter === 'ENSAYO'}
             onClick={() => setActivityCategoryFilter('ENSAYO')}
-            className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'ENSAYO'
                 ? 'bg-purple-700 text-white shadow-2xs'
                 : 'bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100'
@@ -290,8 +309,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
           <button
             type="button"
+            aria-pressed={activityCategoryFilter === 'CUMPLEAÑOS'}
             onClick={() => setActivityCategoryFilter('CUMPLEAÑOS')}
-            className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'CUMPLEAÑOS'
                 ? 'bg-pink-700 text-white shadow-2xs'
                 : 'bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100'
@@ -303,8 +323,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
           <button
             type="button"
+            aria-pressed={activityCategoryFilter === 'OTROS'}
             onClick={() => setActivityCategoryFilter('OTROS')}
-            className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'OTROS'
                 ? 'bg-slate-700 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200'
@@ -313,6 +334,16 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             <span>Otros</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/30">{activityCategoryCounts.otros}</span>
           </button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <p role="status" className="text-sm text-slate-700">
+            {filteredSummaries.length} de {allSummaries.length} solicitantes
+          </p>
+          {hasFilters && (
+            <button type="button" onClick={resetFilters} className="min-h-11 text-sm font-semibold text-blue-700 underline">
+              Limpiar filtros
+            </button>
+          )}
         </div>
       </div>
 

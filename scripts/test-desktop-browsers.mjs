@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
@@ -26,17 +26,17 @@ const room = {
 };
 
 async function configureContext(context, origin, state) {
-  await context.addInitScript(() => {
+  await context.addInitScript(actor => {
     if (localStorage.getItem('espacios_auth_user')) return;
     localStorage.setItem('cc_sidebar_hidden_v1', '0');
     localStorage.setItem('espacios_auth_user', JSON.stringify({
-      username: 'qa', name: 'Control de calidad', role: 'Administrador', initials: 'QA',
+      username: 'qa', name: 'Control de calidad', role: 'Administrador', initials: 'QA', ...actor,
     }));
     localStorage.setItem('espacios_auth_token_v2', 'fixture.fixture');
     localStorage.setItem('espacios_auth_session_start_v1', String(Date.now()));
     localStorage.setItem('espacios_auth_session_expiry_v1', String(Date.now() + 3_600_000));
     localStorage.setItem('espacios_auth_token_expiry_v1', String(Date.now() + 3_600_000));
-  });
+  }, state.actor ?? {});
   await context.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -47,8 +47,16 @@ async function configureContext(context, origin, state) {
     if (url.pathname === '/api/data/listen-batch') {
       return route.fulfill({ json: { success: true, results: request.postDataJSON().queries.map(query => ({
         version: String(state.version),
-        docs: query.path === 'configuracion_sistema' ? [catalog] : [],
+        docs: query.path === 'configuracion_sistema' ? [catalog] : query.path === 'reservas' ? state.reservations ?? [] : [],
       })) } });
+    }
+    if (url.pathname === '/api/reservations/commit') {
+      const body = request.postDataJSON();
+      if (!state.commitReservation) {
+        state.unexpectedWrites.push(body);
+        return route.fulfill({ status: 400, json: { success: false, error: 'Escritura inesperada' } });
+      }
+      return state.commitReservation(route, body);
     }
     if (url.pathname === '/api/data/write') {
       const writes = request.postDataJSON().writes;
@@ -79,6 +87,270 @@ async function openAdmin(page, origin) {
 
 const activate = page => page.getByRole('button', { name: 'Activar SALA QA', exact: true });
 const deactivate = page => page.getByRole('button', { name: 'Desactivar SALA QA', exact: true });
+
+async function checkGuidedReservation(browser, origin, target) {
+  for (const width of [320, 390, 768, 1366]) {
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: 860 } });
+    const state = { room: { ...room, activo: true }, version: 1, attempts: [], unexpectedWrites: [] };
+    try {
+      await configureContext(context, origin, state);
+      const page = await context.newPage();
+      await page.clock.setFixedTime(new Date("2026-10-14T15:00:00Z"));
+      const times = [];
+      for (let trial = 0; trial < 5; trial++) {
+        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(() => localStorage.clear());
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const create = page.locator(width < 1024 ? '#btn-mobile-new-reservation' : '#btn-new-reservation');
+        await create.click();
+        const form = page.locator('#reservation-modal-form');
+        await form.locator('#input-reserva-descripcion').fill('Taller de prueba');
+        const next = form.locator('#btn-wizard-next');
+        const started = performance.now();
+        await next.click();
+        assert.equal(await form.locator('#input-reserva-espacio').inputValue(), room.name);
+        await next.click();
+        await form.locator('#input-reserva-responsable').fill('Persona de prueba');
+        await next.click();
+        await form.locator('#wizard-step-tab-5[aria-current="step"]').waitFor();
+        times.push(Math.round(performance.now() - started));
+        assert.equal(await form.locator('#wizard-step-tab-4').count(), 0);
+        assert.equal(await form.locator('[aria-current="step"]').getAttribute('id'), 'wizard-step-tab-5');
+        assert.ok(await form.locator('#btn-submit-reservation').isVisible());
+        const documentFits = await page.evaluate(() =>
+          document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+        assert.ok(documentFits, 'El formulario no debe desbordar el ancho del documento');
+      }
+      assert.deepEqual(state.attempts, []);
+      assert.deepEqual(state.unexpectedWrites, []);
+      console.log(target, width + ' px', 'avance guiado (3 clics), tiempos de la simulaci\u00f3n en ms:', times);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function checkAnalytics(browser, origin, target) {
+  for (const width of [390, 1366]) {
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: 860 } });
+    const state = { room: { ...room, activo: true }, version: 1, attempts: [], unexpectedWrites: [] };
+    try {
+      await configureContext(context, origin, state);
+      const page = await context.newPage();
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      if (width < 1024) {
+        await page.locator('#btn-mobile-more-tools').click();
+        await page.getByRole('button', { name: 'Informes', exact: true }).click();
+      } else {
+        await page.locator('#nav-tab-analytics').click();
+      }
+      await page.getByRole('heading', { name: 'Informes de reservas' }).waitFor();
+      await page.getByRole('button', { name: 'Lista y tabla' }).click();
+      const table = page.getByRole('table', { name: 'Cantidad de reservas por hora' });
+      assert.equal(await table.getByRole('row').count(), 16);
+      await page.getByRole('button', { name: 'Filtrar informe' }).click();
+      await page.locator('#filter-search-input:focus').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#btn-report-filters:focus').waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+      assert.deepEqual(state.unexpectedWrites, []);
+      console.log(target, width + ' px', 'informe: tabla visible y foco en filtros');
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function checkConflictSuggestion(browser, origin, target) {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1366, height: 860 } });
+  const state = {
+    room: { ...room, activo: true }, version: 1, attempts: [], unexpectedWrites: [],
+    reservations: ['a', 'b'].map(id => ({
+      id: 'qa-conflict-' + id,
+      data: {
+        fecha: '2026-10-14', horaInicio: '10:00', horaFin: '11:00', espacio: room.name,
+        responsable: 'Grupo de prueba ' + id, descripcion: 'Actividad de prueba ' + id,
+        tipoActividad: 'TALLER CCD', actividadRecurrente: 'No', estado: 'activa', version: 1,
+      },
+    })),
+  };
+  try {
+    await configureContext(context, origin, state);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    await page.clock.setFixedTime(new Date('2026-10-14T15:00:00Z'));
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.locator('#nav-tab-conflicts').click();
+    await page.getByRole('button', { name: 'Ver sugerencias para mover de horario o sala' }).click();
+    await page.getByRole('button', { name: 'Revisar cambio' }).first().click();
+    const form = page.locator('#reservation-modal-form');
+    await form.getByText(/Revisa la fecha, el horario y el espacio sugeridos/).waitFor();
+    const date = await form.locator('#input-reserva-fecha').inputValue();
+    const start = await form.locator('#input-reserva-inicio').inputValue();
+    assert.ok(date !== '14/10/2026' || start !== '10:00');
+    assert.deepEqual(state.unexpectedWrites, []);
+    console.log(target, 'conflictos: la propuesta llega al editor y sigue pendiente de confirmaci\u00f3n');
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkAttendance(browser, origin, target) {
+  const id = 'qa-attendance';
+  const row = {
+    id,
+    data: {
+      fecha: '2026-10-14', horaInicio: '10:00', horaFin: '11:00', espacio: room.name,
+      tipoActividad: 'TALLER CCD', descripcion: 'Taller para verificar asistencia',
+      responsable: 'Grupo de prueba', actividadRecurrente: 'No', version: 2, estado: 'activa',
+      realizada: 'Pendiente', cantidadParticipantes: 15,
+    },
+  };
+  const state = { room: { ...room, activo: true }, reservations: [row], version: 1, attempts: [], unexpectedWrites: [] };
+  for (const canEditReservations of [false, true]) {
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 860 } });
+    state.actor = { role: 'Auxiliar', canEditReservations };
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      await page.clock.setFixedTime(new Date('2026-10-14T15:00:00Z'));
+      await configureContext(context, origin, state);
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      await page.getByText('Taller Para Verificar Asistencia', { exact: true }).first().waitFor();
+      const open = page.getByRole('button', { name: 'Asistencia: Pendiente' });
+      if (!canEditReservations) {
+        assert.equal(await open.count(), 0);
+        await page.getByText('Asistencia: Pendiente', { exact: true }).waitFor();
+        continue;
+      }
+      state.commitReservation = async (route, body) => {
+        assert.equal(body.reservations.length, 1);
+        const [updated] = body.reservations;
+        assert.equal(updated.id, id);
+        assert.equal(body.options.intent, 'update');
+        assert.equal(body.options.expectedVersions[id], 2);
+        assert.equal(updated.cantidadParticipantes, 15);
+        assert.equal(updated.checkInRegistro.participantesReales, 19);
+        assert.equal(updated.checkInRegistro.notas, 'Nota de prueba');
+        state.attempts.push(updated);
+        if (state.attempts.length === 1) {
+          return route.fulfill({ status: 409, json: { success: false, error: 'Cambio de prueba denegado' } });
+        }
+        const confirmed = { ...updated, version: 3 };
+        state.reservations = [{ id, data: confirmed }];
+        state.version++;
+        return route.fulfill({
+          contentType: 'application/x-ndjson',
+          body: JSON.stringify({
+            success: true, result: { confirmedIds: [id], pendingIds: [], deletedIds: [], reservations: [confirmed] },
+          }) + '\n',
+        });
+      };
+      await open.click();
+      const dialog = page.getByRole('dialog', { name: 'Registrar asistencia' });
+      await dialog.getByRole('button', { name: 'Realizada', exact: true }).click();
+      const count = dialog.getByRole('spinbutton', { name: 'Asistentes reales' });
+      const notes = dialog.getByRole('textbox', { name: /Observaciones/ });
+      await count.fill('19');
+      await notes.fill('Nota de prueba');
+      const save = dialog.getByRole('button', { name: 'Guardar asistencia' });
+      await save.click();
+      await dialog.getByRole('alert').getByText(/Cambio de prueba denegado/).waitFor();
+      assert.equal(await count.inputValue(), '19');
+      assert.equal(await notes.inputValue(), 'Nota de prueba');
+      await save.click();
+      await dialog.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Asistencia: Realizada' }).waitFor();
+      assert.equal(state.attempts.length, 2);
+      assert.deepEqual(state.unexpectedWrites, []);
+      console.log(target, 'asistencia: acceso por permiso, rechazo recuperable y confirmaci\u00f3n');
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function checkRatingKeyboard(browser, origin, target) {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 860 } });
+  const state = {
+    room: { ...room, activo: true }, version: 1, attempts: [], unexpectedWrites: [],
+    reservations: [{
+      id: 'qa-rating',
+      data: {
+        fecha: '2026-10-14', horaInicio: '10:00', horaFin: '11:00', espacio: room.name,
+        responsable: 'Grupo de prueba', descripcion: 'Cumplea\u00f1os de prueba', tipoActividad: 'CUMPLEA\u00d1OS',
+        actividadRecurrente: 'No', estado: 'activa',
+      },
+    }],
+  };
+  try {
+    await configureContext(context, origin, state);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date('2026-10-14T18:00:00Z'));
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.locator('#btn-mobile-more-tools').click();
+    await page.getByRole('button', { name: 'Calificaciones', exact: true }).click();
+    await page.getByRole('button', { name: /Calificar Cumplea.os/ }).click();
+    const first = page.locator('#rating-general-star-1');
+    await first.focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    const third = page.locator('#rating-general-star-3:focus');
+    await third.waitFor();
+    assert.ok(await third.isChecked());
+    assert.deepEqual(state.unexpectedWrites, []);
+    console.log(target, 'calificaciones: teclado y foco conservado en el criterio');
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkCsvExports(browser, origin, target) {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1366, height: 860 } });
+  const state = {
+    room: { ...room, activo: true }, version: 1, attempts: [], unexpectedWrites: [],
+    reservations: ['TALLER CCD', 'CHARLA'].map((tipoActividad, index) => ({
+      id: 'qa-csv-' + index,
+      data: {
+        fecha: '2026-10-14', horaInicio: '10:00', horaFin: '11:00', espacio: room.name,
+        responsable: 'Grupo de prueba', descripcion: index ? 'Evento excluido' : 'Evento incluido',
+        tipoActividad, actividadRecurrente: 'No', estado: 'activa',
+      },
+    })),
+  };
+  try {
+    await configureContext(context, origin, state);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date('2026-10-14T18:00:00Z'));
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.locator('#btn-agenda-filters').click();
+    await page.locator('#filter-activity-select').selectOption('TALLER CCD');
+    await page.getByRole('button', { name: /Men. de herramientas del sistema/ }).click();
+    await page.getByRole('button', { name: 'Importar, exportar y respaldos' }).click();
+    await page.locator('#tab-btn-csv').click();
+
+    async function downloadText(selector) {
+      const downloadReady = page.waitForEvent('download');
+      await page.locator(selector).click();
+      const download = await downloadReady;
+      return readFile(await download.path(), 'utf8');
+    }
+
+    const filtered = await downloadText('#btn-modal-export-filtered-csv');
+    assert.match(filtered, /Evento incluido/);
+    assert.doesNotMatch(filtered, /Evento excluido/);
+    const all = await downloadText('#btn-modal-export-csv');
+    assert.match(all, /Evento incluido/);
+    assert.match(all, /Evento excluido/);
+    assert.deepEqual(state.unexpectedWrites, []);
+    console.log(target, 'exportaci\u00f3n CSV: descarga filtrada y descarga completa de datos cargados');
+  } finally {
+    await context.close();
+  }
+}
 
 async function checkBrowser(target, origin) {
   const [engine, channel] = targets[target];
@@ -128,6 +400,12 @@ async function checkBrowser(target, origin) {
     assert.deepEqual(state.unexpectedWrites, []);
     assert.deepEqual(errors, []);
     console.log(`${target} ${browser.version()} · rechazo, reintento, recarga y directorio correctos en dos sesiones`);
+    await checkGuidedReservation(browser, origin, target);
+    await checkAnalytics(browser, origin, target);
+    await checkConflictSuggestion(browser, origin, target);
+    await checkAttendance(browser, origin, target);
+    await checkRatingKeyboard(browser, origin, target);
+    await checkCsvExports(browser, origin, target);
   } finally {
     await browser.close();
   }

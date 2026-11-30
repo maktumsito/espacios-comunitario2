@@ -1,3 +1,4 @@
+import { getAttendanceStatus } from '../utils/reservationAttendance';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { RoomSetupPreview } from './RoomSetupPreview';
 import { SETUP_LABELS } from '../utils/roomDistribution';
@@ -149,6 +150,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
 
   if (!isOpen || !reservation) return null;
 
+  const attendance = reservation ? getAttendanceStatus(reservation) : null;
   const canModify = userCanEditReservations(currentUser);
   const canDelete = userCanDeleteReservations(currentUser);
   const canCreate = userCanCreateReservations(currentUser);
@@ -571,7 +573,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                 <Users className="w-3 h-3 text-blue-600" />
                 <span>Participantes & Asistencia</span>
               </span>
-              {canModify && onOpenCheckIn && (
+              {canModify && onOpenCheckIn && canRecordAttendance(reservation).allowed && (
                 <button
                   type="button"
                   id="btn-detail-quick-checkin-link"
@@ -582,25 +584,28 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                   className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer flex items-center gap-1"
                 >
                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>Registrar Check-in</span>
+                  <span>Registrar asistencia</span>
                 </button>
               )}
             </div>
-            <div className="font-bold text-slate-900">{reservation.cantidadParticipantes || 0} personas</div>
+            <div className="font-bold text-slate-900">{reservation.cantidadParticipantes ?? 0} personas previstas</div>
+            {reservation.checkInRegistro?.participantesReales != null && (
+              <p className="text-sm text-slate-700">{reservation.checkInRegistro.participantesReales} asistentes registrados</p>
+            )}
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <span className="text-[11px] text-slate-500 font-medium">Estado:</span>
               <button
                 type="button"
-                disabled={!canModify}
+                disabled={!canModify || !canRecordAttendance(reservation).allowed}
                 onClick={() => {
-                  if (!canModify) return;
+                  if (!canModify || !canRecordAttendance(reservation).allowed) return;
                   if (onOpenCheckIn) {
                     onClose();
                     onOpenCheckIn(reservation);
                     return;
                   }
                   if (!onToggleRealizada) return;
-                  const isCurrentlyAttended = reservation.realizada === 'Sí';
+                  const isCurrentlyAttended = attendance === 'Sí';
                   const todayStr = format(new Date(), 'yyyy-MM-dd');
                   const isFutureDate = reservation.fecha > todayStr;
 
@@ -621,23 +626,23 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                   }
                 }}
                 className={`text-[11px] font-bold px-2.5 py-1 rounded-md cursor-pointer transition inline-flex items-center gap-1 shadow-xs ${
-                  reservation.realizada === 'Sí'
+                  attendance === 'Sí'
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200'
-                    : reservation.realizada === 'No'
+                    : attendance === 'No'
                     ? 'bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200'
                     : 'bg-slate-200 text-slate-700 hover:bg-slate-300 border border-slate-300'
                 }`}
                 title="Haga clic para actualizar estado de asistencia"
               >
-                {reservation.realizada === 'Sí' ? (
+                {attendance === 'Sí' ? (
                   <>
                     <CheckCircle2 className="w-3 h-3 text-emerald-700" />
                     <span>Realizada (Asistió)</span>
                   </>
-                ) : reservation.realizada === 'No' ? (
+                ) : attendance === 'No' ? (
                   <>
                     <XCircle className="w-3 h-3 text-rose-700" />
-                    <span>No Asistió (No-show)</span>
+                    <span>No asistió</span>
                   </>
                 ) : (
                   <>
@@ -649,7 +654,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
             </div>
             {reservation.checkInRegistro && (
               <div className="mt-1 pt-1 border-t border-slate-200/60 text-[10px] text-slate-500">
-                <span>Check-in: </span>
+                <span>Asistencia registrada por </span>
                 <strong className="text-slate-700">{reservation.checkInRegistro.registradoPor}</strong>
                 {reservation.checkInRegistro.notas && (
                   <span className="italic block text-slate-600 mt-0.5">"{reservation.checkInRegistro.notas}"</span>
@@ -1064,7 +1069,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                       {savingReplacement ? 'Guardando…' : replacementActive ? 'Desactivar reemplazo' : 'Reactivar reemplazo'}
                     </button>
                   )}
-                  {onOpenCheckIn && canRecordAttendance(reservation).allowed && (
+                  {canModify && onOpenCheckIn && canRecordAttendance(reservation).allowed && (
                     <button
                       id="btn-detail-checkin"
                       type="button"

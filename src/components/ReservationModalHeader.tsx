@@ -52,18 +52,18 @@ export const ReservationModalHeader: React.FC<ReservationModalHeaderProps> =
                 id="toggle-wizard-mode-btn"
                 onClick={() => setIsWizardMode((prev) => !prev)}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/20 px-2 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-white/10 sm:px-3"
-                aria-label={isWizardMode ? 'Ver formulario completo' : 'Modo guiado (5 pasos)'}
+                aria-label={isWizardMode ? 'Ver formulario completo' : 'Modo guiado'}
                 title={
                   isWizardMode
                     ? "Cambiar a vista continua completa"
-                    : "Dividir el formulario en 5 pasos progresivos"
+                    : "Completar el formulario paso a paso"
                 }
               >
                 <SlidersHorizontal className="hidden h-4 w-4 sm:block" />
                 <span className="hidden sm:inline">
                   {isWizardMode
                     ? "Ver formulario completo"
-                    : "Modo guiado (5 pasos)"}
+                    : "Modo guiado"}
                 </span>
                 <span className="sm:hidden">{isWizardMode ? 'Vista completa' : 'Modo guiado'}</span>
               </button>

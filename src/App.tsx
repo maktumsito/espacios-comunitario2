@@ -1,3 +1,4 @@
+import type { SuggestedReservationSlot } from './utils/conflictRecommender';
 import { isSupportedBrowserSessionToken } from './services/browserSession';
 import { ReservationVisualsProvider } from './contexts/ReservationVisualsContext';
 import { NotificationPortal } from './components/common/NotificationPortal';
@@ -14,6 +15,7 @@ import { fetchReservationById } from './services/reservationService';
 import { queryReservationsBySeries } from './services/reservationService';
 import { getChileLocalDateString, parseDateToNoon } from './utils/dateUtils';
 import { canRecordAttendance } from './utils/businessRulesEngine';
+import { humanizeSystemError } from './utils/humanErrorPrevention';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from './utils/spaceAvailability';
 import { checkSingleConflict, findMaintenanceBlockConflicts, formatBlockConflictMessage } from './utils/conflictDetector';
 import { canReplaceOccurrence, setReplacementActive } from './utils/reservationReplacement';
@@ -171,6 +173,11 @@ export default function App() {
   const editorLoadRequest = useRef(0);
   const closingSession = useRef(false);
   const [pendingSeriesMove, setPendingSeriesMove] = useState<{ original: Reservation; target: Reservation; resolve: (result: boolean) => void } | null>(null);
+  const [editorSuggestion, setEditorSuggestion] = useState<{
+    reservationId: string;
+    slot: SuggestedReservationSlot;
+  } | null>(null);
+
   const [replacementSource, setReplacementSource] = useState<Reservation | null>(null);
   const [contextMenuState, setContextMenuState] = useState<{
     reservation?: Reservation | null;
@@ -968,6 +975,7 @@ export default function App() {
     setPendingAuthAction(null);
     pendingSeriesMove?.resolve(false);
     setPendingSeriesMove(null);
+    setEditorSuggestion(null);
     setReplacementSource(null);
     setContextMenuState(null);
     setSelectedReservation(null);
@@ -1003,38 +1011,49 @@ export default function App() {
   }, [setSelectedReservation, setIsDetailModalOpen]);
 
   const handleOpenCheckIn = useCallback((reservation: Reservation) => {
-    const check = canRecordAttendance(reservation);
-    if (!check.allowed) {
-      triggerSyncToast(check.reason || 'No se puede registrar asistencia en esta reserva.', 'warning');
-      return;
-    }
     requireAuth(() => {
-      setCheckInReservation(reservation);
+      if (!userCanEditReservations(currentUser)) {
+        triggerSyncToast('Tu cuenta no tiene permiso para registrar asistencia.', 'warning');
+        return;
+      }
+      const latest = reservationsRef.current.find(row => row.id === reservation.id) || reservation;
+      const check = canRecordAttendance(latest);
+      if (!check.allowed) {
+        triggerSyncToast(check.reason || 'No se puede registrar asistencia en esta reserva.', 'warning');
+        return;
+      }
+      setCheckInReservation(latest);
       setIsCheckInModalOpen(true);
     }, 'registrar asistencia de la reserva');
-  }, [requireAuth, triggerSyncToast]);
+  }, [currentUser, requireAuth, triggerSyncToast]);
 
   const handleSaveCheckIn = useCallback(async (updated: Reservation) => {
-    const check = canRecordAttendance(updated);
+    if (!userCanEditReservations(currentUser)) {
+      throw new Error('Tu cuenta no tiene permiso para registrar asistencia.');
+    }
+    const latest = reservationsRef.current.find(row => row.id === updated.id);
+    const check = canRecordAttendance(latest || updated);
     if (!check.allowed) {
-      const msg = check.reason || 'No se puede registrar asistencia en una reserva no activa.';
-      triggerSyncToast(msg, 'error');
-      throw new Error(msg);
+      throw new Error(check.reason || 'No se puede registrar asistencia en una reserva no activa.');
+    }
+    if (latest && (latest.version ?? 0) !== (updated.version ?? 0)) {
+      throw new Error('Esta reserva cambi\u00f3 mientras estaba abierta. Revisa sus datos antes de volver a registrar asistencia.');
     }
     try {
-      const confirmed = await saveReservation(updated);
-      const savedRes = confirmed.reservations[0] || updated;
-      setReservations((prev) => prev.map((r) => (r.id === savedRes.id ? savedRes : r)));
-      if (selectedReservation?.id === savedRes.id) {
-        setSelectedReservation(savedRes);
-      }
-      triggerSyncToast('Asistencia guardada correctamente.', 'success');
-    } catch (err: any) {
-      triggerSyncToast(err?.message || 'No se pudo guardar la asistencia.', 'error');
-      if (err && typeof err === 'object') err.__toastShown = true;
-      throw err;
+      const confirmed = await saveReservation(updated, {
+        intent: 'update',
+        expectedVersions: { [updated.id]: updated.version ?? 0 },
+      });
+      const saved = confirmed.reservations.find(row => row.id === updated.id);
+      if (!saved || !confirmed.confirmedIds.includes(updated.id)) return false;
+      setReservations(previous => previous.map(row => row.id === saved.id ? saved : row));
+      setSelectedReservation(previous => previous?.id === saved.id ? saved : previous);
+      triggerSyncToast('Asistencia guardada.', 'success');
+      return true;
+    } catch (error) {
+      throw new Error(humanizeSystemError(error, { operation: 'guardar la asistencia' }), { cause: error });
     }
-  }, [selectedReservation, setReservations, setSelectedReservation, triggerSyncToast]);
+  }, [currentUser, setReservations, setSelectedReservation, triggerSyncToast]);
 
   const handleStartReplacement = useCallback((r: Reservation) => {
     requireAuth(() => {
@@ -1057,10 +1076,11 @@ export default function App() {
       setIsReservationModalOpen(true);
     }, 'reemplazar esta actividad solo por este día');
   }, [currentUser, requireAuth, triggerSyncToast, setEditingReservation, setIsDuplicating, setPrefillDate, setPrefillSpace, setPrefillStartTime, setPrefillEndTime, setPrefillResponsable, setPrefillRut, setPrefillPhone, setPrefillEmail, setIsDetailModalOpen, setIsReservationModalOpen]);
-  const prepareReservationEditor = async (reservation: Reservation) => {
+  const prepareReservationEditor = async (reservation: Reservation, slot?: SuggestedReservationSlot) => {
     if (!userCanEditReservations(currentUser)) { triggerSyncToast('No tienes permiso para editar reservas.','error'); return; }
     const request=++editorLoadRequest.current;
     const initialCurrent = reservationsRef.current.find(r => r.id === reservation.id) || reservation;
+    setEditorSuggestion(slot ? { reservationId: initialCurrent.id, slot } : null);
     setReplacementSource(null);
     setIsDetailModalOpen(false);
     setEditingReservation(initialCurrent);
@@ -1100,19 +1120,16 @@ export default function App() {
         triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
         return;
       }
-      setEditingReservation(null);
-      setIsDuplicating(false);
-      setPrefillDate(dateStr);
-      setPrefillSpace(
-        spaceName && enabledSpaces.some(space => space.name === spaceName)
-          ? spaceName
-          : (enabledSpaces.some(space => space.name === filters.espacio) ? filters.espacio : enabledSpaces[0]?.name || '')
-      );
-      setPrefillStartTime(startTime || '08:30');
-      setPrefillEndTime(endTime || '09:30');
-      setIsReservationModalOpen(true);
+      const matchingSpace = enabledSpaces.find(space => space.name === spaceName)
+        ?? enabledSpaces.find(space => space.name === filters.espacio)
+        ?? enabledSpaces[0];
+      if (!matchingSpace) {
+        triggerSyncToast('No hay espacios activos. Activa o crea un espacio en Administración.', 'warning');
+        return;
+      }
+      openCreateModal({ date: dateStr, space: matchingSpace.name, startTime, endTime });
     }, 'crear una reserva en esta fecha');
-  }, [filters.espacio, enabledSpaces, currentUser]);
+  }, [requireAuth, currentUser, enabledSpaces, filters.espacio, openCreateModal, triggerSyncToast]);
 
   const { reminder: replacementReminder, pendingCount: replacementReminderCount, acknowledge: acknowledgeReplacementReminder } = useReplacementReminders(
     reservations, currentUser?.username,
@@ -1363,19 +1380,11 @@ export default function App() {
           <FilterBar
             filters={filters}
             onFilterChange={setFilters}
-            onResetFilters={() =>
-              setFilters({
-                search: '',
-                espacio: '',
-                tipoActividad: '',
-                fechaDesde: '',
-                fechaHasta: '',
-                soloRecurrentes: false,
-                soloImportantes: false,
-                soloConTopamiento: false
-              })
-            }
-            onClose={() => setIsFilterBarOpen(false)}
+            onResetFilters={() => setFilters(INITIAL_FILTERS)}
+            onClose={() => {
+              setIsFilterBarOpen(false);
+              (document.getElementById('btn-agenda-filters') || document.getElementById('btn-report-filters'))?.focus();
+            }}
             totalFiltered={visiblePeriodCounts.filtered}
             totalAll={visiblePeriodCounts.all}
             periodLabel={visiblePeriodLabel}
@@ -1628,7 +1637,7 @@ export default function App() {
                 setSelectedReservation(r);
                 setIsDetailModalOpen(true);
               }}
-              onOpenCheckIn={handleOpenCheckIn}
+              onOpenCheckIn={userCanEditReservations(currentUser) ? handleOpenCheckIn : undefined}
               onDuplicateReservation={(r) => {
                 handleDuplicateReservation(r);
               }}
@@ -1646,19 +1655,12 @@ export default function App() {
                     triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
                     return;
                   }
-                  setEditingReservation(null);
-                  setIsDuplicating(false);
-                  setPrefillSpace(space);
-                  setPrefillDate(date);
-                  // Toda reserva desde temprano: cargar de manera predeterminada desde las 08:30 como inicio
                   const isEarly = !start || start < '08:30';
                   const safeStart = isEarly ? '08:30' : start;
                   const safeEnd = isEarly
                     ? (end && end > '08:30' && end !== '09:00' ? end : '09:30')
                     : (end || '10:00');
-                  setPrefillStartTime(safeStart);
-                  setPrefillEndTime(safeEnd);
-                  setIsReservationModalOpen(true);
+                  openCreateModal({ date, space, startTime: safeStart, endTime: safeEnd });
                 }, 'crear una reserva en este horario');
               }}
               onUpdateReservation={(target) => {
@@ -1711,21 +1713,7 @@ export default function App() {
               onRequestDelete={(r) => {
                 requireAuth(() => handleRequestDelete(r), 'eliminar esta reserva');
               }}
-              onNewReservationForDate={(dateStr, space, startTime, endTime) => {
-                requireAuth(() => {
-                  if (!userCanCreateReservations(currentUser)) {
-                    triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
-                    return;
-                  }
-                  setEditingReservation(null);
-                  setIsDuplicating(false);
-                  if (space) setPrefillSpace(space);
-                  setPrefillDate(dateStr);
-                  setPrefillStartTime(startTime || '08:30');
-                  setPrefillEndTime(endTime || '09:30');
-                  setIsReservationModalOpen(true);
-                }, 'crear una reserva en esta fecha');
-              }}
+              onNewReservationForDate={handleCalendarNewReservationForDate}
               onToggleRealizada={(r) => {
                 if (!currentUser) {
                   setPendingAuthAction(() => () => handleQuickToggleRealizada(r));
@@ -1735,7 +1723,7 @@ export default function App() {
                 }
                 requireAuth(() => handleQuickToggleRealizada(r), 'actualizar asistencia de reserva');
               }}
-              onOpenCheckIn={handleOpenCheckIn}
+              onOpenCheckIn={userCanEditReservations(currentUser) ? handleOpenCheckIn : undefined}
               onOpenRating={(r, rating) => {
                 handleOpenRatingModal(r, rating);
               }}
@@ -1798,7 +1786,22 @@ export default function App() {
 
         {currentView === 'analytics' && (
           <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Cargando módulo de analíticas avanzadas...</div>}>
-            <AnalyticsView reservations={reservations} spaces={spaces} activityTypes={activityTypes} />
+            <AnalyticsView
+              reservations={hasActiveFilters ? filteredReservations : reservations}
+              spaces={spaces}
+              activityTypes={activityTypes}
+              hasActiveFilters={hasActiveFilters}
+              filtersOpen={isFilterBarOpen}
+              onOpenFilters={() => {
+                setIsFilterBarOpen(!isFilterBarOpen);
+                if (!isFilterBarOpen) requestAnimationFrame(() => document.getElementById('filter-search-input')?.focus());
+              }}
+              onOpenSpaceAgenda={space => {
+                setFilters(previous => ({ ...previous, espacio: space }));
+                setIsFilterBarOpen(true);
+                startTransition(() => setCurrentView('mobile'));
+              }}
+            />
           </Suspense>
         )}
 
@@ -1825,7 +1828,9 @@ export default function App() {
                 setSelectedReservation(r);
                 setIsDetailModalOpen(true);
               }}
-              onEditReservation={(r) => { requireAuth(() => void prepareReservationEditor(r), 'editar esta reserva'); }}
+              onEditReservation={userCanEditReservations(currentUser) ? (r, suggestion) => {
+                requireAuth(() => void prepareReservationEditor(r, suggestion), 'editar esta reserva');
+              } : undefined}
             />
           </Suspense>
         )}
@@ -1986,7 +1991,7 @@ export default function App() {
             }
             requireAuth(() => handleQuickToggleRealizada(r), 'actualizar asistencia de reserva');
           }}
-          onOpenCheckIn={handleOpenCheckIn}
+          onOpenCheckIn={userCanEditReservations(currentUser) ? handleOpenCheckIn : undefined}
           onOpenRating={(r, rating) => {
             handleOpenRatingModal(r, rating);
           }}
@@ -2102,10 +2107,13 @@ export default function App() {
         <Suspense fallback={<ModalLoadingFallback />}>
           <ReservationModal
             replacementSource={replacementSource}
+            suggestedSlot={!isDuplicating && !replacementSource && editorSuggestion?.reservationId === editingReservation?.id
+              ? editorSuggestion?.slot : undefined}
             isOpen={isReservationModalOpen}
             onClose={() => {
               setIsReservationModalOpen(false);
               setReplacementSource(null);
+              setEditorSuggestion(null);
               setContextMenuState(null);
               setEditingReservation(null);
               setIsDuplicating(false);
@@ -2225,7 +2233,7 @@ export default function App() {
                 : null
             }
             onOpenRatingModal={handleOpenRatingModal}
-            onOpenCheckIn={handleOpenCheckIn}
+            onOpenCheckIn={userCanEditReservations(currentUser) ? handleOpenCheckIn : undefined}
             onClose={() => {
               setIsDetailModalOpen(false);
               setSelectedReservation(null);
@@ -2396,6 +2404,7 @@ export default function App() {
           setIsDetailModalOpen(true);
         }}
         isImportExportModalOpen={isImportExportModalOpen && !generalDataPending}
+        filteredExportReservations={hasActiveFilters ? filteredReservations : undefined}
         onCloseImportExportModal={() => setIsImportExportModalOpen(false)}
         onImportReservations={handleImportReservations}
         onSyncAllToFirebase={canWrite ? handleSyncAllToFirebase : async () => {

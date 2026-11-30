@@ -34,6 +34,7 @@ interface ConflictRecommendationPanelProps {
   subtitle?: string;
   compact?: boolean;
   defaultOpen?: boolean;
+  applyLabel?: string;
 }
 
 export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelProps> = ({
@@ -45,7 +46,8 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
   title = 'Recomendaciones Inteligentes para Resolver el Topamiento',
   subtitle = 'El sistema analizó la disponibilidad y calculó las mejores alternativas para evitar el copamiento:',
   compact = false,
-  defaultOpen = false
+  defaultOpen = false,
+  applyLabel = 'Aplicar'
 }) => {
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [selectedFilter, setSelectedFilter] = useState<'all' | RecommendationType>('all');
@@ -306,7 +308,7 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     : 'bg-purple-600 hover:bg-purple-700 text-white'
                 }`}
-                title="Aplicar sugerencia"
+                title={applyLabel}
               >
                 {isJustApplied ? (
                   <>
@@ -315,7 +317,7 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
                   </>
                 ) : (
                   <>
-                    <span>Aplicar</span>
+                    <span>{applyLabel}</span>
                     <ArrowRight className="w-3 h-3" />
                   </>
                 )}

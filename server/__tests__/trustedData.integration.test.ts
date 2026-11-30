@@ -140,6 +140,34 @@ describe.skipIf(!enabled)(
       await db.terminate();
       await deleteApp(app);
     });
+    it('confirms actual attendance separately from planned participants and rejects a stale update', async () => {
+      const original = { ...row('attendance-versioned', '2099-10-13'), cantidadParticipantes: 15, realizada: 'Pendiente' };
+      const created = await post('/api/reservations/commit', {
+        reservations: [original],
+        options: { operationId: 'attendance-seed', intent: 'create' },
+      });
+      expect(created.result.confirmedIds).toEqual([original.id]);
+      const saved = created.result.reservations[0];
+      const attendance = {
+        registradoPor: 'Editor', fechaHora: '2099-10-13T15:00:00Z',
+        estado: 'S\u00ed', participantesReales: 19, notas: 'Registro de prueba',
+      };
+      const update = (operationId: string, count: number) => post('/api/reservations/commit', {
+        reservations: [{ ...saved, realizada: attendance.estado, checkInRegistro: { ...attendance, participantesReales: count } }],
+        options: { operationId, intent: 'update', expectedVersions: { [original.id]: saved.version } },
+      });
+      const recorded = await update('attendance-confirmed', 19);
+      expect(recorded.result.confirmedIds).toEqual([original.id]);
+      const rejected = await update('attendance-stale', 21);
+      expect(rejected.result.confirmedIds).toEqual([]);
+      expect(rejected.discardPending).toBe(true);
+      expect((await db.doc('reservas/' + original.id).get()).data()).toMatchObject({
+        cantidadParticipantes: 15,
+        realizada: attendance.estado,
+        checkInRegistro: attendance,
+      });
+    });
+
     it('preserves a signed letter from lightweight cache through trusted commits and full backup reads', async () => {
       const letter = { name: 'carta.pdf', type: 'application/pdf', size: 600, uploadedAt: '2026-11-01', dataUrl: 'data:application/pdf;base64,' + 'a'.repeat(800) };
       const seed = await post('/api/reservations/commit', { reservations: [{ ...row('letter', '2099-10-13'), cartaCompromisoAdjunta: letter }], options: { operationId: 'letter-seed' } });
@@ -655,15 +683,23 @@ describe.skipIf(!enabled)(
       expect((await slotRef.get()).updateTime?.isEqual(initialSlot.updateTime!)).toBe(true);
     });
     it('retains large audit snapshots in parts and reconstructs them completely', async () => {
-      const comentarios = 'á'.repeat(12_000);
+      const comentarios = '\u00e1'.repeat(4000);
+      const reservations = ['SALA 2', 'SALA 3', 'SALA 4'].map((espacio, index) => ({
+        ...row('large-quota-' + index),
+        espacio,
+        comentarios,
+      }));
       const created = await post('/api/reservations/commit', {
-        reservations: [{ ...row('large-quota'), comentarios }], options: { operationId: 'large-quota' },
+        reservations, options: { operationId: 'large-quota' },
       });
-      expect(created.error).toBeUndefined();
+      expect(created.status).toBe(200);
+      expect(created.result.confirmedIds).toEqual(reservations.map(item => item.id));
       const ref = db.doc('audit_logs/AUDIT_OP_large-quota');
       expect((await ref.get()).get('operationParts')).toHaveLength(1);
       expect((await ref.collection('partes').get()).size).toBe(1);
-      expect(((await readAudit(db, ref.id)).newState as any[])[0].comentarios).toBe(comentarios);
+      expect((await readAudit(db, ref.id)).newState).toEqual(
+        expect.arrayContaining(reservations.map(item => expect.objectContaining({ id: item.id, comentarios: item.comentarios }))),
+      );
     });
     it('preserves every audit part when resuming an operation split across transactions', async () => {
       const rows = Array.from({ length: 220 }, (_, i) => ({ ...row(`multipart-${i}`), espacio: `ESPACIO ${i}` }));
@@ -1055,16 +1091,19 @@ describe.skipIf(!enabled)(
         tipoActividad: 'CUMPLEAÑOS',
         descripcion: `Cumpleaños ${id}`,
       });
-      await post('/api/reservations/commit', {
-        reservations: [bday('bday-1', 'SALA 1'), bday('bday-2', 'SALA 2')],
+      const seed = await post('/api/reservations/commit', {
+        reservations: [bday('bday-1', 'SALA 2'), bday('bday-2', 'SALA 4')],
         options: { operationId: 'bday-seed' },
       });
+      expect(seed.status).toBe(200);
+      expect(seed.result.confirmedIds).toEqual(['bday-1', 'bday-2']);
 
       const blocked = await post('/api/reservations/commit', {
         reservations: [bday('bday-3', 'SALA 3')],
         options: { operationId: 'bday-3-blocked' },
       });
-      expect(blocked.status).toBe(409);
+      expect(blocked.discardPending).toBe(true);
+      expect(blocked.result.confirmedIds).toEqual([]);
       expect(blocked.error).toMatch(/cumpleaños/i);
       expect((await db.doc('reservas/bday-3').get()).exists).toBe(false);
 

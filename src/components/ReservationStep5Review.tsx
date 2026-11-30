@@ -40,6 +40,7 @@ export interface ReservationStep5ReviewProps {
   allowBirthdayLimitOverride?: boolean;
   conflicts: Reservation[];
   candidateConflictDates: readonly string[] | string[];
+  showResourcesStep?: boolean;
   onGoToStep: (step: 1 | 2 | 3 | 4 | 5) => void;
   descargarCartaAlCrear: boolean;
 }
@@ -66,6 +67,7 @@ export const ReservationStep5Review: React.FC<ReservationStep5ReviewProps> = Rea
   allowBirthdayLimitOverride = false,
   conflicts,
   candidateConflictDates,
+  showResourcesStep,
   onGoToStep,
   descargarCartaAlCrear
 }) => {
@@ -100,7 +102,7 @@ export const ReservationStep5Review: React.FC<ReservationStep5ReviewProps> = Rea
   return (
     <div id="reservation-step-5-container" className="space-y-4">
       {/* Step Header */}
-      <ReservationSectionHeader title="5. Revisar reserva" description="Comprueba los datos. La reserva se guardará cuando confirmes." icon={<CheckCircle2 className="h-4 w-4" />} />
+      <ReservationSectionHeader title="Revisar reserva" description="Comprueba los datos. La reserva se guardará cuando confirmes." icon={<CheckCircle2 className="h-4 w-4" />} />
 
       {/* Total Sessions Banner */}
       <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl flex items-center justify-between gap-3">
@@ -252,15 +254,15 @@ export const ReservationStep5Review: React.FC<ReservationStep5ReviewProps> = Rea
           <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
             <span className="font-bold text-slate-800 flex items-center space-x-1.5">
               <Package className="w-3.5 h-3.5 text-blue-600" />
-              <span>4. Recursos & Documentación</span>
+              <span>Recursos y documentos</span>
             </span>
             <button
               type="button"
               onClick={() => onGoToStep(4)}
-              className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold flex items-center space-x-1 cursor-pointer"
+              className="min-h-11 text-xs text-blue-700 hover:text-blue-900 font-semibold flex items-center gap-1 cursor-pointer"
             >
-              <Edit2 className="w-3 h-3" />
-              <span>Modificar</span>
+              <Edit2 className="w-3 h-3" aria-hidden="true" />
+              <span>{showResourcesStep ? "Modificar recursos" : "Agregar recursos o notas"}</span>
             </button>
           </div>
           <div className="space-y-1 text-[11px]">
@@ -275,7 +277,7 @@ export const ReservationStep5Review: React.FC<ReservationStep5ReviewProps> = Rea
             <div>
               <span className="text-slate-500">Carta Compromiso: </span>
               <span className="font-semibold text-slate-800">
-                {requiresLetter ? 'Requerida' : 'Opcional'} {descargarCartaAlCrear ? '(Descarga automática)' : ''}
+                {requiresLetter ? 'Requerida' : 'Opcional'} {requiresLetter && descargarCartaAlCrear ? '(Descarga automática)' : ''}
               </span>
             </div>
             {formData.comentarios && (

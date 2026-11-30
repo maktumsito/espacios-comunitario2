@@ -7,7 +7,6 @@ import type { Reservation } from '../../types';
 
 vi.mock('../../utils/commitmentLetterPdf', async original => ({
   ...await original<typeof import('../../utils/commitmentLetterPdf')>(),
-  isCommitmentLetterEligible: () => false,
   downloadCommitmentLetterPdf: vi.fn(),
 }));
 
@@ -25,6 +24,39 @@ describe('changing the main reservation space', () => {
     espacio: 'SALA 2', responsable: 'Vecino de prueba', descripcion: 'Taller comunitario',
     tipoActividad: 'TALLER CCD', actividadRecurrente: 'No', estado: 'activa', version: 3,
   };
+
+  it('loads a suggested date and room as a single recurring edit, without saving on open', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const original: Reservation = { ...source, actividadRecurrente: 'S\u00ed', serieRecurrente: 'suggested-series', tipoRecurrencia: 'especificas' };
+    const later = { ...original, id: 'later-in-series', fecha: '2026-10-21' };
+    const slot = { fecha: '2026-10-15', espacio: 'SALA 3', horaInicio: '13:00', horaFin: '14:00' };
+    openForm({ editingReservation: original, allReservations: [original, later], suggestedSlot: slot, onSave });
+    expect((screen.getByRole('textbox', { name: 'Fecha de la reserva' }) as HTMLInputElement).value).toBe('15/10/2026');
+    expect((screen.getByRole('combobox', { name: 'Espacio Requerido' }) as HTMLSelectElement).value).toBe(slot.espacio);
+    expect(document.getElementById('btn-scope-single')?.getAttribute('aria-pressed')).toBe('true');
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' }));
+    });
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][4]).toMatchObject({
+      scope: 'single',
+      affectedIds: [original.id],
+      updatedReservations: [expect.objectContaining({ id: original.id, version: original.version, ...slot })],
+    });
+  });
+
+  it('checks a suggested schedule again when it became occupied before the editor opened', async () => {
+    const onSave = vi.fn();
+    const suggestion = { fecha: '2026-10-15', espacio: 'SALA 3', horaInicio: '13:00', horaFin: '14:00' };
+    const occupied = { ...source, ...suggestion, id: 'occupied-suggested-slot', responsable: 'Otro grupo' };
+    openForm({ editingReservation: source, allReservations: [source, occupied], suggestedSlot: suggestion, onSave });
+    expect(screen.getByRole('heading', { name: /Conflicto de Horario Detectado/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' }));
+    });
+    expect(onSave).not.toHaveBeenCalled();
+  });
 
   it('corrects only the selected past Gaita session, preserving its date, times and future sessions', async () => {
     vi.setSystemTime(new Date('2026-10-16T15:00:00Z'));
@@ -45,7 +77,7 @@ describe('changing the main reservation space', () => {
       ] });
     expect(document.getElementById('btn-scope-single')!.className).toContain('bg-indigo-600');
     fireEvent.change(screen.getByRole('combobox', { name: 'Espacio Requerido' }), { target: { value: 'SALA DE AUDIO' } });
-    fireEvent.change(screen.getByPlaceholderText('Ingresa ccd2026'), { target: { value: 'ccd2026' } });
+    fireEvent.change(screen.getByLabelText(/Clave de autorizaci.n de horario extendido/), { target: { value: 'ccd2026' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' })); });
     expect(onSave).toHaveBeenCalledOnce();
     const batch = onSave.mock.calls[0][4];
@@ -209,7 +241,7 @@ describe('reservation wizard navigation', () => {
     fireEvent.change(input, { target: { value: '31/11/202' } });
     selectStep(5); expectStep(2);
   });
-  it.each([2, 3, 4, 5])('requires an activity before selecting step %i and preserves the current step', step => {
+  it.each([2, 3, 5])('requires an activity before selecting step %i and preserves the current step', step => {
     openForm({ initialEndTime: '09:00', initialResponsable: '' });
     selectStep(step);
     expectStep(1);
@@ -218,7 +250,7 @@ describe('reservation wizard navigation', () => {
     expect(HTMLElement.prototype.scrollTo).not.toHaveBeenCalled();
   });
 
-  it.each([3, 4, 5])('requires a valid schedule before selecting step %i', step => {
+  it.each([3, 5])('requires a valid schedule before selecting step %i', step => {
     openForm({ initialEndTime: '09:00', initialResponsable: '' });
     fillActivity();
     selectStep(step);
@@ -231,10 +263,10 @@ describe('reservation wizard navigation', () => {
     expectStep(2);
   });
 
-  it.each([4, 5])('requires an applicant before selecting step %i', step => {
+  it('requires an applicant before selecting review', () => {
     openForm({ initialResponsable: '' });
     fillActivity();
-    selectStep(step);
+    selectStep(5);
     expectStep(1);
     expect(screen.getByText(/Por favor ingresa el nombre de la persona u organización/)).toBeTruthy();
     expect(HTMLElement.prototype.scrollTo).not.toHaveBeenCalled();
@@ -242,7 +274,7 @@ describe('reservation wizard navigation', () => {
     expectStep(3);
   });
 
-  it.each([2, 3, 4, 5])('opens step %i directly with valid prerequisites and scrolls once', step => {
+  it.each([2, 3, 5])('opens step %i directly with valid prerequisites and scrolls once', step => {
     openForm();
     fillActivity();
     selectStep(step);
@@ -293,28 +325,43 @@ it('opens review without saving and requires the final confirmation button', asy
   const save = vi.fn().mockResolvedValue(true);
   openForm({ onSave: save });
   fillActivity();
-  selectStep(4);
+  selectStep(3);
+  expect(document.getElementById("wizard-step-tab-4")).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Revisar reserva' }));
   expectStep(5);
   expect(save).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' })).toBeTruthy();
 });
 
-it.each([3, 4])('advances from step %i on form submission without saving before review', async step => {
-  const save = vi.fn().mockResolvedValue(true);
+it('returns to the applicant when resources were skipped and allows adding notes from review', () => {
+  const save = vi.fn();
   openForm({ onSave: save });
   fillActivity();
-  selectStep(step);
-  await act(async () => { fireEvent.submit(document.getElementById('reservation-modal-form')!); });
-  expectStep(step + 1);
+  selectStep(3);
+  fireEvent.submit(document.getElementById('reservation-modal-form')!);
+  expectStep(5);
+  expect(screen.getByText(/Paso 4 de 4/)).toBeTruthy();
+  expect(document.activeElement?.getAttribute("aria-current")).toBe("step");
+  fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+  expectStep(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar reserva' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Agregar recursos o notas' }));
+  expectStep(4);
+  fireEvent.change(document.getElementById('input-reserva-comentarios')!, { target: { value: 'Dejar acceso despejado' } });
+  fireEvent.submit(document.getElementById('reservation-modal-form')!);
+  expectStep(5);
+  expect(screen.getByText(/Dejar acceso despejado/)).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
-  if (step === 3) {
-    await act(async () => { fireEvent.submit(document.getElementById('reservation-modal-form')!); });
-    expectStep(5);
-    expect(save).not.toHaveBeenCalled();
-  }
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' })); });
-  expect(save).toHaveBeenCalledOnce();
+});
+
+it('keeps resources in the guided flow when the reservation requires a commitment letter', () => {
+  openForm();
+  fireEvent.change(screen.getByLabelText(/Tipo de actividad/), { target: { value: 'PRÉSTAMO' } });
+  fillActivity();
+  selectStep(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente: Recursos' }));
+  expectStep(4);
+  expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy();
 });
 
 it('validates the applicant when submitting step 3 instead of jumping to resources or saving', async () => {

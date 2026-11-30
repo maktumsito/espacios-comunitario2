@@ -53,6 +53,7 @@ interface ImportExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   reservations: Reservation[];
+  filteredReservations?: readonly Reservation[];
   spaces: SpaceInfo[];
   spaceBlocks?: SpaceBlock[];
   activityTypes?: ActivityTypeItem[];
@@ -68,6 +69,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   isOpen,
   onClose,
   reservations,
+  filteredReservations,
   spaces,
   spaceBlocks = [],
   activityTypes,
@@ -488,9 +490,11 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
         }
       >
         {/* Tab Navigation */}
-        <div className="flex items-center p-1 bg-slate-100/80 rounded-2xl border border-slate-200 gap-1 text-xs font-semibold">
+        <div role="group" aria-label="Copias, importación y exportación" className="flex flex-wrap items-center p-1 bg-slate-100/80 rounded-2xl border border-slate-200 gap-1 text-xs font-semibold">
           <button
             id="tab-btn-backups"
+            type="button"
+            aria-pressed={activeTab === 'backups'}
             onClick={() => setActiveTab('backups')}
             className={`min-h-[44px] flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'backups'
               ? 'bg-white text-blue-700 font-bold shadow-xs border border-slate-200/80'
@@ -506,8 +510,10 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
 
           <button
             id="tab-btn-csv"
+            type="button"
+            aria-pressed={activeTab === 'csv'}
             onClick={() => setActiveTab('csv')}
-            className={`flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'csv'
+            className={`min-h-11 flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'csv'
               ? 'bg-white text-blue-700 font-bold shadow-xs border border-slate-200/80'
               : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -913,29 +919,32 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
 
             {canManageSync && <WorkshopImport spaces={spaces} spaceBlocks={spaceBlocks} reservations={reservations} onImportReservations={onImportReservations} source={workshopSource} currentUser={currentUser} activityTypes={activityTypes} loanTypes={loanTypes} equipment={equipment} />}
 
-            {/* CSV Export */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-xs text-slate-800 flex items-center space-x-1.5">
-                  <Download className="w-4 h-4 text-emerald-600" />
-                  <span>Exportar Respaldo CSV</span>
-                </span>
-                <span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-semibold">
-                  Lectura y Descarga
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Descarga un archivo CSV compatible con Excel y Google Sheets con los {reservations.length} registros actualmente disponibles.
+            <section aria-labelledby="reservation-csv-title" className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <h3 id="reservation-csv-title" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Download aria-hidden="true" className="h-4 w-4 text-emerald-700" />
+                Descargar reservas en CSV
+              </h3>
+              <p className="text-sm text-slate-700">
+                El archivo se puede abrir en Excel o Google Sheets. Incluye solo datos que el sistema ya cargó.
               </p>
-              <button
-                id="btn-modal-export-csv"
-                onClick={() => exportToCsv(reservations, `respaldo_reservas_${getChileLocalDateString()}.csv`)}
-                className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 shadow-2xs flex items-center justify-center space-x-2 transition cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                <span>Descargar Archivo CSV ({reservations.length} registros)</span>
+              {filteredReservations && (
+                <>
+                  <button type="button" id="btn-modal-export-filtered-csv"
+                    disabled={filteredReservations.length === 0}
+                    onClick={() => exportToCsv(filteredReservations, 'reservas_filtradas_' + getChileLocalDateString() + '.csv')}
+                    className="min-h-11 w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-700">
+                    Descargar resultados filtrados ({filteredReservations.length})
+                  </button>
+                  {filteredReservations.length === 0 && <p className="text-sm text-slate-700">Los filtros no tienen resultados para descargar.</p>}
+                </>
+              )}
+              <button type="button" id="btn-modal-export-csv"
+                disabled={reservations.length === 0}
+                onClick={() => exportToCsv(reservations, 'respaldo_reservas_' + getChileLocalDateString() + '.csv')}
+                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:text-slate-500">
+                Descargar todas las reservas cargadas ({reservations.length})
               </button>
-            </div>
+            </section>
 
             {/* CSV Import */}
             {canManageSync && (

@@ -15,16 +15,18 @@ it('includes only the selected past session when correcting one occurrence', () 
   expect(result.current.affectedReservations).toEqual([rows[0]]);
   expect(result.current.excludeReservationIds).toEqual([rows[0].id]);
 });
-it.each<UpdateScope>(['series', 'future', 'dateRange', 'selected'])('does not use an earlier pending session as a reference for %s', updateScope => {
+it.each<UpdateScope>(['series', 'future', 'dateRange', 'selected'])('includes earlier pending sessions in the preview only for the whole series (%s)', updateScope => {
   localStorage.clear();
   const { result } = renderHook(() => useReservationSeriesState({ editingReservation: rows[2], allReservations: rows, updateScope,
     rangeStartDate: '2026-10-05', rangeEndDate: '2026-10-07', selectedOccurrenceIds: new Set(rows.map(row => row.id)),
     bookingMode: 'pattern', recurrenceStartDate: '2026-10-05', recurrenceEndDate: '2026-10-07', selectedDays: [1, 2, 3],
     specificDates: [], formData: rows[2], includeHolidaysInSeries: false, holidayOverrideKey: '' }));
-  expect(result.current.seriesReservations.map(row => row.id)).toEqual(['scope-2']);
-  expect(result.current.affectedReservations.map(row => row.id)).toEqual(['scope-2']);
-  expect(result.current.excludeReservationIds).toEqual(['scope-2']);
-  expect(result.current.rawPatternDates).toEqual(['2026-10-07']);
+  const expected = updateScope === 'series' ? ['scope-1', 'scope-2'] : ['scope-2'];
+  expect(result.current.seriesReservations.map(row => row.id)).toEqual(['scope-1', 'scope-2']);
+  expect(result.current.affectedReservations.map(row => row.id)).toEqual(expected);
+  expect(result.current.excludeReservationIds).toEqual(expected);
+  expect(result.current.rawPatternDates).toEqual(updateScope === 'series'
+    ? ['2026-10-06', '2026-10-07'] : ['2026-10-07']);
 });
 it.each<[UpdateScope,string[]]>([['single',['scope-1']],['future',['scope-1','scope-2']],['series',['scope-1','scope-2']],['dateRange',['scope-2']],['selected',['scope-2']]])('excludes only pending occurrences affected by %s', (updateScope,ids)=> {
   localStorage.clear();

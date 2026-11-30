@@ -97,7 +97,7 @@ export interface UseReservationCrudReturn {
     allowConflictOverride?: boolean,
     allowBirthdayLimitOverride?: boolean
   ) => Promise<boolean>;
-  handleDelete: (id: string, isSeries?: boolean, seriesId?: string, selection?:Reservation[]) => Promise<void>;
+  handleDelete: (id: string, isSeries?: boolean, seriesId?: string, selection?: Reservation[]) => Promise<void>;
   handleDeleteDay: (fecha: string, selection: readonly Reservation[]) => Promise<void>;
   handleConfirmDeleteSingle: (id: string) => Promise<void>;
   handleConfirmDeleteSeries: (seriesId: string) => Promise<void>;
@@ -150,7 +150,7 @@ export function useReservationCrud({
 }: UseReservationCrudProps): UseReservationCrudReturn {
 
   const saveInFlight = useRef(false);
-  const deleteSelection=useRef<Reservation[]>([]);
+  const deleteSelection = useRef<Reservation[]>([]);
   const dayDeleteInFlight = useRef(false);
   const safeAudit: typeof recordAuditEntry = async (...args) => {
     try { return await recordAuditEntry(...args); }
@@ -163,9 +163,9 @@ export function useReservationCrud({
 
   const applyConfirmed = (result: Awaited<ReturnType<typeof commitReservationChanges>>) => {
     setReservations(prev => {
-      const map = new Map(prev.map(r=>[r.id,r]));
-      result.deletedIds.forEach(id=>map.delete(id));
-      result.reservations.forEach(r=>map.set(r.id,r));
+      const map = new Map(prev.map(r => [r.id, r]));
+      result.deletedIds.forEach(id => map.delete(id));
+      result.reservations.forEach(r => map.set(r.id, r));
       return [...map.values()].sort(compareReservationsByDate);
     });
     if (selectedReservation) {
@@ -186,14 +186,14 @@ export function useReservationCrud({
       triggerSyncToast('Esta reserva ya fue eliminada.', 'warning');
       return;
     }
-    const series=reserva.serieRecurrente||reserva.recurrenteId;
-    const targets=series?reservations.filter(r=>r.serieRecurrente===series||r.recurrenteId===series):[];
-    deleteSelection.current=structuredClone([...targets.filter(r=>r.id!==reserva.id),reserva]);
+    const series = reserva.serieRecurrente || reserva.recurrenteId;
+    const targets = series ? reservations.filter(r => r.serieRecurrente === series || r.recurrenteId === series) : [];
+    deleteSelection.current = structuredClone([...targets.filter(r => r.id !== reserva.id), reserva]);
     setDeleteTargetReservation(reserva);
     setIsDeleteModalOpen(true);
-  }, [reservations,setDeleteTargetReservation, setIsDeleteModalOpen, triggerSyncToast]);
+  }, [reservations, setDeleteTargetReservation, setIsDeleteModalOpen, triggerSyncToast]);
 
-  const handleDelete = useCallback(async (id: string, isSeries?: boolean, seriesId?: string,selection?:Reservation[]) => {
+  const handleDelete = useCallback(async (id: string, isSeries?: boolean, seriesId?: string, selection?: Reservation[]) => {
     if (!userCanDeleteReservations(currentUser)) {
       const target = reservations.find((r) => r.id === id || (seriesId && (r.serieRecurrente === seriesId || r.recurrenteId === seriesId)));
       if (target) {
@@ -204,19 +204,19 @@ export function useReservationCrud({
       return;
     }
 
-    const selected=selection||reservations.map(r=>selectedReservation?.id===r.id?selectedReservation:r);
+    const selected = selection || reservations.map(r => selectedReservation?.id === r.id ? selectedReservation : r);
     let remoteSeriesRows: Reservation[] = [];
     if (isSeries && seriesId) {
       remoteSeriesRows = (await queryReservationsBySeries(seriesId).catch(() => [])) || [];
     }
     const mergedPool = [...new Map([...getLocalCache(), ...selected, ...remoteSeriesRows].map(r => [r.id, r])).values()];
     const targets = isSeries && seriesId
-      ? mergedPool.filter(r=>(r.serieRecurrente===seriesId || r.recurrenteId===seriesId) && r.estado !== 'eliminada')
-      : mergedPool.filter(r=>r.id===id);
-    const deleteIds = targets.length ? targets.map(r=>r.id) : [id];
+      ? mergedPool.filter(r => (r.serieRecurrente === seriesId || r.recurrenteId === seriesId) && r.estado !== 'eliminada')
+      : mergedPool.filter(r => r.id === id);
+    const deleteIds = targets.length ? targets.map(r => r.id) : [id];
     const expectedVersions = targets.length
-      ? Object.fromEntries(targets.map(r=>[r.id,r.version||0]))
-      : { [id]: mergedPool.find(r=>r.id===id)?.version || 0 };
+      ? Object.fromEntries(targets.map(r => [r.id, r.version || 0]))
+      : { [id]: mergedPool.find(r => r.id === id)?.version || 0 };
     try {
       applyConfirmed(await commitReservationChanges([], { deletedIds: deleteIds, expectedVersions }));
       deleteIds.forEach(delId => removeStoredDraft(getDraftStorageKey({ id: delId } as Reservation, false)));
@@ -234,7 +234,7 @@ export function useReservationCrud({
     }
     if (dayDeleteInFlight.current) throw new Error('La eliminación del día ya está en curso.');
     if (!selection.length || selection.some(row => row.fecha !== fecha) ||
-        new Set(selection.map(row => row.id)).size !== selection.length) {
+      new Set(selection.map(row => row.id)).size !== selection.length) {
       throw new Error('Consulta nuevamente las reservas del día antes de eliminarlas.');
     }
     dayDeleteInFlight.current = true;
@@ -272,19 +272,21 @@ export function useReservationCrud({
     } finally {
       if (confirmedIds.length) {
         confirmedIds.forEach(delId => removeStoredDraft(getDraftStorageKey({ id: delId } as Reservation, false)));
-        void safeAudit({ action: 'DELETE', description: `Eliminación masiva del día ${fecha}: ${confirmedIds.length} reservas`,
-          reservaId: `DAY_${fecha}`, reservaFecha: fecha, user: currentUser, previousState: targets.filter(row => confirmedIds.includes(row.id)) });
+        void safeAudit({
+          action: 'DELETE', description: `Eliminación masiva del día ${fecha}: ${confirmedIds.length} reservas`,
+          reservaId: `DAY_${fecha}`, reservaFecha: fecha, user: currentUser, previousState: targets.filter(row => confirmedIds.includes(row.id))
+        });
       }
       dayDeleteInFlight.current = false;
     }
   }, [currentUser, selectedReservation, setReservations, setIsDetailModalOpen, setSelectedReservation, triggerSyncToast]);
 
   const handleConfirmDeleteSingle = useCallback(async (id: string) => {
-    await handleDelete(id, false,undefined,deleteSelection.current);
+    await handleDelete(id, false, undefined, deleteSelection.current);
   }, [handleDelete]);
 
   const handleConfirmDeleteSeries = useCallback(async (seriesId: string) => {
-    await handleDelete('', true, seriesId,deleteSelection.current);
+    await handleDelete('', true, seriesId, deleteSelection.current);
   }, [handleDelete]);
 
   const handleSubmitDeleteRequest = useCallback(async (
@@ -319,8 +321,10 @@ export function useReservationCrud({
       if (scope) {
         const result = await saveReservation({ ...reservation, solicitudEliminacion: solicitudInfo });
         applyConfirmed(result);
-        void safeAudit({ action: 'REQUEST_DELETE', description: `Solicitud ${scope}: ${reviewedSelection?.length || 1} reservas`,
-          reservaId: reservation.id, user: currentUser, previousState: reservation, newState: result.reservations, newStateIsConfirmed: true });
+        void safeAudit({
+          action: 'REQUEST_DELETE', description: `Solicitud ${scope}: ${reviewedSelection?.length || 1} reservas`,
+          reservaId: reservation.id, user: currentUser, previousState: reservation, newState: result.reservations, newStateIsConfirmed: true
+        });
         triggerSyncToast('Solicitud de eliminación enviada para autorización.', 'info');
         return;
       }
@@ -403,7 +407,7 @@ export function useReservationCrud({
   ) => {
     if (scopedDeleteInFlight.current) throw new Error('La eliminación ya está en curso.');
     if (!selection.length || new Set(selection.map(row => row.id)).size !== selection.length ||
-        selectReservationsToDelete(reservation, scope, selection).length !== selection.length) {
+      selectReservationsToDelete(reservation, scope, selection).length !== selection.length) {
       throw new Error('Actualiza la selección antes de confirmar.');
     }
     scopedDeleteInFlight.current = true;
@@ -437,9 +441,11 @@ export function useReservationCrud({
         setSelectedReservation(null);
       }
       triggerSyncToast(`Eliminadas ${selection.length} reservas.`, 'success');
-      void safeAudit({ action: scope === 'single' ? 'DELETE' : 'DELETE_SERIES',
+      void safeAudit({
+        action: scope === 'single' ? 'DELETE' : 'DELETE_SERIES',
         description: `Eliminación ${scope} desde ${reservation.fecha}: ${selection.length} reservas`,
-        reservaId: seriesId || reservation.id, user: currentUser, previousState: selection });
+        reservaId: seriesId || reservation.id, user: currentUser, previousState: selection
+      });
     } finally {
       scopedDeleteInFlight.current = false;
     }
@@ -459,8 +465,8 @@ export function useReservationCrud({
       const reviewedById = new Map(reviewed.map(item => [item.id, item.version]));
       const targets = current.filter(row => reviewedById.has(row.id));
       if (!reviewed.length || targets.length !== reviewed.length ||
-          targets.some(row => reviewedById.get(row.id) !== (row.version || 0)) ||
-          current.find(row => row.id === reservation.id)?.solicitudEliminacion?.fechaSolicitud !== request.fechaSolicitud) {
+        targets.some(row => reviewedById.get(row.id) !== (row.version || 0)) ||
+        current.find(row => row.id === reservation.id)?.solicitudEliminacion?.fechaSolicitud !== request.fechaSolicitud) {
         throw new Error('Las reservas de la solicitud cambiaron. Rechaza la solicitud y revisa una nueva selección.');
       }
       try {
@@ -474,8 +480,10 @@ export function useReservationCrud({
         throw err;
       }
       targets.forEach(row => removeStoredDraft(getDraftStorageKey({ id: row.id } as Reservation, false)));
-      void safeAudit({ action: 'AUTHORIZE_DELETE', description: `Autorizada eliminación ${request.alcance}: ${targets.length} reservas`,
-        reservaId: reservation.id, user: currentUser, previousState: targets });
+      void safeAudit({
+        action: 'AUTHORIZE_DELETE', description: `Autorizada eliminación ${request.alcance}: ${targets.length} reservas`,
+        reservaId: reservation.id, user: currentUser, previousState: targets
+      });
       if (selectedReservation && targets.some(row => row.id === selectedReservation.id)) {
         setIsDetailModalOpen(false);
         setSelectedReservation(null);
@@ -494,7 +502,7 @@ export function useReservationCrud({
           (r) => (r.serieRecurrente === seriesId || r.recurrenteId === seriesId) && r.estado !== 'eliminada'
         );
 
-        await deleteSeriesByRecurrenteId(seriesId,toDelete.map(r=>r.id),Object.fromEntries(toDelete.map(r=>[r.id,r.id===reservation.id?reservation.version||0:r.version||0])));
+        await deleteSeriesByRecurrenteId(seriesId, toDelete.map(r => r.id), Object.fromEntries(toDelete.map(r => [r.id, r.id === reservation.id ? reservation.version || 0 : r.version || 0])));
         toDelete.forEach(row => removeStoredDraft(getDraftStorageKey({ id: row.id } as Reservation, false)));
         void safeAudit({
           action: 'AUTHORIZE_DELETE',
@@ -515,7 +523,7 @@ export function useReservationCrud({
         triggerSyncToast(`Eliminadas ${toDelete.length} reservas autorizadas.`, 'success');
 
       } else {
-        await deleteReservationById(reservation.id,reservation.version||0);
+        await deleteReservationById(reservation.id, reservation.version || 0);
         removeStoredDraft(getDraftStorageKey({ id: reservation.id } as Reservation, false));
         void safeAudit({
           action: 'AUTHORIZE_DELETE',
@@ -641,20 +649,20 @@ export function useReservationCrud({
       const confirmedWrite = await saveReservation(optimisticUpdated);
       applyConfirmed(confirmedWrite);
       triggerSyncToast('Aforo restablecido a 0', 'success');
-        void safeAudit({
-          action: 'CLEAR_PARTICIPANTS',
-          description: `Limpiado aforo/participantes en reserva '${reserva.tipoActividad}' (anterior: ${reserva.cantidadParticipantes || 0})`,
-          reservaId: reserva.id,
-          user: currentUser,
-          reservaTitle: reserva.tipoActividad,
-          reservaFecha: reserva.fecha,
-          reservaEspacio: reserva.espacio,
-          reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
-          reservaResponsable: reserva.responsable,
-          previousState: reserva,
-          newState: confirmedWrite.reservations,
-          newStateIsConfirmed: true
-        });
+      void safeAudit({
+        action: 'CLEAR_PARTICIPANTS',
+        description: `Limpiado aforo/participantes en reserva '${reserva.tipoActividad}' (anterior: ${reserva.cantidadParticipantes || 0})`,
+        reservaId: reserva.id,
+        user: currentUser,
+        reservaTitle: reserva.tipoActividad,
+        reservaFecha: reserva.fecha,
+        reservaEspacio: reserva.espacio,
+        reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
+        reservaResponsable: reserva.responsable,
+        previousState: reserva,
+        newState: confirmedWrite.reservations,
+        newStateIsConfirmed: true
+      });
     } catch (err: any) {
       setReservations(prev => prev.map(r => (r.id === reserva.id ? previousSnapshot : r)));
       if (selectedReservation?.id === reserva.id) {
@@ -691,20 +699,20 @@ export function useReservationCrud({
       const confirmedWrite = await saveReservation(optimisticUpdated);
       applyConfirmed(confirmedWrite);
       triggerSyncToast(`Marcada como ${nextVal === 'Sí' ? 'Realizada' : 'Pendiente'}`, 'success');
-        void safeAudit({
-          action: 'TOGGLE_REALIZADA',
-          description: `Cambiado estado 'Realizada' a '${nextVal}' en '${reserva.tipoActividad}' (${reserva.espacio})`,
-          reservaId: reserva.id,
-          user: currentUser,
-          reservaTitle: reserva.tipoActividad,
-          reservaFecha: reserva.fecha,
-          reservaEspacio: reserva.espacio,
-          reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
-          reservaResponsable: reserva.responsable,
-          previousState: reserva,
-          newState: confirmedWrite.reservations,
-          newStateIsConfirmed: true
-        });
+      void safeAudit({
+        action: 'TOGGLE_REALIZADA',
+        description: `Cambiado estado 'Realizada' a '${nextVal}' en '${reserva.tipoActividad}' (${reserva.espacio})`,
+        reservaId: reserva.id,
+        user: currentUser,
+        reservaTitle: reserva.tipoActividad,
+        reservaFecha: reserva.fecha,
+        reservaEspacio: reserva.espacio,
+        reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
+        reservaResponsable: reserva.responsable,
+        previousState: reserva,
+        newState: confirmedWrite.reservations,
+        newStateIsConfirmed: true
+      });
       return confirmedWrite.reservations[0] || null;
     } catch (err: any) {
       setReservations(prev => prev.map(r => (r.id === reserva.id ? previousSnapshot : r)));
@@ -730,16 +738,16 @@ export function useReservationCrud({
 
   const handleImportReservations = useCallback(async (importedList: Reservation[]) => {
     const allKnown = [...new Map([...getLocalCache(), ...reservations].map(r => [r.id, r])).values()];
-    const existing = new Map(allKnown.map(r=>[r.id,r]));
-    const deduplicated = [...new Map(importedList.map(r=>[r.id,{ ...r, version: existing.get(r.id)?.version || 0 }])).values()];
+    const existing = new Map(allKnown.map(r => [r.id, r]));
+    const deduplicated = [...new Map(importedList.map(r => [r.id, { ...r, version: existing.get(r.id)?.version || 0 }])).values()];
     const imported = deduplicated.filter(r => hasReservationMaterialChange(existing.get(r.id), r));
     if (!imported.length) return;
-    if (imported.some(r=>existing.has(r.id)) && !userCanEditReservations(currentUser)) throw new Error('No tienes permiso para editar las reservas importadas.');
-    if (imported.some(r=>!existing.has(r.id)) && !userCanCreateReservations(currentUser)) throw new Error('No tienes permiso para crear las reservas importadas.');
+    if (imported.some(r => existing.has(r.id)) && !userCanEditReservations(currentUser)) throw new Error('No tienes permiso para editar las reservas importadas.');
+    if (imported.some(r => !existing.has(r.id)) && !userCanCreateReservations(currentUser)) throw new Error('No tienes permiso para crear las reservas importadas.');
     const occupancyChanged = imported.filter(r => hasReservationOccupancyChange(existing.get(r.id), r));
     const occupancyUnchanged = imported.filter(r => !occupancyChanged.includes(r));
     if (occupancyChanged.length > 0) {
-      const conflicts = detectBatchConflicts(occupancyChanged, [...allKnown, ...occupancyUnchanged], new Set(imported.map(r=>r.id)));
+      const conflicts = detectBatchConflicts(occupancyChanged, [...allKnown, ...occupancyUnchanged], new Set(imported.map(r => r.id)));
       if (conflicts.length) throw new Error(formatConflictMessage(conflicts[0]));
       const blocks = findMaintenanceBlockConflicts(occupancyChanged.filter(r => isReservationActiveForAvailability(r)), spaceBlocks);
       if (blocks.length) throw new Error(formatBlockConflictMessage(blocks[0]));
@@ -888,9 +896,9 @@ export function useReservationCrud({
           return false;
         }
 
-        const existingById = new Map([...reservations, ...exceptionHistory].map(r=>[r.id,r]));
+        const existingById = new Map([...reservations, ...exceptionHistory].map(r => [r.id, r]));
         const existingIds = new Set(existingById.keys());
-        if (activeUpdated.some(r=>!existingIds.has(r.id)) && !userCanCreateReservations(currentUser)) throw new Error('No tienes permiso para agregar nuevas ocurrencias.');
+        if (activeUpdated.some(r => !existingIds.has(r.id)) && !userCanCreateReservations(currentUser)) throw new Error('No tienes permiso para agregar nuevas ocurrencias.');
         if (batchUpdateInfo.deletedIds?.length && !userCanDeleteReservations(currentUser)) throw new Error('No tienes permiso para eliminar ocurrencias.');
         const cleanAffectedIds = affectedIds.filter((id) => !deletedSet.has(id) && (scope === 'single' || !protectedIds.has(id)));
         const cleanReservations = [...existingById.values()].filter(
@@ -904,11 +912,11 @@ export function useReservationCrud({
         // Validate conflicts excluding affected reservations and current series
         const conflictsFound = occupancyChangedUpdated.length > 0
           ? detectBatchConflicts(
-              occupancyChangedUpdated,
-              [...cleanReservations, ...occupancyUnchangedUpdated],
-              new Set([...cleanAffectedIds, ...(batchUpdateInfo.deletedIds || [])]),
-              seriesIdToExclude
-            )
+            occupancyChangedUpdated,
+            [...cleanReservations, ...occupancyUnchangedUpdated],
+            new Set([...cleanAffectedIds, ...(batchUpdateInfo.deletedIds || [])]),
+            seriesIdToExclude
+          )
           : [];
 
         if (conflictsFound.length > 0 && !allowConflictOverride) {
@@ -917,7 +925,7 @@ export function useReservationCrud({
           triggerSyncToast(`Operación bloqueada por conflicto de disponibilidad:\n\n${conflictMsg}\n\nNo se realizaron modificaciones.`, 'error');
           return false;
         }
-        const blocks = findMaintenanceBlockConflicts(occupancyChangedUpdated.filter(r=>isReservationActiveForAvailability(r)),spaceBlocks);
+        const blocks = findMaintenanceBlockConflicts(occupancyChangedUpdated.filter(r => isReservationActiveForAvailability(r)), spaceBlocks);
         if (blocks.length) throw new Error(formatBlockConflictMessage(blocks[0]));
         const batchRuleCheck = validateReservationBusinessRules({
           candidates: activeUpdated,
@@ -936,20 +944,20 @@ export function useReservationCrud({
         if (!batchRuleCheck.valid) {
           throw new Error(batchRuleCheck.errors[0]?.message || 'La operación incumple una regla de negocio.');
         }
-        const changedIds = new Set([...cleanAffectedIds,...(batchUpdateInfo.deletedIds||[])]);
-        const afterChanges = [...cleanReservations.filter(r=>!changedIds.has(r.id)),...activeUpdated.filter(r=>isReservationActiveForAvailability(r))];
-        for (const row of activeUpdated.filter(r=>isReservationActiveForAvailability(r))) {
-          const requestedIds=new Set<string>();
-          for (const request of row.equipamientoSolicitado||[]) {
+        const changedIds = new Set([...cleanAffectedIds, ...(batchUpdateInfo.deletedIds || [])]);
+        const afterChanges = [...cleanReservations.filter(r => !changedIds.has(r.id)), ...activeUpdated.filter(r => isReservationActiveForAvailability(r))];
+        for (const row of activeUpdated.filter(r => isReservationActiveForAvailability(r))) {
+          const requestedIds = new Set<string>();
+          for (const request of row.equipamientoSolicitado || []) {
             if (requestedIds.has(request.equipmentId)) throw new Error('El equipamiento solicitado contiene un elemento duplicado.');
             requestedIds.add(request.equipmentId);
           }
           for (const interval of getTimeIntervalsForReservation(row)) {
-            const availability=calculateEquipmentAvailability(interval.date,interval.startMin,interval.endMin,afterChanges,getStoredEquipment(),row.id);
-            for (const request of row.equipamientoSolicitado||[]) {
-              const item=availability.find(a=>a.item.id===request.equipmentId);
-              const quantity=Number(request.quantity);
-              if (!item || !Number.isInteger(quantity) || quantity<0 || quantity>item.availableQuantity) throw new Error(`Equipamiento no disponible el ${row.fecha}: ${request.equipmentName}.`);
+            const availability = calculateEquipmentAvailability(interval.date, interval.startMin, interval.endMin, afterChanges, getStoredEquipment(), row.id);
+            for (const request of row.equipamientoSolicitado || []) {
+              const item = availability.find(a => a.item.id === request.equipmentId);
+              const quantity = Number(request.quantity);
+              if (!item || !Number.isInteger(quantity) || quantity < 0 || quantity > item.availableQuantity) throw new Error(`Equipamiento no disponible el ${row.fecha}: ${request.equipmentName}.`);
             }
           }
         }
@@ -972,31 +980,35 @@ export function useReservationCrud({
           selected: 'Fechas seleccionadas'
         };
         const firstRes = materialUpdated[0] || activeUpdated[0];
-        const recurringEdit=Boolean(seriesIdForExceptions && !batchUpdateInfo.replacementOriginal);
-        const deletionGuards=Object.fromEntries((batchUpdateInfo.deletedIds||[]).map(id=>{const row=existingById.get(id);if(!row)throw new Error('Recarga la reserva que quieres eliminar.');return [id,row.version||0];}));
+        const recurringEdit = Boolean(seriesIdForExceptions && !batchUpdateInfo.replacementOriginal);
+        const deletionGuards = Object.fromEntries((batchUpdateInfo.deletedIds || []).map(id => { const row = existingById.get(id); if (!row) throw new Error('Recarga la reserva que quieres eliminar.'); return [id, row.version || 0]; }));
         const relevantVersionIds = new Set([...materialUpdated.map(r => r.id), ...(batchUpdateInfo.deletedIds || []), ...(batchUpdateInfo.sourceReservationId ? [batchUpdateInfo.sourceReservationId] : [])]);
         const scopedExpectedVersions = batchUpdateInfo.expectedVersions
           ? Object.fromEntries(Object.entries(batchUpdateInfo.expectedVersions).filter(([id]) => relevantVersionIds.has(id)))
           : undefined;
-        const writeOptions = {...(Object.keys(deletionGuards).length?{expectedVersions:{...deletionGuards,...(scopedExpectedVersions||{})}}:{}),deletedIds: batchUpdateInfo.deletedIds,allowConflictOverride,allowBirthdayLimitOverride,
-          ...(recurringEdit ? {requireAtomic:true,...(scopedExpectedVersions?{expectedVersions:{...deletionGuards,...scopedExpectedVersions}}:{}),
-            ...(!(batchUpdateInfo.addedIds||[]).length && materialUpdated.every(r=>existingIds.has(r.id)) ? {intent:'update' as const} : {})} : {})};
-        const confirmedWrite = await commitReservationChanges(materialUpdated,writeOptions);
-            void safeAudit({
-              action: 'UPDATE',
-              description: batchUpdateInfo.description || `Modificadas ${materialUpdated.length} reservas (${scopeNames[scope] || scope}) para '${firstRes.tipoActividad}' de ${firstRes.responsable}`,
-              reservaId: firstRes.id,
-              user: currentUser,
-              reservaTitle: firstRes.tipoActividad,
-              reservaFecha: firstRes.fecha,
-              reservaEspacio: firstRes.espacio,
-              reservaHorario: `${firstRes.horaInicio} - ${firstRes.horaFin}`,
-              reservaResponsable: firstRes.responsable,
-              newState: confirmedWrite.reservations,
-              newStateIsConfirmed: true,
-              previousState: [...new Map([...reservations, ...exceptionHistory, ...(batchUpdateInfo.replacementOriginal ? [batchUpdateInfo.replacementOriginal] : [])].map(r => [r.id, r])).values()]
-                .filter(r => materialUpdated.some(next => next.id === r.id) || batchUpdateInfo!.deletedIds?.includes(r.id))
-            });
+        const writeOptions = {
+          ...(Object.keys(deletionGuards).length ? { expectedVersions: { ...deletionGuards, ...(scopedExpectedVersions || {}) } } : {}), deletedIds: batchUpdateInfo.deletedIds, allowConflictOverride, allowBirthdayLimitOverride,
+          ...(recurringEdit ? {
+            requireAtomic: true, ...(scopedExpectedVersions ? { expectedVersions: { ...deletionGuards, ...scopedExpectedVersions } } : {}),
+            ...(!(batchUpdateInfo.addedIds || []).length && materialUpdated.every(r => existingIds.has(r.id)) ? { intent: 'update' as const } : {})
+          } : {})
+        };
+        const confirmedWrite = await commitReservationChanges(materialUpdated, writeOptions);
+        void safeAudit({
+          action: 'UPDATE',
+          description: batchUpdateInfo.description || `Modificadas ${materialUpdated.length} reservas (${scopeNames[scope] || scope}) para '${firstRes.tipoActividad}' de ${firstRes.responsable}`,
+          reservaId: firstRes.id,
+          user: currentUser,
+          reservaTitle: firstRes.tipoActividad,
+          reservaFecha: firstRes.fecha,
+          reservaEspacio: firstRes.espacio,
+          reservaHorario: `${firstRes.horaInicio} - ${firstRes.horaFin}`,
+          reservaResponsable: firstRes.responsable,
+          newState: confirmedWrite.reservations,
+          newStateIsConfirmed: true,
+          previousState: [...new Map([...reservations, ...exceptionHistory, ...(batchUpdateInfo.replacementOriginal ? [batchUpdateInfo.replacementOriginal] : [])].map(r => [r.id, r])).values()]
+            .filter(r => materialUpdated.some(next => next.id === r.id) || batchUpdateInfo!.deletedIds?.includes(r.id))
+        });
         applyConfirmed(confirmedWrite);
 
         // Close only after the write confirms all requested changes.
@@ -1076,15 +1088,15 @@ export function useReservationCrud({
         );
 
         if (seriesMatches.length > 0) {
-          const finalSeriesId = seriesId || seriesMatches[0].serieRecurrente || seriesMatches[0].recurrenteId || `SER_${reserva.id}`.slice(0,128);
+          const finalSeriesId = seriesId || seriesMatches[0].serieRecurrente || seriesMatches[0].recurrenteId || `SER_${reserva.id}`.slice(0, 128);
           let updatedSeriesList: Reservation[] = [];
           const idsToDelete: string[] = [];
 
           if (explicitSlots.length > 0) {
             // Re-sync with explicit slots (supports multiple segments per day, e.g. 2 spaces/times on Monday & Wednesday)
-            const history=[...new Map([...reservations,...exceptionHistory].map(r=>[r.id,r])).values()];
-            const originalSource=history.find(r=>r.id===reserva.id)||reserva;
-            const safeSlots = scopedScheduleSlots(explicitSlots,{scope:'series',source:originalSource,history,today});
+            const history = [...new Map([...reservations, ...exceptionHistory].map(r => [r.id, r])).values()];
+            const originalSource = history.find(r => r.id === reserva.id) || reserva;
+            const safeSlots = scopedScheduleSlots(explicitSlots, { scope: 'series', source: originalSource, history, today });
             const totalCount = safeSlots.length;
             const existingByDate = new Map<string, Reservation[]>();
             seriesMatches.forEach((m) => {
@@ -1099,7 +1111,7 @@ export function useReservationCrud({
               const matchesForDate = existingByDate.get(item.fecha) || [];
 
               // Best effort match: 1) Same space & time, 2) Same space, 3) Any unused for this date, 4) Any unused in series
-              let availableMatch = item.sourceId ? matchesForDate.find(m=>m.id===item.sourceId) : undefined;
+              let availableMatch = item.sourceId ? matchesForDate.find(m => m.id === item.sourceId) : undefined;
               if (!availableMatch) availableMatch = matchesForDate.find(
                 (m) => !usedExistingIds.has(m.id) && m.espacio === item.espacio && m.horaInicio === item.horaInicio
               );
@@ -1122,7 +1134,7 @@ export function useReservationCrud({
               if (availableMatch) {
                 usedExistingIds.add(availableMatch.id);
                 return {
-                  ...applyChangedSeriesFields(availableMatch,reserva,originalSource),
+                  ...applyChangedSeriesFields(availableMatch, reserva, originalSource),
                   id: availableMatch.id,
                   version: availableMatch.version || 0,
                   fecha: item.fecha,
@@ -1210,10 +1222,10 @@ export function useReservationCrud({
           // Detect any batch conflicts independently for every segment whose schedule changed
           const conflictsFound = occupancyChangedSeriesList.length > 0
             ? detectBatchConflicts(
-                occupancyChangedSeriesList,
-                [...cleanReservations, ...occupancyUnchangedSeriesList],
-                new Set(seriesMatches.map((m) => m.id))
-              )
+              occupancyChangedSeriesList,
+              [...cleanReservations, ...occupancyUnchangedSeriesList],
+              new Set(seriesMatches.map((m) => m.id))
+            )
             : [];
 
           if (conflictsFound.length > 0 && !allowConflictOverride) {
@@ -1223,8 +1235,8 @@ export function useReservationCrud({
             return false;
           }
 
-          const blocks=findMaintenanceBlockConflicts(occupancyChangedSeriesList,spaceBlocks);
-          if(blocks.length)throw new Error(formatBlockConflictMessage(blocks[0]));
+          const blocks = findMaintenanceBlockConflicts(occupancyChangedSeriesList, spaceBlocks);
+          if (blocks.length) throw new Error(formatBlockConflictMessage(blocks[0]));
           const seriesEditRuleCheck = validateReservationBusinessRules({
             candidates: updatedSeriesList,
             existingReservations: cleanReservations,
@@ -1251,25 +1263,27 @@ export function useReservationCrud({
             return true;
           }
           const relevantSeriesVersionIds = new Set([...materialSeriesList.map(r => r.id), ...idsToDelete, reserva.id]);
-          const confirmedWrite = await commitReservationChanges(materialSeriesList, { deletedIds: idsToDelete, allowConflictOverride, allowBirthdayLimitOverride,
-            requireAtomic:true,expectedVersions:Object.fromEntries([...seriesMatches, reserva].filter(r => relevantSeriesVersionIds.has(r.id)).map(r=>[r.id,r.version||0])) });
-            void safeAudit({
-                action: 'UPDATE',
-                description: `Actualizada serie recurrente de ${materialSeriesList.length} reservas para '${reserva.tipoActividad || 'Actividad'}' (${reserva.responsable})`,
-                reservaId: finalSeriesId,
-                user: currentUser,
-                reservaTitle: reserva.tipoActividad,
-                reservaFecha: reserva.fecha,
-                reservaEspacio: reserva.espacio,
-                reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
-                reservaResponsable: reserva.responsable,
-                previousState: seriesMatches.filter(r => materialSeriesList.some(next => next.id === r.id) || idsToDelete.includes(r.id)),
-                newState: confirmedWrite.reservations,
-                newStateIsConfirmed: true
-              });
-        applyConfirmed(confirmedWrite);
+          const confirmedWrite = await commitReservationChanges(materialSeriesList, {
+            deletedIds: idsToDelete, allowConflictOverride, allowBirthdayLimitOverride,
+            requireAtomic: true, expectedVersions: Object.fromEntries([...seriesMatches, reserva].filter(r => relevantSeriesVersionIds.has(r.id)).map(r => [r.id, r.version || 0]))
+          });
+          void safeAudit({
+            action: 'UPDATE',
+            description: `Actualizada serie recurrente de ${materialSeriesList.length} reservas para '${reserva.tipoActividad || 'Actividad'}' (${reserva.responsable})`,
+            reservaId: finalSeriesId,
+            user: currentUser,
+            reservaTitle: reserva.tipoActividad,
+            reservaFecha: reserva.fecha,
+            reservaEspacio: reserva.espacio,
+            reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
+            reservaResponsable: reserva.responsable,
+            previousState: seriesMatches.filter(r => materialSeriesList.some(next => next.id === r.id) || idsToDelete.includes(r.id)),
+            newState: confirmedWrite.reservations,
+            newStateIsConfirmed: true
+          });
+          applyConfirmed(confirmedWrite);
 
-        // Close only after the write confirms all requested changes.
+          // Close only after the write confirms all requested changes.
           setIsReservationModalOpen(false);
           setEditingReservation(null);
           triggerSyncToast(`✓ Serie actualizada y confirmada (${materialSeriesList.length || idsToDelete.length} sesiones)`, 'success');
@@ -1313,8 +1327,8 @@ export function useReservationCrud({
           (explicitSlots.length === 2 && explicitSlots[0].fecha === explicitSlots[1].fecha && reserva.actividadRecurrente !== 'Sí');
 
         const seriesId = isMultiSpaceSingleDay
-          ? (reserva.serieRecurrente || reserva.recurrenteId || `DBL_${reserva.id}`.slice(0,128))
-          : (reserva.serieRecurrente || reserva.recurrenteId || `SER_${reserva.id}`.slice(0,128));
+          ? (reserva.serieRecurrente || reserva.recurrenteId || `DBL_${reserva.id}`.slice(0, 128))
+          : (reserva.serieRecurrente || reserva.recurrenteId || `SER_${reserva.id}`.slice(0, 128));
 
         let itemsToGenerate: typeof explicitSlots = [];
         if (explicitSlots.length > 0) {
@@ -1406,20 +1420,20 @@ export function useReservationCrud({
           throw new Error(createSeriesRules.errors[0]?.message || 'La creación de serie incumple una regla de negocio.');
         }
 
-        const confirmedWrite = await saveReservationsBatch(seriesList, { allowConflictOverride, allowBirthdayLimitOverride, intent:'create' });
-            void safeAudit({
-              action: 'CREATE',
-              description: `Creada serie recurrente de ${seriesList.length} reservas para '${reserva.tipoActividad || 'Actividad'}' (${reserva.espacio})`,
-              reservaId: seriesId || seriesList[0]?.id || 'SERIES',
-              user: currentUser,
-              reservaTitle: reserva.tipoActividad,
-              reservaFecha: reserva.fecha,
-              reservaEspacio: reserva.espacio,
-              reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
-              reservaResponsable: reserva.responsable,
-              newState: confirmedWrite.reservations,
-              newStateIsConfirmed: true
-            });
+        const confirmedWrite = await saveReservationsBatch(seriesList, { allowConflictOverride, allowBirthdayLimitOverride, intent: 'create' });
+        void safeAudit({
+          action: 'CREATE',
+          description: `Creada serie recurrente de ${seriesList.length} reservas para '${reserva.tipoActividad || 'Actividad'}' (${reserva.espacio})`,
+          reservaId: seriesId || seriesList[0]?.id || 'SERIES',
+          user: currentUser,
+          reservaTitle: reserva.tipoActividad,
+          reservaFecha: reserva.fecha,
+          reservaEspacio: reserva.espacio,
+          reservaHorario: `${reserva.horaInicio} - ${reserva.horaFin}`,
+          reservaResponsable: reserva.responsable,
+          newState: confirmedWrite.reservations,
+          newStateIsConfirmed: true
+        });
         applyConfirmed(confirmedWrite);
 
         // Close only after the write confirms all requested changes.
@@ -1451,11 +1465,11 @@ export function useReservationCrud({
         const nowIso = new Date().toISOString();
         const baseReserva = isSingleDayMultiSpaceReservation(reserva)
           ? {
-              ...reserva,
-              actividadRecurrente: 'No' as const,
-              serieRecurrente: undefined,
-              recurrenteId: undefined
-            }
+            ...reserva,
+            actividadRecurrente: 'No' as const,
+            serieRecurrente: undefined,
+            recurrenteId: undefined
+          }
           : reserva;
 
         const cleanReserva: Reservation = normalizeReservationInput({
@@ -1529,39 +1543,39 @@ export function useReservationCrud({
           throw new Error(singleRuleCheck.errors[0]?.message || 'La reserva incumple una regla de negocio.');
         }
 
-        const confirmedWrite = await saveReservation(cleanReserva, { allowConflictOverride, allowBirthdayLimitOverride, ...(isEditing ? {} : {intent:'create' as const}) });
-            if (isEditing && existingRes) {
-              const diffs = computeReservationDiff(existingRes, cleanReserva);
-              void safeAudit({
-                action: 'UPDATE',
-                description: `Modificada reserva '${cleanReserva.tipoActividad || 'Actividad'}' de ${cleanReserva.responsable || 'Responsable'} (${diffs.length} cambios)`,
-                reservaId: cleanReserva.id,
-                user: currentUser,
-                reservaTitle: cleanReserva.tipoActividad,
-                reservaFecha: cleanReserva.fecha,
-                reservaEspacio: cleanReserva.espacio,
-                reservaHorario: `${cleanReserva.horaInicio} - ${cleanReserva.horaFin}`,
-                reservaResponsable: cleanReserva.responsable,
-                previousState: existingRes,
-                newState: confirmedWrite.reservations,
-                newStateIsConfirmed: true,
-                diffs
-              });
-            } else {
-              void safeAudit({
-                action: 'CREATE',
-                description: `Creada reserva '${cleanReserva.tipoActividad || 'Actividad'}' para ${cleanReserva.responsable || 'Responsable'} (${cleanReserva.espacio})`,
-                reservaId: cleanReserva.id,
-                user: currentUser,
-                reservaTitle: cleanReserva.tipoActividad,
-                reservaFecha: cleanReserva.fecha,
-                reservaEspacio: cleanReserva.espacio,
-                reservaHorario: `${cleanReserva.horaInicio} - ${cleanReserva.horaFin}`,
-                reservaResponsable: cleanReserva.responsable,
-                newState: confirmedWrite.reservations,
-                newStateIsConfirmed: true
-              });
-            }
+        const confirmedWrite = await saveReservation(cleanReserva, { allowConflictOverride, allowBirthdayLimitOverride, ...(isEditing ? {} : { intent: 'create' as const }) });
+        if (isEditing && existingRes) {
+          const diffs = computeReservationDiff(existingRes, cleanReserva);
+          void safeAudit({
+            action: 'UPDATE',
+            description: `Modificada reserva '${cleanReserva.tipoActividad || 'Actividad'}' de ${cleanReserva.responsable || 'Responsable'} (${diffs.length} cambios)`,
+            reservaId: cleanReserva.id,
+            user: currentUser,
+            reservaTitle: cleanReserva.tipoActividad,
+            reservaFecha: cleanReserva.fecha,
+            reservaEspacio: cleanReserva.espacio,
+            reservaHorario: `${cleanReserva.horaInicio} - ${cleanReserva.horaFin}`,
+            reservaResponsable: cleanReserva.responsable,
+            previousState: existingRes,
+            newState: confirmedWrite.reservations,
+            newStateIsConfirmed: true,
+            diffs
+          });
+        } else {
+          void safeAudit({
+            action: 'CREATE',
+            description: `Creada reserva '${cleanReserva.tipoActividad || 'Actividad'}' para ${cleanReserva.responsable || 'Responsable'} (${cleanReserva.espacio})`,
+            reservaId: cleanReserva.id,
+            user: currentUser,
+            reservaTitle: cleanReserva.tipoActividad,
+            reservaFecha: cleanReserva.fecha,
+            reservaEspacio: cleanReserva.espacio,
+            reservaHorario: `${cleanReserva.horaInicio} - ${cleanReserva.horaFin}`,
+            reservaResponsable: cleanReserva.responsable,
+            newState: confirmedWrite.reservations,
+            newStateIsConfirmed: true
+          });
+        }
         applyConfirmed(confirmedWrite);
 
         // Close only after the write confirms all requested changes.
@@ -1590,13 +1604,13 @@ export function useReservationCrud({
       console.error('Error saving reservation:', err);
       if (err instanceof ReservationWriteError && err.cause instanceof ReservationVersionError && err.cause.current) {
         const current = err.cause.current;
-        window.dispatchEvent(new CustomEvent('reservation-version-conflict', {detail:current}));
-        setReservations(prev=>prev.map(r=>r.id===current.id ? current : r).sort(compareReservationsByDate));
+        window.dispatchEvent(new CustomEvent('reservation-version-conflict', { detail: current }));
+        setReservations(prev => prev.map(r => r.id === current.id ? current : r).sort(compareReservationsByDate));
       }
       if (err instanceof ReservationWriteError && err.result.confirmedIds.length) {
-        const confirmed = new Map(getLocalCache().map(r => [r.id,r]));
+        const confirmed = new Map(getLocalCache().map(r => [r.id, r]));
         const ids = new Set(err.result.confirmedIds);
-        setReservations(prev => { const map = new Map(prev.map(r=>[r.id,r])); ids.forEach(id=> { if(confirmed.has(id)) map.set(id,confirmed.get(id)!); else map.delete(id); }); return [...map.values()].sort(compareReservationsByDate); });
+        setReservations(prev => { const map = new Map(prev.map(r => [r.id, r])); ids.forEach(id => { if (confirmed.has(id)) map.set(id, confirmed.get(id)!); else map.delete(id); }); return [...map.values()].sort(compareReservationsByDate); });
         triggerSyncToast(
           `Guardado parcial: se confirmaron ${err.result.confirmedIds.length} reserva(s), pero el resto falló (${humanizeSystemError(err, { operation: 'guardar el lote completo' })}).`,
           'warning'
@@ -1662,9 +1676,11 @@ export function useReservationCrud({
       }
       const result = await commitReservationChanges(batch.updatedReservations, { requireAtomic: true, allowConflictOverride: false, intent: 'update' });
       applyConfirmed(result);
-      void safeAudit({ action: 'UPDATE', description: batch.description!, reservaId: original.id, user: currentUser,
+      void safeAudit({
+        action: 'UPDATE', description: batch.description!, reservaId: original.id, user: currentUser,
         reservaTitle: original.tipoActividad, reservaFecha: original.fecha, reservaEspacio: target.espacio,
-        previousState: history.filter(r => batch.affectedIds.includes(r.id)), newState: result.reservations, newStateIsConfirmed: true });
+        previousState: history.filter(r => batch.affectedIds.includes(r.id)), newState: result.reservations, newStateIsConfirmed: true
+      });
       triggerSyncToast(`✓ Movimiento confirmado (${result.reservations.length} reservas).${skippedCount ? ` Sesiones omitidas por falta de disponibilidad: ${skippedCount}. Se conservaron sin cambios.` : ''}`, skippedCount ? 'warning' : 'success');
       return true;
     } catch (err: any) {

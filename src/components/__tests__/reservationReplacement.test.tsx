@@ -46,7 +46,7 @@ function advanceToReview() {
   expect(document.getElementById('input-reserva-fecha')).toBeNull();
   expect(screen.getByText(/La fecha, el espacio y el horario se conservan/)).toBeTruthy();
   fireEvent.click(screen.getByText('Siguiente: Solicitante'));
-  fireEvent.click(screen.getByText('Siguiente: Recursos'));
+  expect(document.getElementById('wizard-step-tab-4')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Revisar reserva' }));
 }
 it('uses the existing wizard, keeps the schedule fixed and confirms a linked pair without copying resources', async () => {

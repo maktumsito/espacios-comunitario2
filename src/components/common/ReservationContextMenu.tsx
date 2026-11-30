@@ -1,3 +1,4 @@
+import { canRecordAttendance } from '../../utils/businessRulesEngine';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -310,7 +311,7 @@ export const ReservationContextMenu: React.FC<ReservationContextMenuProps> = ({
           </button>
         )}
 
-        {canEdit && onOpenCheckIn && !isCancelled && (
+        {canEdit && onOpenCheckIn && canRecordAttendance(reservation).allowed && (
           <button
             type="button"
             role="menuitem"

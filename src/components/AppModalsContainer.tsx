@@ -92,6 +92,7 @@ export interface AppModalsContainerProps {
 
   // Import / Export
   isImportExportModalOpen: boolean;
+  filteredExportReservations?: readonly Reservation[];
   onCloseImportExportModal: () => void;
   onImportReservations: (imported: Reservation[]) => Promise<void>;
   onSyncAllToFirebase: () => Promise<any>;
@@ -174,6 +175,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
   onSelectPendingReservation,
 
   isImportExportModalOpen,
+  filteredExportReservations,
   onCloseImportExportModal,
   onImportReservations,
   onSyncAllToFirebase,
@@ -273,6 +275,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
             equipment={equipment}
             onClose={onCloseImportExportModal}
             reservations={reservations}
+            filteredReservations={filteredExportReservations}
             currentUser={currentUser}
             onImportReservations={onImportReservations}
             onSyncAllToFirebase={onSyncAllToFirebase}

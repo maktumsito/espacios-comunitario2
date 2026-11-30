@@ -51,7 +51,8 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           <button
             type="button"
             onClick={onBackToMonth}
-            className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+            aria-label="Volver al mes"
             title="Volver a la cuadrícula mensual (Alt+1)"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -71,7 +72,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           <button
             type="button"
             onClick={onOpenUpcomingReplacement}
-            className="inline-flex min-h-7 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900 hover:bg-amber-100 transition-colors"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900 hover:bg-amber-100 transition-colors"
             title="Revisar cambios y reemplazos por un día próximos a regir"
           >
             <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
@@ -96,7 +97,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
                 onClick={onPrevPeriod}
                 aria-label={view === "calendar" ? "Mes anterior" : "Día anterior"}
                 title={view === "calendar" ? "Mes anterior" : "Día anterior"}
-                className="inline-flex min-h-8 min-w-7 items-center justify-center rounded-md px-1 text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs sm:min-h-7 transition"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-1 text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs transition"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
@@ -106,7 +107,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
                 type="button"
                 onClick={onGoToday}
                 title="Ir al día de hoy (Alt+T)"
-                className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-bold text-slate-700 hover:bg-white hover:text-blue-700 hover:shadow-2xs sm:min-h-7 transition"
+                className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-bold text-slate-700 hover:bg-white hover:text-blue-700 hover:shadow-2xs transition"
               >
                 <CalendarDays className="h-3.5 w-3.5 text-blue-600" />
                 <span>Hoy</span>
@@ -118,7 +119,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
                 onClick={onNextPeriod}
                 aria-label={view === "calendar" ? "Mes siguiente" : "Día siguiente"}
                 title={view === "calendar" ? "Mes siguiente" : "Día siguiente"}
-                className="inline-flex min-h-8 min-w-7 items-center justify-center rounded-md px-1 text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs sm:min-h-7 transition"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-1 text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs transition"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -145,7 +146,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onViewChange(value)}
-                className={`min-h-8 sm:min-h-7 rounded-md px-2.5 text-xs font-semibold transition-all active:scale-[0.98] ${
+                className={`min-h-11 rounded-md px-2.5 text-xs font-semibold transition-all active:scale-[0.98] ${
                   active
                     ? "bg-white text-blue-800 shadow-xs ring-1 ring-slate-200/80"
                     : "text-slate-600 hover:text-slate-900"
@@ -161,7 +162,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
             type="button"
             onClick={onOpenAvailability}
             aria-haspopup="dialog"
-            className="inline-flex min-h-8 sm:min-h-7 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 transition-colors active:scale-[0.98]"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 transition-colors active:scale-[0.98]"
           >
             <Clock aria-hidden="true" className="h-3.5 w-3.5 text-emerald-700" />
             <span>Ver disponibilidad</span>
@@ -173,7 +174,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           onClick={onToggleFilters}
           aria-expanded={filtersOpen}
           aria-controls="reservation-filters"
-          className={`inline-flex min-h-8 sm:min-h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors active:scale-[0.98] ${
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors active:scale-[0.98] ${
             hasActiveFilters || filtersOpen
               ? "border-blue-300 bg-blue-50 text-blue-800"
               : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
