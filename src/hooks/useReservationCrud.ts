@@ -10,6 +10,7 @@ import {
   canRequestDeletion,
   validateReservationBusinessRules
 } from '../utils/businessRulesEngine';
+import { humanizeSystemError } from '../utils/humanErrorPrevention';
 import { buildReplacementBatch, preserveReplacementExceptions } from '../utils/reservationReplacement';
 import { buildMergedReservation } from '../utils/mergeReservations';
 import { applyChangedSeriesFields, scopedScheduleSlots } from '../utils/recurringSchedule';
@@ -224,7 +225,7 @@ export function useReservationCrud({
       if (selectedReservation && deleteIds.includes(selectedReservation.id)) { setIsDetailModalOpen(false); setSelectedReservation(null); }
       triggerSyncToast('Eliminación confirmada.', 'success');
       void safeAudit({ action: isSeries ? 'DELETE_SERIES' : 'DELETE', description: `Eliminadas ${deleteIds.length} reservas`, reservaId: seriesId || id, user: currentUser, previousState: isSeries ? targets : targets[0] });
-    } catch (err: any) { triggerSyncToast(err?.message || 'No se pudo eliminar.', 'error'); throw err; }
+    } catch (err: any) { triggerSyncToast(humanizeSystemError(err, { operation: 'eliminar la reserva', dataPreserved: false }), 'error'); throw err; }
   }, [currentUser, reservations, selectedReservation, setReservations, setIsDetailModalOpen, setSelectedReservation, setIsReservationModalOpen, setEditingReservation, triggerSyncToast, handleRequestDelete]);
 
   const handleDeleteDay = useCallback(async (fecha: string, selection: readonly Reservation[]) => {
@@ -391,7 +392,7 @@ export function useReservationCrud({
       );
     } catch (err) {
       console.error('Error submitting delete request:', err);
-      triggerSyncToast('Ocurrió un error al enviar la solicitud de eliminación.', 'error');
+      triggerSyncToast(humanizeSystemError(err, { operation: 'enviar la solicitud de eliminación' }), 'error');
       throw err;
     }
   }, [currentUser, reservations, setReservations, triggerSyncToast]);
@@ -539,7 +540,7 @@ export function useReservationCrud({
       }
     } catch (err) {
       console.error('Error authorizing delete:', err);
-      triggerSyncToast('Ocurrió un error al autorizar la eliminación.', 'error');
+      triggerSyncToast(humanizeSystemError(err, { operation: 'autorizar la eliminación', dataPreserved: false }), 'error');
       throw err;
     }
   }, [currentUser, reservations, selectedReservation, setReservations, setIsDetailModalOpen, setSelectedReservation, triggerSyncToast]);
@@ -614,7 +615,7 @@ export function useReservationCrud({
       triggerSyncToast('Solicitud de eliminación rechazada. La reserva permanece activa.', 'info');
     } catch (err) {
       console.error('Error rejecting delete request:', err);
-      triggerSyncToast('Ocurrió un error al procesar la solicitud.', 'error');
+      triggerSyncToast(humanizeSystemError(err, { operation: 'rechazar la solicitud de eliminación' }), 'error');
       throw err;
     }
   }, [currentUser, reservations, selectedReservation, setReservations, setSelectedReservation, triggerSyncToast]);
@@ -1597,12 +1598,12 @@ export function useReservationCrud({
         const ids = new Set(err.result.confirmedIds);
         setReservations(prev => { const map = new Map(prev.map(r=>[r.id,r])); ids.forEach(id=> { if(confirmed.has(id)) map.set(id,confirmed.get(id)!); else map.delete(id); }); return [...map.values()].sort(compareReservationsByDate); });
         triggerSyncToast(
-          `Guardado parcial: se confirmaron ${err.result.confirmedIds.length} reserva(s), pero el resto falló (${err?.message || 'Error de conexión'}). Tus datos pendientes siguen en el formulario para reintentar.`,
+          `Guardado parcial: se confirmaron ${err.result.confirmedIds.length} reserva(s), pero el resto falló (${humanizeSystemError(err, { operation: 'guardar el lote completo' })}).`,
           'warning'
         );
         return false;
       }
-      triggerSyncToast(`Error al guardar: ${err?.message || 'Error de conexión'}. Tus datos se conservaron.`, 'error');
+      triggerSyncToast(humanizeSystemError(err, { operation: 'guardar la reserva' }), 'error');
       return false;
     } finally { saveInFlight.current = false; }
   }, [reservations, currentUser, spaceBlocks, triggerSyncToast, setReservations, setIsReservationModalOpen, setEditingReservation, setConflictReportData]);
@@ -1667,7 +1668,7 @@ export function useReservationCrud({
       triggerSyncToast(`✓ Movimiento confirmado (${result.reservations.length} reservas).${skippedCount ? ` Sesiones omitidas por falta de disponibilidad: ${skippedCount}. Se conservaron sin cambios.` : ''}`, skippedCount ? 'warning' : 'success');
       return true;
     } catch (err: any) {
-      triggerSyncToast(err?.message || 'No se pudo mover la actividad. No se aplicó el movimiento.', 'error');
+      triggerSyncToast(humanizeSystemError(err, { operation: 'mover la actividad' }), 'error');
       return false;
     } finally { saveInFlight.current = false; }
   }, [reservations, currentUser, spaceBlocks, triggerSyncToast, setReservations]);
@@ -1762,7 +1763,7 @@ export function useReservationCrud({
         newState: confirmedWrite.reservations,
         newStateIsConfirmed: true
       });
-    } catch (err: any) { triggerSyncToast(err?.message || 'No se pudieron unificar las reservas.', 'error'); return false; }
+    } catch (err: any) { triggerSyncToast(humanizeSystemError(err, { operation: 'unificar las reservas' }), 'error'); return false; }
 
     return true;
   }, [reservations, spaceBlocks, currentUser, triggerSyncToast, setReservations]);

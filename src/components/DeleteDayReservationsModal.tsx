@@ -7,6 +7,7 @@ import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { validateStrictCalendarDate } from '../utils/validationUtils';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { BaseModal } from './common/BaseModal';
+import { formatDateWithWeekdayChile, humanizeSystemError } from '../utils/humanErrorPrevention';
 
 interface DeleteDayReservationsModalProps {
   initialDate: string;
@@ -61,7 +62,7 @@ export function DeleteDayReservationsModal({ initialDate, onClose, onConfirm }: 
       onClose();
     } catch (err) {
       setPreview(null);
-      setError(err instanceof Error ? err.message : 'No se pudieron eliminar las reservas. Consulta nuevamente para reintentar.');
+      setError(humanizeSystemError(err, { operation: 'eliminar las reservas del día', dataPreserved: false }));
     } finally {
       pendingRef.current = false;
       setProcessing(false);
@@ -114,10 +115,10 @@ export function DeleteDayReservationsModal({ initialDate, onClose, onConfirm }: 
             </label>)}
           </div>
           {selectedRows.length > 0 && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
-            <p>¿Confirmas eliminar las <strong>{selectedRows.length} reservas del {formatDateDDMMYYYY(fecha)}</strong> que seleccionaste?</p>
-            <p className="mt-2">Se borrarán únicamente las reservas marcadas. Si seleccionas una sesión recurrente, se eliminará solo la sesión de este día.</p>
+            <p>¿Confirmas eliminar las <strong>{selectedRows.length} reserva(s) del {formatDateWithWeekdayChile(fecha)}</strong> seleccionadas?</p>
+            <p className="mt-2">Se liberarán los horarios correspondientes únicamente para las reservas marcadas (los respaldos quedan en Auditoría). Si seleccionas una sesión recurrente, se eliminará solo la sesión de este día.</p>
           </div>}
-        </> : <p role="status" className="mt-4 text-sm">No hay reservas para eliminar el {formatDateDDMMYYYY(fecha)}.</p>
+        </> : <p role="status" className="mt-4 text-sm">No hay reservas para eliminar el {formatDateWithWeekdayChile(fecha) || formatDateDDMMYYYY(fecha)}.</p>
       )}
       {error && <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p>}
       <button type="button" disabled={loading || processing} onClick={() => { setPreview(null); setReload(value => value + 1); }}

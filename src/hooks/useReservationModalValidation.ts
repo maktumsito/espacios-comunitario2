@@ -530,6 +530,71 @@ export function useReservationModalValidation({
     formData.fecha
   ]);
 
+  const disabledSubmitReason = useMemo<string | null>(() => {
+    if (isSubmitting) return 'Guardando información de la reserva en curso...';
+    if (!descriptionValidation.isValid) {
+      return descriptionValidation.error || 'Ingresa un nombre válido para la actividad.';
+    }
+    if (!timeValidation.isValid) {
+      return timeValidation.error || 'La hora de término debe ser posterior a la hora de inicio.';
+    }
+    if (enableSingleSecondSpace && !singleSecondTimeValidation.isValid) {
+      return singleSecondTimeValidation.error || 'Revisa el horario del segundo espacio.';
+    }
+    if (!rutValidation.isValid) return rutValidation.error || 'Verifica el R.U.T. ingresado.';
+    if (!emailValidation.isValid) return emailValidation.error || 'Verifica el correo electrónico.';
+    if (!phoneValidation.isValid) return phoneValidation.error || 'Verifica el número telefónico.';
+    if (loanScheduleCheck.requiresAuthorization && !isExtensionAuthorized) {
+      return 'Este horario está fuera de la franja habitual (08:30–22:00) y requiere autorización.';
+    }
+    if (hasBirthdayLimitBlock) {
+      return formatBirthdayLimitMessage(birthdayLimitViolations);
+    }
+    if (equipmentShortageError) return equipmentShortageError;
+    if (!patternDatesValidation.isValid) {
+      return patternDatesValidation.error || 'Revisa las fechas del patrón recurrente.';
+    }
+    if (!specificDatesValidation.isValid) {
+      return specificDatesValidation.error || 'Selecciona al menos una fecha válida.';
+    }
+    if (!formData.responsable?.trim()) {
+      return 'Ingresa el nombre de la persona u organización responsable.';
+    }
+    if (!formData.tipoActividad) return 'Selecciona el tipo de actividad.';
+    if (!formData.espacio) return 'Selecciona un espacio disponible.';
+    if (bookingMode === 'single' && !formData.fecha) return 'Selecciona la fecha de la reserva.';
+    return null;
+  }, [
+    isSubmitting,
+    descriptionValidation.isValid,
+    descriptionValidation.error,
+    timeValidation.isValid,
+    timeValidation.error,
+    enableSingleSecondSpace,
+    singleSecondTimeValidation.isValid,
+    singleSecondTimeValidation.error,
+    rutValidation.isValid,
+    rutValidation.error,
+    emailValidation.isValid,
+    emailValidation.error,
+    phoneValidation.isValid,
+    phoneValidation.error,
+    loanScheduleCheck.requiresAuthorization,
+    isExtensionAuthorized,
+    hasBirthdayLimitBlock,
+    birthdayLimitViolations,
+    equipmentShortageError,
+    patternDatesValidation.isValid,
+    patternDatesValidation.error,
+    specificDatesValidation.isValid,
+    specificDatesValidation.error,
+    formData.responsable,
+    formData.tipoActividad,
+    formData.espacio,
+    bookingMode,
+    formData.fecha
+  ]);
+
   const hasStep1Conflict = useMemo(() => {
     return Boolean((conflicts.length > 0 || candidateConflictDates.length > 0) && !allowConflictOverride);
   }, [conflicts.length, candidateConflictDates.length, allowConflictOverride]);
@@ -750,6 +815,7 @@ export function useReservationModalValidation({
     patternDatesValidation,
     specificDatesValidation,
     isFormSubmitDisabled,
+    disabledSubmitReason,
     hasStep1Conflict,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,

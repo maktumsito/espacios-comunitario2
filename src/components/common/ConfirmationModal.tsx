@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BaseModal } from './BaseModal';
 import { AlertTriangle, Info, Trash2, CheckCircle2 } from 'lucide-react';
+import { humanizeSystemError } from '../../utils/humanErrorPrevention';
 
 export interface ConfirmationModalProps {
   isOpen: boolean;
@@ -42,7 +43,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
     if (pendingRef.current || processing) return;
     pendingRef.current = true; setPending(true); setError('');
     try { await action(); }
-    catch (err: any) { setError(err?.message || 'No se pudo completar la operación. Puedes reintentar.'); }
+    catch (err: any) { setError(humanizeSystemError(err, { operation: 'completar la operación' })); }
     finally { pendingRef.current = false; setPending(false); }
   };
   const getIcon = () => {

@@ -7,6 +7,11 @@ import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { AuthUser, userCanDeleteReservations } from '../services/authService';
 import { BaseModal } from './common/BaseModal';
 import {
+  buildContextualConfirmationMessage,
+  formatDateWithWeekdayChile,
+  humanizeSystemError
+} from '../utils/humanErrorPrevention';
+import {
   AlertTriangle,
   Trash2,
   Calendar,
@@ -57,7 +62,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
     setActionBusy(true);
     setActionError('');
     try { await action(); onClose(); }
-    catch (err) { setActionError(err instanceof Error ? err.message : 'No se pudo completar la operación.'); }
+    catch (err) { setActionError(humanizeSystemError(err, { operation: 'procesar la eliminación' })); }
     finally { actionInFlight.current = false; setActionBusy(false); }
   };
   const [motivo, setMotivo] = useState('');
@@ -201,7 +206,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
           <div className="grid grid-cols-2 gap-2 pt-1 text-slate-600 font-mono text-[11px]">
             <div className="flex items-center space-x-1.5">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span>{formatDateDDMMYYYY(reservation.fecha)}</span>
+              <span>{formatDateWithWeekdayChile(reservation.fecha) || formatDateDDMMYYYY(reservation.fecha)}</span>
             </div>
             <div className="flex items-center space-x-1.5">
               <Clock className="w-3.5 h-3.5 text-slate-400" />
@@ -225,10 +230,11 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-700">
+              <label htmlFor="delete-request-motivo" className="block text-xs font-bold text-slate-700">
                 Motivo o Justificación de la Eliminación (opcional):
               </label>
               <textarea
+                id="delete-request-motivo"
                 value={motivo}
                 onChange={(e) => setMotivo(e.target.value)}
                 placeholder="Ej: Actividad cancelada por el solicitante, cambio de horario, error en fecha, etc."
@@ -412,7 +418,17 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                 {actionError && <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{actionError}</p>}
                 {actionBusy && <p role="status" className="text-xs font-medium text-slate-600">Eliminando…</p>}
                 <p className="text-xs text-slate-700 font-medium leading-relaxed">
-                  ¿Estás seguro de que deseas eliminar permanentemente esta reserva del calendario?
+                  {buildContextualConfirmationMessage({
+                    action: 'eliminar',
+                    entityLabel: `la reserva "${formatDisplayTitle(reservation.tipoActividad)}"`,
+                    affectedCount: 1,
+                    dateIso: reservation.fecha,
+                    spaceLabel: formatDisplayTitle(reservation.espacio),
+                    scheduleLabel: `${reservation.horaInicio}–${reservation.horaFin}`,
+                    consequence: 'El horario quedará liberado de inmediato en la agenda y dejará de contarse en estadísticas activas.',
+                    reversible: true,
+                    recoveryHint: 'Un Administrador podrá consultar o restaurar este registro desde Papelera y auditoría.'
+                  })}
                 </p>
 
                 <div className="space-y-2">

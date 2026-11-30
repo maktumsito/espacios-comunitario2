@@ -9,6 +9,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Reservation } from '../types';
+import { resolveSaveAndSyncVisualState } from '../utils/humanErrorPrevention';
 
 interface ReservationModalFooterProps {
   draftMode?: boolean;
@@ -22,6 +23,8 @@ interface ReservationModalFooterProps {
   hasDeleteHandler: boolean;
   isAutosaving: boolean;
   autosaveLastSavedAt: number | null;
+  hasUnsavedChanges?: boolean;
+  disabledSubmitReason?: string | null;
   formData: Partial<Reservation>;
   setFormData?: React.Dispatch<React.SetStateAction<Partial<Reservation>>>;
   setDescargarCartaAlCrear?: (val: boolean) => void;
@@ -68,6 +71,8 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
   hasDeleteHandler,
   isAutosaving,
   autosaveLastSavedAt,
+  hasUnsavedChanges = false,
+  disabledSubmitReason = null,
   formData,
   setFormData,
   setDescargarCartaAlCrear,
@@ -121,11 +126,25 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
     ? 'Revisa los recursos y documentos indicados antes de continuar.'
     : null;
 
+  const isSubmitBlocked = isFormSubmitDisabled || (isEditingExisting && !canModifyReservation);
+  const submitBlockedHint = isWizardMode && wizardStep === 5 && isSubmitBlocked
+    ? (isEditingExisting && !canModifyReservation
+        ? 'Solo Administradores o Coordinadores pueden guardar modificaciones sobre reservas existentes.'
+        : disabledSubmitReason || nextStepHint)
+    : nextStepHint;
+
+  const visualSaveState = resolveSaveAndSyncVisualState({
+    hasUnsavedChanges,
+    isSubmitting,
+    isAutosaving,
+    autosaveLastSavedAt
+  });
+
   return (
     <div className="space-y-2">
-      {nextStepHint && (
+      {submitBlockedHint && (
         <p id="reservation-next-step-hint" role="status" className="text-sm text-slate-700">
-          {nextStepHint}
+          {submitBlockedHint}
         </p>
       )}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -180,16 +199,21 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
           )}
 
           {/* Autosave Status Indicator */}
-          <div id="autosave-status-indicator" role="status" className="flex items-center gap-1.5 text-xs text-slate-500 empty:hidden">
+          <div id="autosave-status-indicator" role="status" aria-label={visualSaveState.ariaLabel} className="flex items-center gap-1.5 text-xs text-slate-500 empty:hidden">
             {isAutosaving ? (
               <span className="flex items-center space-x-1 text-blue-600 font-medium">
                 <RefreshCw className="w-3 h-3 animate-spin" />
-                <span>Guardando borrador...</span>
+                <span>{visualSaveState.label}</span>
               </span>
             ) : autosaveLastSavedAt ? (
               <span className="flex items-center space-x-1 text-emerald-600 font-medium" title="Borrador local guardado en tu navegador">
                 <Check className="w-3 h-3 text-emerald-600" />
-                <span>Borrador guardado en este dispositivo</span>
+                <span>{visualSaveState.label}</span>
+              </span>
+            ) : hasUnsavedChanges ? (
+              <span className="flex items-center space-x-1 text-amber-700 font-medium">
+                <Clock className="w-3 h-3 text-amber-600" />
+                <span>{visualSaveState.label}</span>
               </span>
             ) : null}
           </div>
@@ -297,7 +321,8 @@ export const ReservationModalFooter: React.FC<ReservationModalFooterProps> = Rea
               type="submit"
               aria-busy={isSubmitting}
               aria-label={draftMode ? 'Aplicar cambios a la importación' : 'Confirmar y guardar reserva de espacio'}
-              disabled={isFormSubmitDisabled || (isEditingExisting && !canModifyReservation)}
+              title={isSubmitBlocked && disabledSubmitReason ? disabledSubmitReason : undefined}
+              disabled={isSubmitBlocked}
               className={`min-h-11 min-w-0 flex-1 px-4 py-2.5 rounded-lg text-white text-sm font-semibold transition-colors sm:flex-none ${
                 isFormSubmitDisabled || (isEditingExisting && !canModifyReservation)
                   ? 'bg-slate-400 opacity-60 cursor-not-allowed shadow-none'

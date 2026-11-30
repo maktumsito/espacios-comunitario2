@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Reservation, CustomScheduleSlot, UpdateScope } from '../types';
+import { recordUxFrictionEvent, sanitizeDraftForLocalStorage } from '../utils/humanErrorPrevention';
 
 export interface DraftEditScope {
   updateScope: UpdateScope;
@@ -183,6 +184,7 @@ interface UseReservationAutosaveOptions {
 
 export interface UseReservationAutosaveReturn {
   hasDraft: boolean;
+  hasUnsavedChanges: boolean;
   draftData: AutosavedReservationDraft | null;
   draftTimeAgo: string;
   isSaving: boolean;
@@ -221,6 +223,7 @@ export function useReservationAutosave({
   const isEditing = Boolean(editingReservation && !isDuplicating);
 
   const [hasDraft, setHasDraft] = useState<boolean>(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
   const [draftData, setDraftData] = useState<AutosavedReservationDraft | null>(null);
   const [draftTimeAgo, setDraftTimeAgo] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -311,6 +314,7 @@ export function useReservationAutosave({
   useEffect(() => {
     if (!isOpen) {
       setHasDraft(false);
+      setHasUnsavedChanges(false);
       setDraftData(null);
       initialSnapshotRef.current = null;
       clearedRef.current = false;
@@ -408,9 +412,11 @@ export function useReservationAutosave({
     };
 
     try {
-      localStorage.setItem(current.storageKey, JSON.stringify(draft));
+      const sanitizedDraft = sanitizeDraftForLocalStorage(draft);
+      localStorage.setItem(current.storageKey, JSON.stringify(sanitizedDraft));
       localStorage.setItem(ACTIVE_CONTEXT_KEY, current.storageKey);
       lastPersistedSnapshotRef.current = snapshot;
+      setHasUnsavedChanges(true);
       setLastSavedAt(draft.savedAt);
     } catch (err) {
       console.warn('Error al guardar borrador en localStorage:', err);
@@ -420,6 +426,10 @@ export function useReservationAutosave({
   // Debounced autosave effect while user is typing or changing fields
   useEffect(() => {
     if (!isOpen || clearedRef.current) return;
+    if (initialSnapshotRef.current) {
+      const currentSnapshot = JSON.stringify(latestStateRef.current);
+      setHasUnsavedChanges(currentSnapshot !== initialSnapshotRef.current);
+    }
     // Compare the whole state at persistence time, after debounce, not on every keystroke.
     setIsSaving(true);
     const handler = setTimeout(() => {
@@ -468,14 +478,18 @@ export function useReservationAutosave({
   // User action: restore draft into modal form
   const restoreDraft = useCallback(() => {
     if (!draftData) return;
+    recordUxFrictionEvent({ category: 'draft_restored', fieldOrModule: 'reservation_form' });
     onRestore(draftData);
     setHasDraft(false);
+    setHasUnsavedChanges(true);
   }, [draftData, onRestore]);
 
   // User action: discard draft
   const discardDraft = useCallback(() => {
+    recordUxFrictionEvent({ category: 'draft_discarded', fieldOrModule: 'reservation_form' });
     removeStoredDraft(storageKey);
     setHasDraft(false);
+    setHasUnsavedChanges(false);
     setDraftData(null);
   }, [storageKey]);
 
@@ -485,11 +499,13 @@ export function useReservationAutosave({
     setIsSaving(false);
     removeStoredDraft(storageKey);
     setHasDraft(false);
+    setHasUnsavedChanges(false);
     setDraftData(null);
   }, [storageKey]);
 
   return {
     hasDraft,
+    hasUnsavedChanges,
     draftData,
     draftTimeAgo,
     isSaving,

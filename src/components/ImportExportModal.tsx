@@ -13,6 +13,7 @@ import { normalizeReservationInput } from '../utils/dataNormalization';
 import { AuthUser, canPerformMassDataSync, getRoleDisplayName, isCristianShute } from '../services/authService';
 import { BaseModal } from './common/BaseModal';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { formatDateWithWeekdayChile, humanizeSystemError } from '../utils/humanErrorPrevention';
 import {
   getBackupScheduleConfig,
   saveBackupScheduleConfig,
@@ -169,7 +170,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     setConfirmDialog({
       isOpen: true,
       title: 'Restaurar Copia de Seguridad',
-      message: `¿Está seguro de restaurar la base de datos a la copia del ${backupMeta.fecha} (${backupMeta.id})? Se restablecerán las ${backupMeta.totalReservas} reservas contenidas en este respaldo.`,
+      message: `Vas a restaurar la base de datos a la copia del ${formatDateWithWeekdayChile(backupMeta.fecha) || backupMeta.fecha} (${backupMeta.id}). Se restablecerán ${backupMeta.totalReservas} reservas desde el respaldo reemplazando las ${reservations.length} reservas actuales. Crea una copia previa si deseas conservar el estado presente.`,
       variant: 'warning',
       confirmLabel: 'Restaurar Respaldo',
       onConfirm: async () => {
@@ -230,7 +231,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     setConfirmDialog({
       isOpen: true,
       title: 'Eliminar Copia de Seguridad',
-      message: '¿Desea eliminar permanentemente este registro de copia de seguridad?',
+      message: `Vas a eliminar permanentemente el respaldo "${backupId}" almacenado en la nube. Las reservas actuales de la agenda no se modificarán, pero no podrás volver a descargar ni restaurar esta copia.`,
       variant: 'danger',
       confirmLabel: 'Eliminar Respaldo',
       onConfirm: async () => {
@@ -346,7 +347,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 msg: `¡Copia restaurada exitosamente! ${validatedList.length} reservas validadas y registradas en Firebase.`
               });
             } catch (error: any) {
-              setSyncStatus({ type: 'error', msg: error?.message || 'No se pudo importar.' });
+              setSyncStatus({ type: 'error', msg: humanizeSystemError(error, { operation: 'restaurar el archivo JSON' }) });
             }
           }
         });
@@ -354,7 +355,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
         console.error('Error parsing backup JSON', err);
         setSyncStatus({
           type: 'error',
-          msg: 'Error al procesar el archivo JSON de copia de seguridad.'
+          msg: humanizeSystemError(err, { operation: 'leer el archivo JSON de copia de seguridad' })
         });
       }
     };

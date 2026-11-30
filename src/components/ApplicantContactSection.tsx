@@ -13,6 +13,7 @@ import {
 import { Reservation, CommitmentLetterAttachment } from '../types';
 import { ResponsibleHistoryAlert } from '../services/ratingService';
 import { formatRut } from '../utils/validationUtils';
+import { formatChileanPhoneSmart, sanitizeFieldOnBlur } from '../utils/humanErrorPrevention';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
 import { CommitmentLetterCard } from './CommitmentLetterCard';
@@ -86,6 +87,10 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             placeholder="Nombre del monitor o solicitante"
             value={formData.responsable || ''}
             onChange={(e) => handleResponsableChange(e.target.value)}
+            onBlur={(e) => {
+              const clean = sanitizeFieldOnBlur(e.target.value, 'singleline');
+              if (clean !== (formData.responsable || '')) handleResponsableChange(clean);
+            }}
             className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs font-medium"
           />
           <datalist id="datalist-responsables">
@@ -163,6 +168,12 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             aria-invalid={Boolean(formData.telefonoContacto && !phoneValidation.isValid)}
             aria-describedby={formData.telefonoContacto && !phoneValidation.isValid ? 'phone-error' : undefined}
             onChange={(e) => setFormData({ ...formData, telefonoContacto: e.target.value })}
+            onBlur={(e) => {
+              const formatted = formatChileanPhoneSmart(e.target.value);
+              if (formatted !== (formData.telefonoContacto || '')) {
+                setFormData((prev) => ({ ...prev, telefonoContacto: formatted }));
+              }
+            }}
             className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 shadow-xs ${
               formData.telefonoContacto && !phoneValidation.isValid
                 ? 'border-rose-400 bg-rose-50/30 text-rose-950 focus:ring-rose-400'
@@ -199,6 +210,12 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             aria-invalid={Boolean(formData.emailContacto && !emailValidation.isValid)}
             aria-describedby={formData.emailContacto && !emailValidation.isValid ? 'email-error' : undefined}
             onChange={(e) => setFormData({ ...formData, emailContacto: e.target.value })}
+            onBlur={(e) => {
+              const clean = sanitizeFieldOnBlur(e.target.value, 'email');
+              if (clean !== (formData.emailContacto || '')) {
+                setFormData((prev) => ({ ...prev, emailContacto: clean }));
+              }
+            }}
             className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 shadow-xs ${
               formData.emailContacto && !emailValidation.isValid
                 ? 'border-rose-400 bg-rose-50/20 text-rose-950 focus:ring-rose-400'
@@ -226,6 +243,12 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             placeholder="Calle, Número, Depto"
             value={formData.domicilio || ''}
             onChange={(e) => setFormData({ ...formData, domicilio: e.target.value })}
+            onBlur={(e) => {
+              const clean = sanitizeFieldOnBlur(e.target.value, 'singleline');
+              if (clean !== (formData.domicilio || '')) {
+                setFormData((prev) => ({ ...prev, domicilio: clean }));
+              }
+            }}
             className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
           />
         </div>
@@ -251,6 +274,7 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             type="number"
             min="1"
             max="2000"
+            aria-describedby="participantes-capacity-hint"
             value={formData.cantidadParticipantes || 10}
             onChange={(e) => setFormData({ ...formData, cantidadParticipantes: Math.max(1, Number(e.target.value) || 0) })}
             className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 focus:outline-none focus:ring-2 shadow-xs font-semibold ${
@@ -260,7 +284,7 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             }`}
           />
         </div>
-          <p className="pb-2 text-sm leading-5 text-slate-500">Indica el total esperado de asistentes. La capacidad sugerida es orientativa.</p>
+          <p id="participantes-capacity-hint" className="pb-2 text-sm leading-5 text-slate-500">Indica el total esperado de asistentes. La capacidad sugerida es orientativa.</p>
         </div>
       {/* Capacity Recommendation Non-blocking Warning Banner */}
       {(primarySpaceCapacityWarning.hasWarning || (secondSpaceCapacityWarning && secondSpaceCapacityWarning.hasWarning)) && (

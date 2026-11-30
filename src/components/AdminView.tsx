@@ -1073,7 +1073,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 setConfirmDialog({
                   isOpen: true,
                   title: '¿Restaurar Valores por Defecto?',
-                  message: '¿Deseas restaurar los espacios, préstamos y actividades a sus valores predeterminados?',
+                  message: `Vas a restablecer ${spaces.length} espacios, ${loanTypes.length} tipos de préstamo y ${activityTypes.length} tipos de actividad a los valores iniciales del centro. Las reservas ya agendadas no se borrarán, pero se perderán ajustes personalizados de catálogo.`,
                   variant: 'warning',
                   confirmLabel: 'Restaurar Valores',
                   onConfirm: async () => {
@@ -1373,7 +1373,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             setConfirmDialog({
                               isOpen: true,
                               title: '¿Eliminar Espacio?',
-                              message: `¿Estás seguro de que deseas eliminar el espacio "${space.name}"?${historyNote}`,
+                              message: `Vas a eliminar permanentemente el espacio "${space.name}" del catálogo activo. No aparecerá como opción en nuevas reservas y esta acción no se puede deshacer automáticamente.${historyNote}`,
                               variant: 'danger',
                               confirmLabel: 'Eliminar Espacio',
                               onConfirm: async () => {
@@ -1478,7 +1478,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           setConfirmDialog({
                             isOpen: true,
                             title: '¿Eliminar Actividad?',
-                            message: `¿Estás seguro de que deseas eliminar la actividad "${act.name}"?`,
+                            message: `Vas a eliminar permanentemente el tipo de actividad "${act.name}" del catálogo (0 reservas activas vinculadas). Dejará de estar disponible para nuevas reservas.`,
                             variant: 'danger',
                             confirmLabel: 'Eliminar Actividad',
                             onConfirm: async () => {
@@ -2007,7 +2007,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     setConfirmDialog({
                       isOpen: true,
                       title: '¿Restaurar Catálogo de Equipamiento?',
-                      message: '¿Deseas restaurar el catálogo de equipamiento a los valores predeterminados?',
+                      message: `Vas a restablecer los ${effectiveEquipment.length} ítems de equipamiento actuales a la configuración estándar del centro. Las cantidades personalizadas se reemplazarán y las reservas existentes mantendrán sus solicitudes previas.`,
                       variant: 'warning',
                       confirmLabel: 'Restablecer Catálogo',
                       onConfirm: async () => {

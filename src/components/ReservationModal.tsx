@@ -1,6 +1,7 @@
 import type { AdditionalSpaceSlot } from '../types';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
+import { buildContextualConfirmationMessage } from '../utils/humanErrorPrevention';
 import { ModalOverlay } from './common/ModalOverlay';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Reservation, SpaceInfo, LoanType, ActivityTypeItem, SpaceRating, EquipmentItem, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
@@ -543,6 +544,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
   const {
     hasDraft,
+    hasUnsavedChanges,
     draftData,
     draftTimeAgo,
     isSaving: isAutosaving,
@@ -1089,6 +1091,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     primarySpaceCapacityWarning,
     secondSpaceCapacityWarning,
     isFormSubmitDisabled,
+    disabledSubmitReason,
     hasStep1Conflict,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,
@@ -1309,7 +1312,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     showFormFeedback
   });
 
-  const focusFirstInvalidFieldForStep = useCallback((step: 1 | 2 | 3) => {
+  const focusFirstInvalidFieldForStep = useCallback((step: 1 | 2 | 3 | 4) => {
     if (typeof document === 'undefined') return;
     const focusFirst = (ids: string[]) => {
       for (const id of ids) {
@@ -1350,6 +1353,11 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       } else if (formData.telefonoContacto && !phoneValidation.isValid) {
         focusFirst(['input-reserva-telefono']);
       }
+      return;
+    }
+    if (step === 4) {
+      focusFirst(['input-reserva-comentarios', 'btn-preview-commitment-letter']);
+      scrollToModalTop();
     }
   }, [
     formData.descripcion,
@@ -1388,6 +1396,12 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     return valid;
   }, [validateStep3Applicant, focusFirstInvalidFieldForStep]);
 
+  const validateStep4WithFocus = useCallback((showAlert = true) => {
+    const valid = validateStep4Resources(showAlert);
+    if (!valid && showAlert) focusFirstInvalidFieldForStep(4);
+    return valid;
+  }, [validateStep4Resources, focusFirstInvalidFieldForStep]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (replacementSource) {
@@ -1425,7 +1439,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
         return;
       }
       if (wizardStep === 4) {
-        if (validateStep4Resources(true)) {
+        if (validateStep4WithFocus(true)) {
           setWizardStep(5);
           scrollToModalTop();
         }
@@ -1487,8 +1501,18 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       } else {
         setDeleteConfirmModal({
           isOpen: true,
-          title: 'Confirmar Eliminación',
-          message: '¿Estás seguro de que deseas eliminar esta reserva?',
+          title: 'Confirmar Eliminación de Reserva',
+          message: buildContextualConfirmationMessage({
+            action: 'eliminar',
+            entityLabel: `la reserva "${formatDisplayTitle(editingReservation.tipoActividad)}"`,
+            affectedCount: 1,
+            dateIso: editingReservation.fecha,
+            spaceLabel: formatDisplayTitle(editingReservation.espacio),
+            scheduleLabel: `${editingReservation.horaInicio}–${editingReservation.horaFin}`,
+            consequence: 'El horario quedará disponible de inmediato en la agenda y no contará en reportes activos.',
+            reversible: true,
+            recoveryHint: 'Un Administrador podrá restaurar esta reserva desde Papelera y auditoría.'
+          }),
           confirmLabel: 'Eliminar Reserva',
           onConfirm: async () => {
             await onDelete(editingReservation.id, false);
@@ -1931,7 +1955,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               <button
                 type="button"
                 onClick={() => setFormFeedback(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                className="min-h-9 min-w-9 text-slate-500 hover:text-slate-800 hover:bg-black/5 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 shrink-0"
                 aria-label="Cerrar mensaje"
               >
                 ✕
@@ -1952,6 +1976,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             hasDeleteHandler={Boolean(onDelete)}
             isAutosaving={isAutosaving}
             autosaveLastSavedAt={autosaveLastSavedAt}
+            hasUnsavedChanges={hasUnsavedChanges}
+            disabledSubmitReason={disabledSubmitReason}
             formData={formData}
             setFormData={setFormData}
             setDescargarCartaAlCrear={setDescargarCartaAlCrear}
@@ -1964,7 +1990,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             validateStep1={validateStep1WithFocus}
             validateStep2={validateStep2WithFocus}
             validateStep3={validateStep3WithFocus}
-            validateStep4={validateStep4Resources}
+            validateStep4={validateStep4WithFocus}
             isFormSubmitDisabled={isFormSubmitDisabled || isEditingLoading || (!availableSpaces.length && !isEditingExisting)}
             isEditingExisting={isEditingExisting}
             conflicts={conflicts}

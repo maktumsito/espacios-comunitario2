@@ -541,20 +541,26 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
         </div>
       </div>
 
-      {ratingToDelete && (
-        <ConfirmationModal
-          isOpen={Boolean(ratingToDelete)}
-          title="¿Eliminar Calificación?"
-          message="¿Estás seguro de que deseas eliminar permanentemente esta calificación de espacio?"
-          variant="danger"
-          confirmLabel="Eliminar Calificación"
-          onConfirm={() => {
-            onDeleteRating(ratingToDelete);
-            setRatingToDelete(null);
-          }}
-          onCancel={() => setRatingToDelete(null)}
-        />
-      )}
+      {ratingToDelete && (() => {
+        const targetRating = ratings.find((r) => r.id === ratingToDelete);
+        const ratingSummary = targetRating
+          ? `"${targetRating.tipoActividad || targetRating.espacio}" (${targetRating.responsable})`
+          : `registro ${ratingToDelete}`;
+        return (
+          <ConfirmationModal
+            isOpen={Boolean(ratingToDelete)}
+            title="¿Eliminar Calificación?"
+            message={`Vas a eliminar permanentemente la calificación de ${ratingSummary}. Los indicadores y promedios del solicitante se recalcularán de inmediato y esta eliminación no se puede deshacer.`}
+            variant="danger"
+            confirmLabel="Eliminar Calificación"
+            onConfirm={() => {
+              onDeleteRating(ratingToDelete);
+              setRatingToDelete(null);
+            }}
+            onCancel={() => setRatingToDelete(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

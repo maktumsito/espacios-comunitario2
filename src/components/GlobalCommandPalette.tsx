@@ -512,7 +512,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
         title: item.confirmTitle || item.title,
         message:
           item.confirmMessage ||
-          '¿Estás seguro de que deseas ejecutar esta acción? Esta operación puede ser irreversible.',
+          `Vas a ejecutar "${item.title}". Revisa el registro afectado antes de confirmar; esta operación puede modificar o eliminar datos de forma permanente.`,
         variant: 'danger',
         confirmLabel: 'Confirmar y Ejecutar',
         onConfirm: () => {

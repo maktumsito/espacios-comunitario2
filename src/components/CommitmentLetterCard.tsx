@@ -438,7 +438,7 @@ export const CommitmentLetterCard: React.FC<CommitmentLetterCardProps> = ({
         <ConfirmationModal
           isOpen={showDeleteConfirm}
           title="¿Eliminar Carta de Compromiso?"
-          message="¿Estás seguro de que deseas eliminar la carta de compromiso escaneada de esta reserva?"
+          message="Vas a eliminar el archivo escaneado de carta de compromiso adjunto a esta reserva. La reserva permanecerá activa, pero deberás volver a subir el documento si deseas conservar el respaldo."
           variant="danger"
           confirmLabel="Eliminar Carta"
           onConfirm={handleConfirmDeleteAttachment}
