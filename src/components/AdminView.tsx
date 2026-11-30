@@ -25,6 +25,12 @@ import { ConfirmationModal } from './common/ConfirmationModal';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { defaultNewUserPermissions } from '../utils/userPermissions';
 import { normalizeSpace } from '../utils/conflictDetector';
+import { generateSecureId } from '../utils/dataNormalization';
+import {
+  checkSpaceDependencies,
+  checkActivityTypeDependencies,
+  checkEquipmentDependencies
+} from '../utils/referentialIntegrity';
 
 const MaintenanceDashboardView = lazyWithRetry(
   () => import('./MaintenanceDashboardView').then(m => ({ default: m.MaintenanceDashboardView })),
@@ -111,6 +117,7 @@ interface AdminViewProps {
   onOpenChangePassword?: (targetUser?: AuthUser) => void | Promise<void>;
   onOpenImportExport?: () => void | Promise<void>;
   onSaveBlock?: (block: SpaceBlock) => Promise<void>;
+  onSaveBlocksBatch?: (blocks: SpaceBlock[]) => Promise<SpaceBlock[] | void>;
   onDeleteBlock?: (id: string) => Promise<void>;
   onSelectReservation?: (reservation: Reservation) => void | Promise<void>;
   onNewReservationForApplicant?: (applicant: ApplicantSummary) => void | Promise<void>;
@@ -245,6 +252,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onOpenChangePassword,
   onOpenImportExport,
   onSaveBlock,
+  onSaveBlocksBatch,
   onDeleteBlock,
   onSelectReservation,
   onNewReservationForApplicant,
@@ -336,7 +344,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } else {
       setEditingEquipmentId(null);
       setEquipmentForm({
-        id: `EQ_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+        id: generateSecureId('EQ'),
         name: '',
         category: 'Audiovisual',
         totalQuantity: 2,
@@ -573,7 +581,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } else {
       setEditingSpaceId(null);
       setSpaceForm({
-        id: `SPC_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+        id: generateSecureId('SPC'),
         name: '',
         category: 'Salas de Clases',
         iconName: 'Layers',
@@ -625,7 +633,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } else {
       setEditingActivityId(null);
       setActivityForm({
-        id: `ACT_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+        id: generateSecureId('ACT'),
         name: '',
         category: 'Formación y Desarrollo',
         color: getAvailableActivityColor(activityTypes.map(item => item.color)),
@@ -1093,7 +1101,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
       </nav>
 
       {activeTab === 'health' && showCategories && <Suspense fallback={<p role="status" className="p-6 text-sm text-slate-500">Cargando herramientas de mantención…</p>}>
-        <SystemMaintenanceView currentUser={currentUser} reservations={reservations} lastSyncTime={lastSyncTime} onReviewReservation={onSelectReservation || onEditReservation} onOpenBackups={onOpenImportExport} />
+        <SystemMaintenanceView
+          currentUser={currentUser}
+          reservations={reservations}
+          lastSyncTime={lastSyncTime}
+          spaces={spaces}
+          activityTypes={activityTypes}
+          equipment={effectiveEquipment}
+          spaceBlocks={spaceBlocks}
+          ratings={ratings}
+          onReviewReservation={onSelectReservation || onEditReservation}
+          onOpenBackups={onOpenImportExport}
+        />
       </Suspense>}
 
       {activeTab === 'cakes' && showCategories && <AdminCakeStock />}
@@ -1294,10 +1313,32 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </button>
                         <button
                           onClick={() => {
+                            const dep = checkSpaceDependencies(space.name, reservations, spaceBlocks);
+                            if (dep.hasDependencies) {
+                              setConfirmDialog({
+                                isOpen: true,
+                                title: 'Espacio con dependencias activas',
+                                message: dep.summary,
+                                variant: 'warning',
+                                confirmLabel: space.activo !== false ? 'Desactivar espacio (Recomendado)' : 'Entendido',
+                                cancelLabel: 'Cancelar',
+                                hideCancel: space.activo === false,
+                                onConfirm: async () => {
+                                  if (space.activo !== false) {
+                                    await onSaveSpace({ ...space, activo: false });
+                                  }
+                                  setConfirmDialog(null);
+                                }
+                              });
+                              return;
+                            }
+                            const historyNote = dep.historicalReservationsCount > 0
+                              ? `\n\nNota: Existen ${dep.historicalReservationsCount} registro(s) histórico(s) cancelados/eliminados que conservarán el nombre de respaldo.`
+                              : '';
                             setConfirmDialog({
                               isOpen: true,
                               title: '¿Eliminar Espacio?',
-                              message: `¿Estás seguro de que deseas eliminar el espacio "${space.name}"?`,
+                              message: `¿Estás seguro de que deseas eliminar el espacio "${space.name}"?${historyNote}`,
                               variant: 'danger',
                               confirmLabel: 'Eliminar Espacio',
                               onConfirm: async () => {
@@ -1386,6 +1427,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </button>
                       <button
                         onClick={() => {
+                          const dep = checkActivityTypeDependencies(act.name, reservations);
+                          if (dep.hasDependencies) {
+                            setConfirmDialog({
+                              isOpen: true,
+                              title: 'No se puede eliminar actividad en uso',
+                              message: `${dep.summary}\n\nReasigna o cancela las reservas activas antes de eliminar esta categoría del catálogo.`,
+                              variant: 'warning',
+                              confirmLabel: 'Entendido',
+                              hideCancel: true,
+                              onConfirm: () => setConfirmDialog(null)
+                            });
+                            return;
+                          }
                           setConfirmDialog({
                             isOpen: true,
                             title: '¿Eliminar Actividad?',
@@ -2054,7 +2108,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           <span>Editar</span>
                         </button>
                         <button
-                          onClick={() => setEquipmentToDelete(eq)}
+                          onClick={() => {
+                            const dep = checkEquipmentDependencies(eq, reservations);
+                            if (dep.hasDependencies) {
+                              setConfirmDialog({
+                                isOpen: true,
+                                title: 'Equipamiento asignado a reservas activas',
+                                message: dep.summary,
+                                variant: 'warning',
+                                confirmLabel: 'Entendido',
+                                hideCancel: true,
+                                onConfirm: () => setConfirmDialog(null)
+                              });
+                              return;
+                            }
+                            setEquipmentToDelete(eq);
+                          }}
                           className="p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer flex items-center justify-center"
                           title="Eliminar equipamiento"
                         >
@@ -2102,6 +2171,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               blocks={spaceBlocks || []}
               availableSpaces={spaces}
               onSaveBlock={onSaveBlock || (async () => {})}
+              onSaveBlocksBatch={onSaveBlocksBatch}
               onDeleteBlock={onDeleteBlock || (async () => {})}
             />
           </Suspense>

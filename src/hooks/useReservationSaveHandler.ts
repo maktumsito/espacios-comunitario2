@@ -34,6 +34,7 @@ import { filterOutChileanHolidays, verifyHolidayOverrideKey } from '../utils/hol
 import { getSeriesEditStartDate } from '../utils/recurringEdits';
 import { getChileLocalDateString } from '../utils/dateUtils';
 import { scheduleSlotsForDate, scopedScheduleSlots, sameScheduleSlot, applyChangedSeriesFields, type ScheduleSlot } from '../utils/recurringSchedule';
+import { generateSecureId } from '../utils/dataNormalization';
 import { normalizeActivityType } from '../utils/reservationVisuals';
 import { validateTimeRange, checkLoanScheduleLimit } from '../utils/validationUtils';
 import { isCakeDate, isMunicipalActivity } from '../utils/reservationCakes';
@@ -586,7 +587,7 @@ export function useReservationSaveHandler({
       id:
         isEditingSingleOccurrence && editingReservation
           ? editingReservation.id
-          : effectiveFormData.id || `RSV_${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+          : effectiveFormData.id || generateSecureId('RSV'),
       fecha: firstDate,
       cantidadTortas: cakeQuantity(effectiveFormData.tipoActividad, firstDate, cakeOverrides[firstDate] ?? (isDuplicating ? undefined : editingReservation?.cantidadTortas)),
       horaInicio: firstSlot.horaInicio || effectiveFormData.horaInicio || '10:00',

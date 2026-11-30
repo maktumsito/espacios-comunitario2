@@ -20,6 +20,7 @@ import { SpaceBlockModal } from './SpaceBlockModal';
 interface MaintenanceDashboardViewProps {
   blocks: SpaceBlock[];
   onSaveBlock: (block: SpaceBlock) => Promise<void>;
+  onSaveBlocksBatch?: (blocks: SpaceBlock[]) => Promise<SpaceBlock[] | void>;
   onDeleteBlock: (id: string) => Promise<void>;
   availableSpaces?: SpaceInfo[];
 }
@@ -27,6 +28,7 @@ interface MaintenanceDashboardViewProps {
 export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> = ({
   blocks,
   onSaveBlock,
+  onSaveBlocksBatch,
   onDeleteBlock,
   availableSpaces
 }) => {
@@ -332,6 +334,7 @@ export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> =
           isOpen={isModalOpen}
           onClose={() => { setIsModalOpen(false); setEditingBlock(null); }}
           onSave={onSaveBlock}
+          onSaveBatch={onSaveBlocksBatch}
           editingBlock={editingBlock}
           availableSpaces={spacesList}
         />

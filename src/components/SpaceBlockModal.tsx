@@ -1,11 +1,12 @@
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { ModalOverlay } from './common/ModalOverlay';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { SpaceBlock, SpaceInfo } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { X, AlertTriangle, Check, Hammer, Repeat } from 'lucide-react';
 import { format, parseISO, addMonths, addDays, getDay, isAfter } from 'date-fns';
-import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
+import { generateSecureId } from '../utils/dataNormalization';
 
 const WEEKDAYS = [
   { dayNum: 1, short: 'Lun' },
@@ -21,6 +22,7 @@ interface SpaceBlockModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (block: SpaceBlock) => Promise<void>;
+  onSaveBatch?: (blocks: SpaceBlock[]) => Promise<SpaceBlock[] | void>;
   editingBlock?: SpaceBlock | null;
   defaultSpace?: string;
   defaultDate?: string;
@@ -31,6 +33,7 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
   isOpen,
   onClose,
   onSave,
+  onSaveBatch,
   editingBlock,
   defaultSpace,
   defaultDate,
@@ -50,10 +53,10 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
     editingBlock?.espacio || defaultSpace || spacesList[0]?.name || 'AUDITORIO'
   );
   const [fechaInicio, setFechaInicio] = useState<string>(
-    editingBlock?.fechaInicio || defaultDate || new Date().toISOString().split('T')[0]
+    editingBlock?.fechaInicio || defaultDate || getChileLocalDateString()
   );
   const [fechaFin, setFechaFin] = useState<string>(
-    editingBlock?.fechaFin || defaultDate || new Date().toISOString().split('T')[0]
+    editingBlock?.fechaFin || defaultDate || getChileLocalDateString()
   );
   const [todoElDia, setTodoElDia] = useState<boolean>(
     editingBlock?.todoElDia !== undefined ? editingBlock.todoElDia : true
@@ -87,6 +90,7 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
   });
 
   const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Preview generated dates for recurring block
@@ -160,38 +164,45 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
       setErrorMsg('Ingrese una breve descripción o detalle de los trabajos a realizar.');
       return;
     }
+    if (isSavingRef.current) return;
 
+    isSavingRef.current = true;
     setIsSaving(true);
     setErrorMsg(null);
     try {
       if (esRecurrente && !editingBlock) {
-        // Create a series of blocks
-        const seriesId = `BLOCK_SERIES_${Date.now()}`;
-        for (const dateStr of previewRecurringDates) {
-          await onSave({
-            id: '',
-            espacio,
-            fechaInicio: dateStr,
-            fechaFin: dateStr,
-            todoElDia,
-            horaInicio: todoElDia ? '08:00' : horaInicio,
-            horaFin: todoElDia ? '22:30' : horaFin,
-            motivo,
-            descripcion: descripcion.trim(),
-            responsableMantenimiento: responsableMantenimiento.trim(),
-            contactoEmpresa: contactoEmpresa.trim(),
-            bloquearSubEspacios,
-            activo: true,
-            createdAt: new Date().toISOString(),
-            esRecurrente: true,
-            diasSemana,
-            fechaFinRecurrencia,
-            serieBloqueoId: seriesId
-          });
+        const seriesId = generateSecureId('BLKSER');
+        const createdAtIso = new Date().toISOString();
+        const batchBlocks: SpaceBlock[] = previewRecurringDates.map((dateStr) => ({
+          id: generateSecureId('BLK'),
+          espacio,
+          fechaInicio: dateStr,
+          fechaFin: dateStr,
+          todoElDia,
+          horaInicio: todoElDia ? '08:00' : horaInicio,
+          horaFin: todoElDia ? '22:30' : horaFin,
+          motivo,
+          descripcion: descripcion.trim(),
+          responsableMantenimiento: responsableMantenimiento.trim(),
+          contactoEmpresa: contactoEmpresa.trim(),
+          bloquearSubEspacios,
+          activo: true,
+          createdAt: createdAtIso,
+          esRecurrente: true,
+          diasSemana,
+          fechaFinRecurrencia,
+          serieBloqueoId: seriesId
+        }));
+        if (onSaveBatch) {
+          await onSaveBatch(batchBlocks);
+        } else {
+          for (const blockItem of batchBlocks) {
+            await onSave(blockItem);
+          }
         }
       } else {
         await onSave({
-          id: editingBlock?.id || '',
+          id: editingBlock?.id || generateSecureId('BLK'),
           espacio,
           fechaInicio,
           fechaFin: esRecurrente ? fechaInicio : fechaFin,
@@ -215,6 +226,7 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
     } catch (err: any) {
       setErrorMsg(err?.message || 'Error al guardar el bloqueo del espacio.');
     } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   };

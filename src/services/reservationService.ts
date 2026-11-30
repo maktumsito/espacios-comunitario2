@@ -19,7 +19,8 @@ export { getPendingOperations, readPendingOperations, hasReservationMaterialChan
 import { INITIAL_RESERVATIONS } from '../data/initialData';
 import { isChileanHoliday } from '../utils/holidayUtils';
 import { normalizeSpaceName } from '../data/spacesData';
-import { getChileLocalDateString } from '../utils/dateUtils';
+import { addChileCalendarDays, getChileLocalDateString } from '../utils/dateUtils';
+import { generateSecureId } from '../utils/dataNormalization';
 import { checkSingleConflict, isReservationActiveForAvailability } from '../utils/conflictDetector';
 import {
   getIndexedDbReservations,
@@ -334,7 +335,7 @@ export function cleanReservationForFirestore(reservation: Reservation): Record<s
 
   const normalized: Reservation = {
     ...reservation,
-    id: (reservation.id || '').trim() || `RSV_${Date.now().toString(36).toUpperCase()}`,
+    id: (reservation.id || '').trim() || generateSecureId('RSV'),
     fecha: toDateString(reservation.fecha),
     horaInicio: normalizeTimeFormat(reservation.horaInicio),
     horaFin: normalizeTimeFormat(reservation.horaFin),
@@ -700,14 +701,17 @@ export function subscribeToReservations(
   const initialMeta = getLocalCacheMetadata();
   onData(initial, false, true, initialMeta?.lastSyncTime ?? null);
 
-  // Asynchronously hydrate from IndexedDB if in-memory cache is cold or default
-  if (!inMemoryReservationsCache || inMemoryReservationsCache.length <= INITIAL_RESERVATIONS.length) {
+  // Asynchronously hydrate from IndexedDB if in-memory cache is cold, default, or has localStorage-stripped attachments
+  const needsAttachmentHydration = Boolean(
+    inMemoryReservationsCache?.some(r => r.cartaCompromisoAdjunta && !r.cartaCompromisoAdjunta.dataUrl)
+  );
+  if (!inMemoryReservationsCache || inMemoryReservationsCache.length <= INITIAL_RESERVATIONS.length || needsAttachmentHydration) {
     getIndexedDbReservations().then((idbData) => {
       if (!subscribed || serverConfirmed) return;
       if (idbData && idbData.length > 0) {
         const deletedSet = getDeletedIds();
         const filtered = idbData.filter(
-          r => !deletedSet.has(r.id)
+          r => !deletedSet.has(r.id) && !isReservationExplicitlyDeleted(r, deletedSet)
         );
         inMemoryReservationsCache = filtered;
         inMemoryDataHash = calculateReservationsHash(filtered);
@@ -941,9 +945,7 @@ export async function fetchReservationsByDateRange(
 export const DEFAULT_ACTIVE_WINDOW_DAYS = firestoreReadPolicy.activeWindowDays;
 
 export function getActiveWindowStartDate(daysBack: number = DEFAULT_ACTIVE_WINDOW_DAYS): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysBack);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return addChileCalendarDays(getChileLocalDateString(), -daysBack);
 }
 
 const DATE_RANGE_SYNC_KEY = 'reservas_date_range_sync_v1';

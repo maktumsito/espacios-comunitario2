@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { isReservationActiveForAvailability } from '../utils/conflictDetector';
 import {
   select,
   max,
@@ -348,7 +349,7 @@ export const D3ActivityDonutChart: React.FC<D3ActivityDonutChartProps> = ({ data
 };
 
 interface D3HourlyOccupancyChartProps {
-  reservations: { horaInicio?: string; horaFin?: string; estado?: string }[];
+  reservations: { id?: string; horaInicio?: string; horaFin?: string; estado?: string; terminaDiaSiguiente?: boolean }[];
 }
 
 function parseMinutesFast(timeStr: string): number {
@@ -366,12 +367,18 @@ export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ 
   const hourlyData = React.useMemo(() => {
     // Difference array across hours 8..22 (15 buckets + 1 sentinel) gives O(N) hourly aggregation.
     const diff = new Int32Array(16);
+    const seenIds = new Set<string>();
     for (let i = 0; i < reservations.length; i++) {
       const r = reservations[i];
-      if (r.estado === 'cancelada' || r.estado === 'rechazada' || !r.horaInicio || !r.horaFin) continue;
+      if (!r || !r.horaInicio || !r.horaFin) continue;
+      if (r.id) {
+        if (seenIds.has(r.id)) continue;
+        seenIds.add(r.id);
+      }
+      if (!isReservationActiveForAvailability(r as any)) continue;
       const sMin = parseMinutesFast(r.horaInicio);
       let eMin = parseMinutesFast(r.horaFin);
-      if (eMin <= sMin) eMin += 1440;
+      if (r.terminaDiaSiguiente || eMin <= sMin) eMin += 1440;
       const firstHour = Math.max(8, Math.floor(sMin / 60));
       const lastHour = Math.min(22, Math.floor((eMin - 1) / 60));
       if (firstHour <= lastHour) {

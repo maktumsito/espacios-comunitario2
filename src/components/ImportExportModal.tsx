@@ -4,8 +4,12 @@ import { WorkshopImport } from './WorkshopImport';
 import { readReservationImportFile } from '../utils/workshopImportFile';
 import type { WorkshopRow } from '../utils/workshopImport';
 import { exportToCsv } from '../utils/csvExportImport';
-import { parseCsvRows } from '../utils/csvParser';
 import { INITIAL_RESERVATIONS } from '../data/initialData';
+import { getChileLocalDateString } from '../utils/dateUtils';
+import { analyzeCsvImportPreview, type CsvImportAnalysis } from '../utils/csvImportValidator';
+import { simulateBackupRestoreInIsolation } from '../utils/backupIntegrity';
+import { validateReservationWithZod } from '../schemas/reservationSchema';
+import { normalizeReservationInput } from '../utils/dataNormalization';
 import { AuthUser, canPerformMassDataSync, getRoleDisplayName, isCristianShute } from '../services/authService';
 import { BaseModal } from './common/BaseModal';
 import { ConfirmationModal } from './common/ConfirmationModal';
@@ -80,6 +84,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   });
   const [importedCount, setImportedCount] = useState<number | null>(null);
   const [workshopSource, setWorkshopSource] = useState<{ rows: WorkshopRow[]; name: string } | null>(null);
+  const [csvPreview, setCsvPreview] = useState<{ fileName: string; analysis: CsvImportAnalysis } | null>(null);
 
   // Backup state
   const [backupConfig, setBackupConfig] = useState(getBackupScheduleConfig());
@@ -100,7 +105,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     isOpen: false,
     title: '',
     message: '',
-    onConfirm: () => {}
+    onConfirm: () => { }
   });
 
   // Load backups when opening modal
@@ -293,28 +298,56 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
           return;
         }
 
-        const reservationsList = parsed.data?.reservas || parsed.reservas;
+        if (parsed.data && (parsed.checksum || parsed.data.espacios)) {
+          const simReport = await simulateBackupRestoreInIsolation(parsed);
+          if (!simReport.valid) {
+            setSyncStatus({
+              type: 'error',
+              msg: `Respaldo JSON rechazado en validación aislada: ${simReport.error || 'integridad comprometida.'}`
+            });
+            return;
+          }
+        }
+
+        const rawList: any[] = parsed.data?.reservas || parsed.reservas;
+        const validatedList: Reservation[] = [];
+        const invalidErrors: string[] = [];
+        rawList.forEach((item, idx) => {
+          const normalized = normalizeReservationInput(item);
+          const check = validateReservationWithZod(normalized);
+          if (check.success) {
+            validatedList.push(check.data as Reservation);
+          } else {
+            invalidErrors.push(`Fila ${idx + 1} (${item?.id || 'sin ID'}): ${check.firstError || 'Datos de reserva no válidos'}`);
+          }
+        });
+
+        if (invalidErrors.length > 0) {
+          setSyncStatus({
+            type: 'error',
+            msg: `El archivo JSON contiene ${invalidErrors.length} registro(s) inválido(s) (ej: ${invalidErrors[0]}). No se aplicaron cambios.`
+          });
+          return;
+        }
+
         setConfirmDialog({
           isOpen: true,
           title: 'Restaurar Reservas desde Archivo JSON',
-          message: `Archivo JSON verificado (${parsed.fecha || 'Sin fecha'}). Se restaurarán ${reservationsList.length} reservas en la base de datos de Firebase. ¿Deseas continuar?`,
+          message: `Archivo JSON verificado (${parsed.fecha || 'Sin fecha'}). Se validaron ${validatedList.length} reservas válidas sin errores de esquema. ¿Deseas restaurarlas en Firebase?`,
           variant: 'warning',
           confirmLabel: 'Restaurar Reservas',
           onConfirm: async () => {
             setConfirmDialog(prev => ({ ...prev, isOpen: false }));
             setSyncStatus({ type: 'loading', msg: 'Restaurando reservas desde archivo JSON...' });
             try {
-            await onImportReservations(reservationsList);
-            const res = { error: undefined as string | undefined };
-            if (res.error) {
-              setSyncStatus({ type: 'error', msg: res.error });
-            } else {
+              await onImportReservations(validatedList);
               setSyncStatus({
                 type: 'success',
-                msg: `¡Copia restaurada exitosamente! ${reservationsList.length} reservas registradas en Firebase.`
+                msg: `¡Copia restaurada exitosamente! ${validatedList.length} reservas validadas y registradas en Firebase.`
               });
+            } catch (error: any) {
+              setSyncStatus({ type: 'error', msg: error?.message || 'No se pudo importar.' });
             }
-            } catch (error: any) { setSyncStatus({ type: "error", msg: error?.message || "No se pudo importar." }); }
           }
         });
       } catch (err) {
@@ -342,37 +375,44 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     e.target.value = '';
 
     setIsUploading(true);
-      try {
-        const result = await readReservationImportFile(file);
-        if (result.workshops) {
-          setWorkshopSource({ rows: result.workshops, name: file.name });
-          setSyncStatus({ type: 'idle' });
-          setImportedCount(null);
-          return;
-        }
-        const parsed = parseCsvRows(result.csv);
-        if (parsed.length > 0) {
-          await onImportReservations(parsed);
-          setImportedCount(parsed.length);
-          setSyncStatus({
-            type: 'success',
-            msg: `¡Se importaron correctamente ${parsed.length} reservas desde el archivo CSV!`
-          });
-        } else {
-          setSyncStatus({
-            type: 'error',
-            msg: 'No se pudieron extraer filas válidas del archivo CSV.'
-          });
-        }
-      } catch (err: any) {
-        console.error('Error importing CSV', err);
+    try {
+      const result = await readReservationImportFile(file);
+      if (result.workshops) {
+        setCsvPreview(null);
+        setWorkshopSource({ rows: result.workshops, name: file.name });
+        setSyncStatus({ type: 'idle' });
+        setImportedCount(null);
+        return;
+      }
+      const analysis = analyzeCsvImportPreview(result.csv, reservations);
+      if (!analysis.headersValid) {
+        setCsvPreview(null);
         setSyncStatus({
           type: 'error',
-          msg: err?.message || 'Error al importar el archivo CSV.'
+          msg: `Columnas requeridas faltantes en CSV: ${analysis.missingRequiredHeaders.join(', ')}.`
         });
-      } finally {
-        setIsUploading(false);
+        return;
       }
+      if (analysis.totalRows === 0) {
+        setCsvPreview(null);
+        setSyncStatus({
+          type: 'error',
+          msg: 'No se pudieron extraer filas válidas del archivo CSV.'
+        });
+        return;
+      }
+      setCsvPreview({ fileName: file.name, analysis });
+      setImportedCount(null);
+      setSyncStatus({ type: 'idle' });
+    } catch (err: any) {
+      console.error('Error importing CSV', err);
+      setSyncStatus({
+        type: 'error',
+        msg: err?.message || 'Error al importar el archivo CSV.'
+      });
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleSyncFirestore = async () => {
@@ -407,16 +447,16 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
 
     setSyncStatus({ type: 'loading', msg: `Cargando las ${INITIAL_RESERVATIONS.length} reservas de la plantilla base a Firestore...` });
     try {
-    await onImportReservations(INITIAL_RESERVATIONS);
-    const res = { error: undefined as string | undefined };
-    if (res.error) {
-      setSyncStatus({ type: 'error', msg: res.error });
-    } else {
-      setSyncStatus({
-        type: 'success',
-        msg: `¡Plantilla base restaurada! ${INITIAL_RESERVATIONS.length} reservas registradas en la base de datos.`
-      });
-    }
+      await onImportReservations(INITIAL_RESERVATIONS);
+      const res = { error: undefined as string | undefined };
+      if (res.error) {
+        setSyncStatus({ type: 'error', msg: res.error });
+      } else {
+        setSyncStatus({
+          type: 'success',
+          msg: `¡Plantilla base restaurada! ${INITIAL_RESERVATIONS.length} reservas registradas en la base de datos.`
+        });
+      }
     } catch (error: any) { setSyncStatus({ type: "error", msg: error?.message || "No se pudo importar." }); }
   };
 
@@ -451,11 +491,10 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
           <button
             id="tab-btn-backups"
             onClick={() => setActiveTab('backups')}
-            className={`min-h-[44px] flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${
-              activeTab === 'backups'
-                ? 'bg-white text-blue-700 font-bold shadow-xs border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`min-h-[44px] flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'backups'
+              ? 'bg-white text-blue-700 font-bold shadow-xs border border-slate-200/80'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>Copias de Seguridad (Cada 15 Días)</span>
@@ -467,11 +506,10 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
           <button
             id="tab-btn-csv"
             onClick={() => setActiveTab('csv')}
-            className={`flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${
-              activeTab === 'csv'
-                ? 'bg-white text-blue-700 font-bold shadow-xs border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`flex-1 py-2 px-3 rounded-xl flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'csv'
+              ? 'bg-white text-blue-700 font-bold shadow-xs border border-slate-200/80'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             <FileSpreadsheet className="w-4 h-4 text-blue-600" />
             <span>Excel, Planilla y CSV</span>
@@ -481,13 +519,12 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
         {/* Backup Feedback Message */}
         {backupMessage && (
           <div
-            className={`p-3 rounded-xl text-xs flex items-center justify-between border ${
-              backupMessage.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : backupMessage.type === 'error'
+            className={`p-3 rounded-xl text-xs flex items-center justify-between border ${backupMessage.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : backupMessage.type === 'error'
                 ? 'bg-rose-50 border-rose-200 text-rose-900'
                 : 'bg-blue-50 border-blue-200 text-blue-900'
-            }`}
+              }`}
           >
             <div className="flex items-center space-x-2">
               {backupMessage.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
@@ -531,18 +568,17 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                   {(() => {
                     const hasConfirmedRemote = backupList.some(b => b.storageStatus === 'firestore_confirmed');
                     return (
-                      <span className={`text-[11px] font-bold ${
-                        !backupConfig.enabled
-                          ? 'text-slate-400'
-                          : hasConfirmedRemote
+                      <span className={`text-[11px] font-bold ${!backupConfig.enabled
+                        ? 'text-slate-400'
+                        : hasConfirmedRemote
                           ? 'text-emerald-700'
                           : 'text-amber-700'
-                      }`}>
+                        }`}>
                         {!backupConfig.enabled
                           ? 'Automatización Pausada'
                           : hasConfirmedRemote
-                          ? 'Automatización Activa (Confirmada en Firestore)'
-                          : 'Solo Local (Sin confirmación remota)'}
+                            ? 'Automatización Activa (Confirmada en Firestore)'
+                            : 'Solo Local (Sin confirmación remota)'}
                       </span>
                     );
                   })()}
@@ -702,83 +738,81 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 return (
                   <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                     {deduplicatedBackups.map((backup) => (
-                    <div
-                      key={backup.id}
-                      className="p-3 bg-white rounded-xl border border-slate-200 hover:border-slate-300 shadow-2xs flex items-center justify-between gap-3 text-xs transition"
-                    >
-                      <div className="space-y-0.5 min-w-0 flex-1">
-                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                          <span className="font-bold text-slate-800">
-                            {backup.fecha}
-                          </span>
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-md font-semibold ${
-                              backup.tipo === 'automatica_15_dias'
+                      <div
+                        key={backup.id}
+                        className="p-3 bg-white rounded-xl border border-slate-200 hover:border-slate-300 shadow-2xs flex items-center justify-between gap-3 text-xs transition"
+                      >
+                        <div className="space-y-0.5 min-w-0 flex-1">
+                          <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                            <span className="font-bold text-slate-800">
+                              {backup.fecha}
+                            </span>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-md font-semibold ${backup.tipo === 'automatica_15_dias'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-purple-50 text-purple-700 border border-purple-200'
-                            }`}
-                          >
-                            {backup.tipo === 'automatica_15_dias' ? 'Automática (15 días)' : 'Manual'}
-                          </span>
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-md font-semibold flex items-center space-x-1 ${
-                              backup.storageStatus === 'firestore_confirmed'
+                                }`}
+                            >
+                              {backup.tipo === 'automatica_15_dias' ? 'Automática (15 días)' : 'Manual'}
+                            </span>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-md font-semibold flex items-center space-x-1 ${backup.storageStatus === 'firestore_confirmed'
                                 ? 'bg-blue-50 text-blue-700 border border-blue-200'
                                 : 'bg-amber-50 text-amber-700 border border-amber-200'
-                            }`}
-                          >
-                            <span>{backup.storageStatus === 'firestore_confirmed' ? '☁️ En Firestore' : '💾 Solo local'}</span>
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-400">
-                            {backup.timestamp.slice(11, 16)} hrs
-                          </span>
+                                }`}
+                            >
+                              <span>{backup.storageStatus === 'firestore_confirmed' ? '☁️ En Firestore' : '💾 Solo local'}</span>
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400">
+                              {backup.timestamp.slice(11, 16)} hrs
+                            </span>
+                          </div>
+
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {backup.totalReservas} {backup.totalReservas === 1 ? 'reserva' : 'reservas'} • {backup.totalEspacios} {backup.totalEspacios === 1 ? 'espacio' : 'espacios'} • {Math.round((backup.tamanoBytes || 0) / 1024)} KB
+                          </div>
                         </div>
 
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {backup.totalReservas} {backup.totalReservas === 1 ? 'reserva' : 'reservas'} • {backup.totalEspacios} {backup.totalEspacios === 1 ? 'espacio' : 'espacios'} • {Math.round((backup.tamanoBytes || 0) / 1024)} KB
+                        {/* Action buttons */}
+                        <div className="flex items-center space-x-1.5 shrink-0">
+                          <button
+                            id={`btn-download-${backup.id}`}
+                            onClick={() => handleDownloadBackup(backup.id)}
+                            title="Descargar copia como archivo JSON"
+                            className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5 text-blue-600" />
+                          </button>
+
+                          {canManageSync && (
+                            <button
+                              id={`btn-restore-${backup.id}`}
+                              onClick={() => handleRestoreBackup(backup)}
+                              disabled={restoringBackupId === backup.id}
+                              title="Restaurar base de datos a este punto"
+                              className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 transition cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className={`w-3.5 h-3.5 ${restoringBackupId === backup.id ? 'animate-spin' : ''}`} />
+                            </button>
+                          )}
+
+                          {isCristianShute(currentUser) && (
+                            <button
+                              id={`btn-delete-${backup.id}`}
+                              onClick={() => handleDeleteBackup(backup.id)}
+                              disabled={backup.protected}
+                              title={backup.protected ? 'Copia protegida contra eliminación' : 'Eliminar registro de copia de seguridad'}
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
-
-                      {/* Action buttons */}
-                      <div className="flex items-center space-x-1.5 shrink-0">
-                        <button
-                          id={`btn-download-${backup.id}`}
-                          onClick={() => handleDownloadBackup(backup.id)}
-                          title="Descargar copia como archivo JSON"
-                          className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5 text-blue-600" />
-                        </button>
-
-                        {canManageSync && (
-                          <button
-                            id={`btn-restore-${backup.id}`}
-                            onClick={() => handleRestoreBackup(backup)}
-                            disabled={restoringBackupId === backup.id}
-                            title="Restaurar base de datos a este punto"
-                            className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 transition cursor-pointer disabled:opacity-50"
-                          >
-                            <RotateCcw className={`w-3.5 h-3.5 ${restoringBackupId === backup.id ? 'animate-spin' : ''}`} />
-                          </button>
-                        )}
-
-                        {isCristianShute(currentUser) && (
-                          <button
-                            id={`btn-delete-${backup.id}`}
-                            onClick={() => handleDeleteBackup(backup.id)}
-                            disabled={backup.protected}
-                            title={backup.protected ? 'Copia protegida contra eliminación' : 'Eliminar registro de copia de seguridad'}
-                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -894,7 +928,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
               </p>
               <button
                 id="btn-modal-export-csv"
-                onClick={() => exportToCsv(reservations, `respaldo_reservas_${new Date().toISOString().slice(0, 10)}.csv`)}
+                onClick={() => exportToCsv(reservations, `respaldo_reservas_${getChileLocalDateString()}.csv`)}
                 className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 shadow-2xs flex items-center justify-center space-x-2 transition cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -927,6 +961,82 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                     className="hidden"
                   />
                 </label>
+                {csvPreview && (
+                  <div className="p-3.5 bg-white border border-blue-200 rounded-xl space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 truncate">
+                        Vista previa de importación: {csvPreview.fileName}
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-500">
+                        {csvPreview.analysis.totalRows} filas
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
+                      <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">
+                        <div className="font-bold">{csvPreview.analysis.toCreate.length}</div>
+                        <div>A crear</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-900">
+                        <div className="font-bold">{csvPreview.analysis.toUpdate.length}</div>
+                        <div>A actualizar</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-700">
+                        <div className="font-bold">{csvPreview.analysis.unchanged.length}</div>
+                        <div>Sin cambios</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                        <div className="font-bold">{csvPreview.analysis.duplicates.length}</div>
+                        <div>Duplicados</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-900">
+                        <div className="font-bold">{csvPreview.analysis.rejected.length}</div>
+                        <div>Rechazados</div>
+                      </div>
+                    </div>
+                    {(csvPreview.analysis.duplicates.length > 0 || csvPreview.analysis.rejected.length > 0) && (
+                      <ul className="space-y-1 text-[11px] text-rose-800 bg-rose-50/60 border border-rose-200 rounded-lg p-2 max-h-28 overflow-y-auto">
+                        {[...csvPreview.analysis.rejected, ...csvPreview.analysis.duplicates].slice(0, 5).map(issue => (
+                          <li key={`${issue.action}-${issue.rowNumber}`}>
+                            Fila {issue.rowNumber} ({issue.action === 'duplicate' ? 'duplicado' : 'rechazado'}): {issue.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setCsvPreview(null)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={csvPreview.analysis.importableReservations.length === 0}
+                        onClick={async () => {
+                          const toCommit = csvPreview.analysis.importableReservations;
+                          setIsUploading(true);
+                          try {
+                            await onImportReservations(toCommit);
+                            setImportedCount(toCommit.length);
+                            setCsvPreview(null);
+                            setSyncStatus({
+                              type: 'success',
+                              msg: `¡Importación confirmada! ${toCommit.length} registro(s) creados/actualizados (${csvPreview.analysis.duplicates.length} duplicados y ${csvPreview.analysis.rejected.length} inválidos omitidos).`
+                            });
+                          } catch (err: any) {
+                            setSyncStatus({ type: 'error', msg: err?.message || 'Error al confirmar importación CSV.' });
+                          } finally {
+                            setIsUploading(false);
+                          }
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Confirmar importación ({csvPreview.analysis.importableReservations.length})
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {importedCount !== null && (
                   <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-800 flex items-center space-x-2">
                     <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />

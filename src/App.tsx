@@ -374,6 +374,7 @@ export default function App() {
   const {
     spaceBlocks,
     handleSaveBlock,
+    handleSaveBlocksBatch,
     handleDeleteBlock
   } = useSpaceBlocks({ triggerSyncToast, enabled: Boolean(currentUser), startDate: reservationReadScope?.startDate });
 
@@ -1853,6 +1854,11 @@ export default function App() {
                 await requireAuth(async () => {
                   await handleSaveBlock(block);
                 }, 'guardar bloqueo de espacio');
+              }}
+              onSaveBlocksBatch={async (blocksBatch) => {
+                await requireAuth(async () => {
+                  await handleSaveBlocksBatch(blocksBatch);
+                }, 'guardar lote de bloqueos');
               }}
               onDeleteBlock={async (id) => {
                 await requireAuth(async () => {

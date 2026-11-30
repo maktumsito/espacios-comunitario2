@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Reservation, SpaceInfo, ActivityTypeItem } from '../types';
-import { SPACES_LIST, ACTIVITY_TYPES } from '../data/spacesData';
-import { normalizeSpace } from '../utils/conflictDetector';
+import { SPACES_LIST } from '../data/spacesData';
+import { computeAnalyticsSummary } from '../utils/reservationMetrics';
 import {
   Users,
   Calendar,
@@ -40,122 +40,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     spaceCounts,
     activityCounts,
     topResponsibles
-  } = useMemo(() => {
-    const activeReservations = reservations.filter(
-      (r) => r.estado !== 'cancelada' && r.estado !== 'rechazada' && (r as any).eliminada !== true
-    );
-    const totalCount = activeReservations.length;
-    let impCount = 0;
-    let recCount = 0;
-    let totalPart = 0;
-    let minDate = '';
-    let maxDate = '';
-
-    const catalogSpaces = spaces.length > 0 ? spaces : SPACES_LIST;
-    const exactRooms = new Map(catalogSpaces.map(space => [space.name.trim().toUpperCase(), space.id]));
-    const normalizedRooms = new Map<string, string | null>();
-    for (const space of catalogSpaces) {
-      const key = normalizeSpace(space.name);
-      normalizedRooms.set(key, normalizedRooms.has(key) ? null : space.id);
-    }
-    const spaceAgg = new Map<string, { count: number; participants: number }>();
-    const activityAgg = new Map<string, number>();
-    const normalizeActivityKey = (val: string) =>
-      val.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-    const responsibleMap = new Map<string, { count: number; workshops: Set<string> }>();
-
-    for (let i = 0; i < activeReservations.length; i++) {
-      const r = activeReservations[i];
-      if (r.importante === 'Sí') impCount++;
-      if (r.actividadRecurrente === 'Sí') recCount++;
-      const part = r.cantidadParticipantes || 0;
-      totalPart += part;
-
-      if (r.fecha) {
-        if (!minDate || r.fecha < minDate) minDate = r.fecha;
-        if (!maxDate || r.fecha > maxDate) maxDate = r.fecha;
-      }
-
-      // Count multi-space reservations in each constituent room as well as exact matches
-      const rooms = (r.espacio || '').split(/[+/]/);
-      const countedRooms = new Set<string>();
-      for (const room of rooms) {
-        const key = exactRooms.get(room.trim().toUpperCase()) ?? normalizedRooms.get(normalizeSpace(room));
-        if (!key || countedRooms.has(key)) continue;
-        countedRooms.add(key);
-        const prev = spaceAgg.get(key);
-        if (prev) {
-          prev.count += 1;
-          prev.participants += part;
-        } else {
-          spaceAgg.set(key, { count: 1, participants: part });
-        }
-      }
-
-      if (r.tipoActividad) {
-        const actKey = normalizeActivityKey(r.tipoActividad);
-        activityAgg.set(actKey, (activityAgg.get(actKey) || 0) + 1);
-      }
-
-      const name = r.responsable?.trim() || 'No especificado';
-      let respEntry = responsibleMap.get(name);
-      if (!respEntry) {
-        respEntry = { count: 0, workshops: new Set() };
-        responsibleMap.set(name, respEntry);
-      }
-      respEntry.count += 1;
-      if (r.descripcion) respEntry.workshops.add(r.descripcion);
-    }
-
-    const computedSpaceCounts = catalogSpaces
-      .map(space => {
-        const agg = spaceAgg.get(space.id);
-        const count = agg?.count || 0;
-        const participants = agg?.participants || 0;
-        return {
-          ...space,
-          count,
-          participants,
-          percentage: totalCount > 0 ? ((count / totalCount) * 100).toFixed(1) : '0'
-        };
-      })
-      .filter(space => space.activo !== false || space.count > 0)
-      .sort((a, b) => b.count - a.count);
-
-    const activityNames = activityTypes && activityTypes.length > 0
-      ? activityTypes.map(item => item.name)
-      : ACTIVITY_TYPES;
-    const computedActivityCounts = activityNames
-      .map(type => {
-        const count = activityAgg.get(normalizeActivityKey(type)) || 0;
-        return {
-          type,
-          count,
-          percentage: totalCount > 0 ? ((count / totalCount) * 100).toFixed(1) : '0'
-        };
-      })
-      .sort((a, b) => b.count - a.count);
-
-    const computedTopResponsibles = Array.from(responsibleMap.entries())
-      .map(([name, data]) => ({
-        name,
-        count: data.count,
-        workshopsCount: data.workshops.size
-      }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 8);
-
-    return {
-      total: totalCount,
-      importantes: impCount,
-      recurrentes: recCount,
-      totalParticipantes: totalPart,
-      dateRangeLabel: minDate && maxDate ? `Fechas: ${minDate} a ${maxDate}.` : 'Sin datos cargados.',
-      spaceCounts: computedSpaceCounts,
-      activityCounts: computedActivityCounts,
-      topResponsibles: computedTopResponsibles
-    };
-  }, [reservations, spaces, activityTypes]);
+  } = useMemo(
+    () => computeAnalyticsSummary(reservations, spaces, activityTypes),
+    [reservations, spaces, activityTypes]
+  );
 
   return (
     <div className="max-w-7xl mx-auto p-4 space-y-6">

@@ -1,7 +1,52 @@
 import { Reservation, SpaceRating, ApplicantSummary } from '../types';
-import { timeToMinutes } from '../utils/conflictDetector';
+import { getReadonlyDeletedIds } from '../utils/deletedReservationsStore';
+import { computeReservationDurationMinutes, deduplicateReservationsById } from '../utils/reservationMetrics';
 
 export type ApplicantActivityCategory = 'PRÉSTAMO' | 'ENSAYO' | 'CUMPLEAÑOS' | 'OTROS';
+
+export function normalizeApplicantNameKey(name?: string): string {
+  return (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function normalizeApplicantRutKey(rut?: string): string {
+  return rut ? rut.trim().toUpperCase().replace(/[^0-9K]/g, '') : '';
+}
+
+/**
+ * Exact identity matcher for applicant directory and rating history:
+ * matches by clean RUT when both records have RUT, or by exact normalized full name
+ * (never partial substring includes that would merge distinct people).
+ */
+export function matchesApplicantIdentity(
+  target: { responsable?: string; rut?: string },
+  candidate: { responsable?: string; rut?: string }
+): boolean {
+  const targetRut = normalizeApplicantRutKey(target.rut);
+  const candidateRut = normalizeApplicantRutKey(candidate.rut);
+  if (targetRut && candidateRut) {
+    return targetRut === candidateRut;
+  }
+  const targetName = normalizeApplicantNameKey(target.responsable);
+  const candidateName = normalizeApplicantNameKey(candidate.responsable);
+  return Boolean(targetName && candidateName && targetName === candidateName);
+}
+
+export function isReservationExcludedFromDirectory(
+  r: Partial<Reservation> | null | undefined,
+  deletedIds?: ReadonlySet<string>
+): boolean {
+  if (!r) return true;
+  const deleted = deletedIds || getReadonlyDeletedIds();
+  if (r.id && deleted.has(r.id)) return true;
+  if ((r as any).eliminada === true || r.solicitudEliminacion?.aprobada === true) return true;
+  const status = String(r.estado || '').trim().toLowerCase();
+  return status === 'eliminada' || status === 'eliminado' || status === 'deleted';
+}
 
 /**
  * Categorizes an activity into one of the allowed applicant types:
@@ -94,17 +139,21 @@ export function buildApplicantSummaries(
     reservas: Reservation[];
   }>();
 
-  // Index reservations: ONLY applicant activities (préstamos, ensayos, cumpleaños, otros)
-  for (const r of reservations) {
+  const deletedSet = getReadonlyDeletedIds();
+  const uniqueReservations = deduplicateReservationsById(reservations);
+
+  // Index reservations: ONLY non-deleted applicant activities (préstamos, ensayos, cumpleaños, otros)
+  for (const r of uniqueReservations) {
+    if (isReservationExcludedFromDirectory(r, deletedSet)) continue;
     // Strictly filter by allowed applicant activity types
     if (!isApplicantReservation(r)) continue;
 
     const rawName = (r.responsable || '').trim();
     if (!rawName) continue;
     
-    // Normalization key: preferential RUT or lowercase trimmed name
-    const rutKey = r.rut ? r.rut.trim().toUpperCase().replace(/[^0-9K]/g, '') : '';
-    const nameKey = rawName.toLowerCase();
+    // Normalization key: preferential RUT or normalized full name (accents/spaces folded)
+    const rutKey = normalizeApplicantRutKey(r.rut);
+    const nameKey = normalizeApplicantNameKey(rawName);
     const key = rutKey ? `RUT_${rutKey}` : `NAME_${nameKey}`;
 
     let entry = map.get(key);
@@ -209,11 +258,7 @@ export function buildApplicantSummaries(
         activityTypesSet.add('OTROS');
       }
 
-      const start = timeToMinutes(r.horaInicio || '00:00');
-      const end = timeToMinutes(r.horaFin || '00:00');
-      if (end > start) {
-        totalMinutes += (end - start);
-      }
+      totalMinutes += computeReservationDurationMinutes(r);
     }
 
     // Match ratings in O(1) via pre-indexed reservation IDs and normalized applicant name

@@ -114,10 +114,10 @@ export interface EmailValidationResult {
   error?: string;
 }
 
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const EMAIL_REGEX = /^[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}$/u;
 
 /**
- * Validates standard email address format.
+ * Validates standard and internationalized (Spanish tildes/ñ) email address format.
  */
 export function validateEmail(email: string, allowEmpty = true): EmailValidationResult {
   const trimmed = (email || '').trim();
@@ -128,7 +128,18 @@ export function validateEmail(email: string, allowEmpty = true): EmailValidation
     return { isValid: false, error: 'El correo electrónico es obligatorio.' };
   }
 
-  if (!EMAIL_REGEX.test(trimmed)) {
+  const atIndex = trimmed.indexOf('@');
+  const local = atIndex >= 0 ? trimmed.slice(0, atIndex) : '';
+  const domain = atIndex >= 0 ? trimmed.slice(atIndex + 1) : '';
+  if (
+    !EMAIL_REGEX.test(trimmed) ||
+    trimmed.includes('..') ||
+    local.startsWith('.') ||
+    local.endsWith('.') ||
+    domain.startsWith('.') ||
+    domain.startsWith('-') ||
+    domain.endsWith('-')
+  ) {
     return {
       isValid: false,
       error: 'Correo electrónico inválido (ej: nombre@dominio.cl).'

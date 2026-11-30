@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { validateRut, validateEmail, validatePhone, validateTimeRange } from '../utils/validationUtils';
+import { validatePersonName } from '../utils/dataNormalization';
+
+export const MIN_OPERATIONAL_YEAR = 2000;
+export const MAX_OPERATIONAL_YEAR = 2100;
 
 /**
  * Zod schema for Chilean RUT validation (Módulo 11)
@@ -24,6 +28,7 @@ export const RutSchema = z
  */
 export const EmailSchema = z
   .string()
+  .max(254, 'El correo electrónico no puede exceder 254 caracteres.')
   .optional()
   .or(z.literal(''))
   .refine(
@@ -42,6 +47,7 @@ export const EmailSchema = z
  */
 export const PhoneSchema = z
   .string()
+  .max(40, 'El número telefónico excede la longitud máxima permitida.')
   .optional()
   .or(z.literal(''))
   .refine(
@@ -56,7 +62,7 @@ export const PhoneSchema = z
   );
 
 /**
- * Zod schema for single date format (YYYY-MM-DD)
+ * Zod schema for single date format (YYYY-MM-DD) within operational bounds (2000..2100)
  */
 // Native Zod calendar regex avoids allocating Dates or custom refinement contexts
 // per row, while preserving Gregorian leap-year and century checks.
@@ -73,6 +79,8 @@ export const TimeStringSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Formato de hora inválido (debe ser HH:mm).' });
 
+export const ALLOWED_RESERVATION_STATUSES = ['activa', 'cancelada', 'rechazada', 'eliminada'] as const;
+
 /**
  * Full Reservation Schema with cross-field validations
  */
@@ -82,20 +90,29 @@ export const ReservationSchema = z
     fecha: DateStringSchema,
     horaInicio: TimeStringSchema,
     horaFin: TimeStringSchema.or(z.literal('24:00')),
-    espacio: z.string().min(1, 'El espacio o sala es obligatorio.').max(150),
-    responsable: z.string().min(2, 'El nombre del solicitante o responsable debe tener al menos 2 caracteres.').max(200),
-    tipoActividad: z.string().min(1, 'El tipo de actividad es obligatorio.').max(100),
-    cantidadTortas: z.number().int().min(0).optional(),
-    descripcion: z.string().min(1, 'La descripción o nombre de la actividad es obligatorio.').max(2000),
+    espacio: z.string().trim().min(1, 'El espacio o sala es obligatorio.').max(150),
+    responsable: z
+      .string()
+      .trim()
+      .min(2, 'El nombre del solicitante o responsable debe tener al menos 2 caracteres.')
+      .max(200)
+      .refine((val) => validatePersonName(val).isValid, {
+        message: 'El nombre del solicitante o responsable no contiene caracteres válidos.'
+      }),
+    tipoActividad: z.string().trim().min(1, 'El tipo de actividad es obligatorio.').max(100),
+    cantidadTortas: z.number().int().min(0).max(500).optional(),
+    descripcion: z.string().trim().min(1, 'La descripción o nombre de la actividad es obligatorio.').max(2000),
     actividadRecurrente: z.string().default('No'),
     rut: RutSchema,
     emailContacto: EmailSchema,
     telefonoContacto: PhoneSchema,
-    cantidadParticipantes: z.number().nonnegative().optional(),
+    cantidadParticipantes: z.number().int('La cantidad de participantes debe ser un número entero.').min(0).max(10000).optional(),
     realizada: z.string().optional(),
     terminaDiaSiguiente: z.boolean().optional(),
-    estado: z.enum(['activa', 'cancelada', 'rechazada', 'eliminada']).or(z.string()).default('activa'),
-    comentarios: z.string().optional(),
+    estado: z.enum(ALLOWED_RESERVATION_STATUSES, {
+      message: 'Estado de reserva inválido. Debe ser activa, cancelada, rechazada o eliminada.'
+    }).default('activa'),
+    comentarios: z.string().max(4000, 'Los comentarios exceden el máximo de 4000 caracteres.').optional(),
     montaje: z.object({
       tipo: z.enum(['auditorio', 'aula', 'u', 'circulo', 'mesas', 'despejado']),
       instrucciones: z.string().max(2000),
@@ -103,32 +120,66 @@ export const ReservationSchema = z
     equipamientoSolicitado: z.array(z.object({
       equipmentId: z.string().min(1).max(200),
       equipmentName: z.string().max(200),
-      quantity: z.number().int().positive(),
-      notes: z.string().optional(),
+      quantity: z.number().int().positive().max(1000),
+      notes: z.string().max(500).optional(),
     })).max(100).optional(),
-    serieRecurrente: z.string().optional(),
-    recurrenteId: z.string().optional(),
-    reemplazaReservaId: z.string().min(1).optional(),
-    reemplazadaPorReservaId: z.string().min(1).optional(),
+    serieRecurrente: z.string().max(150).optional(),
+    recurrenteId: z.string().max(150).optional(),
+    indiceEnSerie: z.number().int().positive().optional(),
+    totalEnSerie: z.number().int().positive().optional(),
+    fechaInicioRecurrencia: DateStringSchema.optional().or(z.literal('')),
+    fechaFinRecurrencia: DateStringSchema.optional().or(z.literal('')),
+    reemplazaReservaId: z.string().min(1).max(128).optional(),
+    reemplazadaPorReservaId: z.string().min(1).max(128).optional(),
     motivoReemplazo: z.string().max(2000).optional(),
     diasAvisoReemplazo: z.number().int().min(1).max(30).optional(),
-    tipoPrestamo: z.string().optional(),
+    tipoPrestamo: z.string().max(120).optional(),
     unidadMunicipal: z.string().max(200).optional(),
-    domicilio: z.string().optional(),
+    domicilio: z.string().max(300, 'El domicilio excede el máximo de 300 caracteres.').optional(),
     createdAt: z.string().optional(),
     updatedAt: z.string().optional()
   })
   .passthrough()
-  .refine(
-    (data) => {
-      const timeRes = validateTimeRange(data.horaInicio, data.horaFin, Boolean(data.terminaDiaSiguiente));
-      return timeRes.isValid;
-    },
-    {
-      message: 'El rango horario no es válido: la hora de término debe ser posterior a la hora de inicio.',
-      path: ['horaFin']
+  .superRefine((data, ctx) => {
+    const year = Number((data.fecha || '').slice(0, 4));
+    if (year < MIN_OPERATIONAL_YEAR || year > MAX_OPERATIONAL_YEAR) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `El año debe estar comprendido entre ${MIN_OPERATIONAL_YEAR} y ${MAX_OPERATIONAL_YEAR}.`,
+        path: ['fecha'],
+      });
     }
-  );
+    const timeRes = validateTimeRange(data.horaInicio, data.horaFin, Boolean(data.terminaDiaSiguiente));
+    if (!timeRes.isValid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: timeRes.error || 'El rango horario no es válido: la hora de término debe ser posterior a la hora de inicio.',
+        path: ['horaFin'],
+      });
+    }
+    if (
+      data.fechaInicioRecurrencia &&
+      data.fechaFinRecurrencia &&
+      data.fechaFinRecurrencia < data.fechaInicioRecurrencia
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'La fecha de término de la recurrencia no puede ser anterior a la fecha de inicio.',
+        path: ['fechaFinRecurrencia'],
+      });
+    }
+    if (
+      typeof data.indiceEnSerie === 'number' &&
+      typeof data.totalEnSerie === 'number' &&
+      data.indiceEnSerie > data.totalEnSerie
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'El índice de la sesión en la serie no puede superar el total de sesiones.',
+        path: ['indiceEnSerie'],
+      });
+    }
+  });
 
 export type ValidatedReservation = z.infer<typeof ReservationSchema>;
 

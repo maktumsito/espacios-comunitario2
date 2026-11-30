@@ -4,6 +4,7 @@ import { History, RotateCcw, Lock, Clock, AlertTriangle, Copy } from 'lucide-rea
 import { Reservation } from '../types';
 import { AuthUser } from '../services/authService';
 import { AutosavedReservationDraft } from '../hooks/useReservationAutosave';
+import type { PotentialDuplicateMatch } from '../utils/maintenanceDiagnostics';
 
 interface ReservationModalAlertsProps {
   hasDraft: boolean;
@@ -25,6 +26,7 @@ interface ReservationModalAlertsProps {
   onReloadConcurrency: () => void;
   onDismissConcurrency: () => void;
   isDuplicating: boolean;
+  potentialDuplicates?: PotentialDuplicateMatch[];
 }
 
 export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = React.memo(({
@@ -40,7 +42,8 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
   concurrencyConflict,
   onReloadConcurrency,
   onDismissConcurrency,
-  isDuplicating
+  isDuplicating,
+  potentialDuplicates = []
 }) => {
   return (
     <>
@@ -191,6 +194,32 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
             <p className="text-[11px] text-indigo-800 leading-relaxed">
               Todos los campos de la reserva original (responsable, contacto, tipo de actividad, cantidad de participantes, requerimientos, etc.) han sido precargados. Puedes seleccionar una nueva fecha u horario y pulsar <strong>&quot;Guardar Reserva Duplicada&quot;</strong> para registrarla.
             </p>
+          </div>
+        </div>
+      )}
+      {/* Preventive Potential Duplicate Warning */}
+      {potentialDuplicates.length > 0 && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-orange-50 border border-orange-300 text-orange-950 flex items-start space-x-3 shadow-2xs"
+        >
+          <div className="p-2 bg-orange-100 rounded-xl text-orange-700 mt-0.5 shrink-0">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div className="space-y-1.5 min-w-0">
+            <h4 className="text-xs font-bold text-orange-950 flex items-center gap-2">
+              <span>Posible reserva duplicada detectada ({potentialDuplicates.length})</span>
+            </h4>
+            <p className="text-[11px] text-orange-900 leading-relaxed">
+              Existe al menos un registro activo coincidente para la misma persona/organización o evento en horario cercano. Verifica antes de confirmar para evitar registros repetidos:
+            </p>
+            <ul className="space-y-1 text-[11px] text-orange-900">
+              {potentialDuplicates.slice(0, 3).map(({ reservation, reason }) => (
+                <li key={reservation.id} className="truncate font-medium">
+                  • <strong>{formatDisplayTitle(reservation.responsable || 'Sin responsable')}</strong> — {reservation.espacio} ({reservation.fecha} {reservation.horaInicio}-{reservation.horaFin}): {reason}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       )}

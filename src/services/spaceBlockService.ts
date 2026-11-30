@@ -6,11 +6,14 @@ import {
   deleteDoc,
   query,
   where,
+  writeBatch,
   Unsubscribe
 } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { SpaceBlock } from '../types';
 import { normalizeSpaceName } from '../data/spacesData';
+import { validateStrictCalendarDate, validateTimeRange } from '../utils/validationUtils';
+import { generateSecureId, normalizeMultilineText, normalizePersonOrEntityName, normalizeSingleLineText } from '../utils/dataNormalization';
 
 const COLLECTION_NAME = 'bloqueos_espacios';
 const LOCAL_STORAGE_KEY = 'ccd_bloqueos_espacios_cache_v1';
@@ -64,7 +67,7 @@ export function subscribeToSpaceBlocks(
 
   const db = getDb();
   if (!db) {
-    return () => {};
+    return () => { };
   }
 
   const collRef = startDate
@@ -113,18 +116,55 @@ export function hasSpaceBlockMaterialChange(existing: SpaceBlock | undefined, ne
   );
 }
 
+function prepareSpaceBlock(block: SpaceBlock, existing?: SpaceBlock): SpaceBlock {
+  const cleanSpace = normalizeSpaceName(normalizeSingleLineText(block.espacio));
+  if (!cleanSpace) {
+    throw new Error('Debes seleccionar un espacio válido para el bloqueo.');
+  }
+  const startDateCheck = validateStrictCalendarDate(block.fechaInicio);
+  if (!startDateCheck.isValid) {
+    throw new Error(startDateCheck.error || 'Fecha de inicio del bloqueo inválida.');
+  }
+  const endDateCheck = validateStrictCalendarDate(block.fechaFin);
+  if (!endDateCheck.isValid) {
+    throw new Error(endDateCheck.error || 'Fecha de fin del bloqueo inválida.');
+  }
+  if (block.fechaFin < block.fechaInicio) {
+    throw new Error('La fecha de fin del bloqueo no puede ser anterior a la fecha de inicio.');
+  }
+  const todoElDia = Boolean(block.todoElDia);
+  const horaInicio = todoElDia ? '08:00' : (block.horaInicio || '').trim();
+  const horaFin = todoElDia ? '22:30' : (block.horaFin || '').trim();
+  if (!todoElDia) {
+    const timeCheck = validateTimeRange(horaInicio, horaFin, false);
+    if (!timeCheck.isValid) {
+      throw new Error(timeCheck.error || 'El horario del bloqueo es inválido.');
+    }
+  }
+  const descripcion = normalizeMultilineText(block.descripcion || '');
+
+  return {
+    ...block,
+    id: block.id || generateSecureId('BLK'),
+    espacio: cleanSpace,
+    horaInicio,
+    horaFin,
+    motivo: normalizeSingleLineText(block.motivo) || 'Mantención',
+    descripcion,
+    responsableMantenimiento: normalizePersonOrEntityName(block.responsableMantenimiento || ''),
+    contactoEmpresa: normalizeSingleLineText(block.contactoEmpresa || ''),
+    activo: block.activo !== undefined ? block.activo : true,
+    createdAt: block.createdAt || existing?.createdAt || new Date().toISOString()
+  };
+}
+
 /**
  * Save or update a space block
  */
 export async function saveSpaceBlock(block: SpaceBlock): Promise<SpaceBlock> {
   const current = getLocalCachedBlocks();
   const existing = block.id ? current.find(b => b.id === block.id) : undefined;
-  const finalBlock: SpaceBlock = {
-    ...block,
-    id: block.id || `block_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    activo: block.activo !== undefined ? block.activo : true,
-    createdAt: block.createdAt || existing?.createdAt || new Date().toISOString()
-  };
+  const finalBlock = prepareSpaceBlock(block, existing);
 
   if (existing && !hasSpaceBlockMaterialChange(existing, finalBlock)) {
     return existing;
@@ -146,6 +186,39 @@ export async function saveSpaceBlock(block: SpaceBlock): Promise<SpaceBlock> {
     ? current.map(b => b.id === finalBlock.id ? finalBlock : b)
     : [finalBlock, ...current]);
   return finalBlock;
+}
+
+/**
+ * Save a batch of space blocks atomically (all or nothing) using Firestore writeBatch.
+ */
+export async function saveSpaceBlocksBatch(blocks: SpaceBlock[]): Promise<SpaceBlock[]> {
+  if (!blocks.length) return [];
+  const current = getLocalCachedBlocks();
+  const prepared = blocks.map(block => {
+    const existing = block.id ? current.find(b => b.id === block.id) : undefined;
+    return prepareSpaceBlock(block, existing);
+  });
+
+  const db = getDb();
+  if (!db) throw new Error("No hay conexión con la base de datos. Conserva los datos y reintenta.");
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < prepared.length; i += CHUNK_SIZE) {
+    const chunk = prepared.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const block of chunk) {
+      batch.set(doc(db, COLLECTION_NAME, block.id), block);
+    }
+    await batch.commit();
+  }
+
+  const byId = new Map(prepared.map(b => [b.id, b]));
+  const updatedCache = [
+    ...prepared.filter(b => !current.some(c => c.id === b.id)),
+    ...current.map(c => byId.get(c.id) || c)
+  ];
+  setLocalCachedBlocks(updatedCache);
+  return prepared;
 }
 
 /**

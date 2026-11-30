@@ -5,9 +5,12 @@ import { Reservation, SpaceRating, ApplicantSummary } from '../types';
 import {
   buildApplicantSummaries,
   isApplicantReservation,
+  isReservationExcludedFromDirectory,
+  matchesApplicantIdentity,
   categorizeApplicantActivity,
   ApplicantActivityCategory
 } from '../services/applicantDirectoryService';
+import { deduplicateReservationsById } from '../utils/reservationMetrics';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { getPhoneContactActions } from '../utils/phoneUtils';
 import { ApplicantSummaryCard, getActivityBadgeStyle } from './ApplicantSummaryCard';
@@ -108,16 +111,13 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   // Get reservations belonging to the selected applicant (strictly applicant activities only)
   const selectedApplicantReservations = useMemo(() => {
     if (!selectedApplicant) return [];
-    const targetName = selectedApplicant.responsable.toLowerCase();
-    const targetRut = selectedApplicant.rut ? selectedApplicant.rut.trim().toUpperCase() : '';
 
-    return reservations
+    return deduplicateReservationsById(reservations)
       .filter((r) => {
+        if (isReservationExcludedFromDirectory(r)) return false;
         // Strictly only applicant activities (prestamos, ensayos, cumpleaños, otros)
         if (!isApplicantReservation(r)) return false;
-        if (targetRut && r.rut && r.rut.trim().toUpperCase() === targetRut) return true;
-        const rName = (r.responsable || '').toLowerCase();
-        return rName === targetName || rName.includes(targetName) || targetName.includes(rName);
+        return matchesApplicantIdentity(selectedApplicant, r);
       })
       .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
   }, [selectedApplicant, reservations]);
@@ -125,12 +125,12 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   // Get ratings belonging to selected applicant
   const selectedApplicantRatings = useMemo(() => {
     if (!selectedApplicant) return [];
-    const targetName = selectedApplicant.responsable.toLowerCase();
+    const targetResIds = new Set(selectedApplicantReservations.map((r) => r.id));
     return ratings.filter((rat) => {
-      const rName = (rat.responsable || '').toLowerCase();
-      return rName === targetName || rName.includes(targetName) || targetName.includes(rName);
+      if (rat.reservationId && targetResIds.has(rat.reservationId)) return true;
+      return matchesApplicantIdentity({ responsable: selectedApplicant.responsable }, { responsable: rat.responsable });
     });
-  }, [selectedApplicant, ratings]);
+  }, [selectedApplicant, selectedApplicantReservations, ratings]);
 
   return (
     <div className="w-full max-w-[1680px] mx-auto px-3 sm:px-4 lg:px-6 py-6 space-y-6">

@@ -41,10 +41,10 @@ import {
   format,
   parseISO
 } from 'date-fns';
-import { formatDateDDMMYYYY, getDayOfWeekFromDateString } from '../utils/dateUtils';
+import { formatDateDDMMYYYY, getDayOfWeekFromDateString, getChileLocalDateString } from '../utils/dateUtils';
+import { generateSecureId } from '../utils/dataNormalization';
 import { buildReplacementBatch } from '../utils/reservationReplacement';
 import { getSeriesEditStartDate, isRecurringSeriesReservation } from '../utils/recurringEdits';
-import { getChileLocalDateString } from '../utils/dateUtils';
 import { belongsToSeries, isDateInSeriesScope, schedulesFromReservations } from '../utils/recurringSchedule';
 import { CAKE_CAPACITY, CAKE_STOCK_CHANGED, isCakeDate, isMunicipalActivity, type CakeStock } from '../utils/reservationCakes';
 import { dataRequest } from '../firebase/gateway';
@@ -646,7 +646,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       setFormData({
         ...editingReservation,
         id: isCopy
-          ? `RSV_${Math.random().toString(36).substring(2, 10).toUpperCase()}`
+          ? generateSecureId('RSV')
           : editingReservation.id,
         descripcion: copyDesc,
         realizada: isCopy ? 'No' : (editingReservation.realizada || 'No'),
@@ -788,7 +788,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       }
 
       setFormData({
-        id: replacementSource ? replacementId.current : `RSV_${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+        id: replacementSource ? replacementId.current : generateSecureId('RSV'),
         fecha: initD,
         horaInicio: safeInitStartTime,
         horaFin: safeInitEndTime,
@@ -1092,6 +1092,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     hasStep1Conflict,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,
+    potentialDuplicates,
     isStep1ActivityCompleted,
     isStep2DateTimeCompleted,
     isStep3ApplicantCompleted,
@@ -1504,7 +1505,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     } else {
       setFormData((prev) => ({
         ...prev,
-        id: `RSV_${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+        id: generateSecureId('RSV'),
         descripcion: prev.descripcion ? `${prev.descripcion} (Copia)` : `${prev.tipoActividad} (Copia)`,
         realizada: 'No',
         serieRecurrente: undefined,
@@ -1593,6 +1594,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             }}
             onDismissConcurrency={() => setDismissedConcurrency(true)}
             isDuplicating={isDuplicating}
+            potentialDuplicates={potentialDuplicates}
           />
 
           {/* Recurring Series Notice & Granular Scope Selector */}

@@ -3,6 +3,7 @@ import { SpaceBlock } from '../types';
 import {
   subscribeToSpaceBlocks,
   saveSpaceBlock,
+  saveSpaceBlocksBatch,
   deleteSpaceBlock,
   getLocalCachedBlocks
 } from '../services/spaceBlockService';
@@ -58,6 +59,33 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
     [triggerSyncToast]
   );
 
+  const handleSaveBlocksBatch = useCallback(
+    async (blocks: SpaceBlock[]) => {
+      try {
+        const savedList = await saveSpaceBlocksBatch(blocks);
+        setSpaceBlocks((prev) => {
+          const byId = new Map(savedList.map((b) => [b.id, b]));
+          const next = prev.map((b) => byId.get(b.id) || b);
+          const added = savedList.filter((b) => !prev.some((p) => p.id === b.id));
+          return [...added, ...next];
+        });
+        if (triggerSyncToast && savedList.length > 0) {
+          triggerSyncToast(
+            `${savedList.length} bloqueo(s) de ${savedList[0].espacio} guardados atómicamente`,
+            'success'
+          );
+        }
+        return savedList;
+      } catch (err: any) {
+        if (triggerSyncToast) {
+          triggerSyncToast(err?.message || 'Error al guardar lote de bloqueos', 'error');
+        }
+        throw err;
+      }
+    },
+    [triggerSyncToast]
+  );
+
   const handleDeleteBlock = useCallback(
     async (id: string) => {
       try {
@@ -80,6 +108,7 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
     spaceBlocks,
     setSpaceBlocks,
     handleSaveBlock,
+    handleSaveBlocksBatch,
     handleDeleteBlock
   };
 }

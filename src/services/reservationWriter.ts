@@ -23,6 +23,7 @@ import {
   verifyHolidayOverrideKey,
 } from "../utils/holidayUtils";
 import { validateReservationWithZod } from "../schemas/reservationSchema";
+import { normalizeReservationInput } from "../utils/dataNormalization";
 import {
   canReplaceOccurrence,
   isValidReplacementSlot,
@@ -94,7 +95,7 @@ export class ReservationVersionError extends Error {
 class ReservationInputError extends Error {
   readonly status = 400;
 }
-class ReplacementValidationError extends Error {}
+class ReplacementValidationError extends Error { }
 export type SlotBooking = {
   id: string;
   startMin: number;
@@ -117,7 +118,7 @@ function slotContent(slot: ScheduleSlot): string {
     Object.entries(booking).sort(([a], [b]) => a.localeCompare(b)),
   ));
   return JSON.stringify([slot.fecha, slot.espacio,
-    bookings.map(booking => JSON.stringify(booking)).sort()]);
+  bookings.map(booking => JSON.stringify(booking)).sort()]);
 }
 
 const IGNORED_RESERVATION_COMPARISON_KEYS = new Set([
@@ -240,7 +241,7 @@ export function resolveReservationAttachment(next: Reservation, existing?: Reser
   if (!attachment || attachment.dataUrl) return attachment;
   const stored = existing?.cartaCompromisoAdjunta;
   if (!stored?.dataUrl || stored.name !== attachment.name || stored.uploadedAt !== attachment.uploadedAt
-      || (existing?.version || 0) !== (next.version || 0)) {
+    || (existing?.version || 0) !== (next.version || 0)) {
     throw new ReservationInputError('La carta adjunta cambió o no está disponible. Consulta la reserva y vuelve a adjuntar el archivo.');
   }
   return { ...attachment, dataUrl: stored.dataUrl };
@@ -272,7 +273,7 @@ export function hasReservationOccupancyChange(
     existing.horaFin?.trim() !== next.horaFin?.trim() ||
     Boolean(existing.terminaDiaSiguiente) !== Boolean(next.terminaDiaSiguiente) ||
     getConstituentSpaces(existing.espacio).sort().join("|") !==
-      getConstituentSpaces(next.espacio).sort().join("|")
+    getConstituentSpaces(next.espacio).sort().join("|")
   );
 }
 export function reservationSlots(r: Reservation): Map<string, ScheduleSlot> {
@@ -302,18 +303,21 @@ export function reservationSlots(r: Reservation): Map<string, ScheduleSlot> {
   return slots;
 }
 export function prepareReservation(r: Reservation): Reservation {
+  const preNormalized = normalizeReservationInput(r);
   const normalized = {
-    ...r,
-    id: r.id?.trim(),
-    fecha: r.fecha?.trim().split("T")[0],
-    horaInicio: r.horaInicio?.trim(),
-    horaFin: r.horaFin?.trim(),
-    espacio: getConstituentSpaces(r.espacio).join(" / "),
-    ...(r.equipamientoSolicitado ? { equipamientoSolicitado: r.equipamientoSolicitado.map(item => ({ ...item, quantity: Number(item.quantity) })) } : {}),
-    responsable: r.responsable?.trim(),
-    descripcion: r.descripcion?.trim(),
-    tipoActividad: r.tipoActividad?.trim(),
-    terminaDiaSiguiente: Boolean(r.terminaDiaSiguiente),
+    ...preNormalized,
+    id: preNormalized.id?.trim(),
+    fecha: preNormalized.fecha?.trim().split("T")[0],
+    horaInicio: preNormalized.horaInicio?.trim(),
+    horaFin: preNormalized.horaFin?.trim(),
+    espacio: getConstituentSpaces(preNormalized.espacio).join(" / "),
+    ...(preNormalized.equipamientoSolicitado
+      ? { equipamientoSolicitado: preNormalized.equipamientoSolicitado.map(item => ({ ...item, quantity: Number(item.quantity) })) }
+      : {}),
+    responsable: preNormalized.responsable?.trim(),
+    descripcion: preNormalized.descripcion?.trim(),
+    tipoActividad: preNormalized.tipoActividad?.trim(),
+    terminaDiaSiguiente: Boolean(preNormalized.terminaDiaSiguiente),
   };
   const check = validateReservationWithZod(normalized);
   if (!check.success) throw new Error(check.firstError);
@@ -368,8 +372,8 @@ export function planWriteChunks(
     const equipKeys = (row?: Reservation) =>
       row?.fecha && Array.isArray(row.equipamientoSolicitado)
         ? row.equipamientoSolicitado
-            .filter(item => Number(item.quantity) > 0)
-            .map(item => `equip_${row.fecha}_${item.equipmentId}`)
+          .filter(item => Number(item.quantity) > 0)
+          .map(item => `equip_${row.fecha}_${item.equipmentId}`)
         : [];
     const keys = new Set([
       ...allSlotKeys(prevRow, true),
@@ -466,7 +470,7 @@ export async function writeReservations(
   const fingerprint = (rows: readonly Reservation[]) =>
     JSON.stringify(rows.map(({ createdAt, updatedAt, ...r }) => r));
   const journalUpdate = options.serverHooks
-    ? async () => {}
+    ? async () => { }
     : updateOperationJournal;
   const pendingOperations = options.serverHooks
     ? []
@@ -572,7 +576,7 @@ export async function writeReservations(
         ids.slice(i, i + 20).map((id) => getDoc(doc(db, "reservas", id))),
       );
       snapshots.forEach((s) => {
-        if (s.exists()) previous.set(s.id, {...s.data(),id:s.id} as Reservation);
+        if (s.exists()) previous.set(s.id, { ...s.data(), id: s.id } as Reservation);
       });
     }
   }
@@ -652,7 +656,7 @@ export async function writeReservations(
         ]);
         const current = new Map<string, Reservation>();
         snapshots.forEach((s) => {
-          if (s.exists()) current.set(s.id, {...s.data(),id:s.id} as Reservation);
+          if (s.exists()) current.set(s.id, { ...s.data(), id: s.id } as Reservation);
         });
         const guarded = new Map(current);
         guardSnapshots.forEach((s) => {
@@ -665,11 +669,11 @@ export async function writeReservations(
           const next = byId.get(id);
           return Boolean(
             existing &&
-              next &&
-              !options.auditRestore &&
-              existing.restoredStateVersion === undefined &&
-              (existing.version || 0) === (next.version || 0) &&
-              !hasReservationMaterialChange(existing, next, clean),
+            next &&
+            !options.auditRestore &&
+            existing.restoredStateVersion === undefined &&
+            (existing.version || 0) === (next.version || 0) &&
+            !hasReservationMaterialChange(existing, next, clean),
           );
         };
         const acknowledgedChunk =
@@ -733,13 +737,13 @@ export async function writeReservations(
           );
           const linkedSource = next.reemplazaReservaId
             ? byId.get(next.reemplazaReservaId) ||
-              current.get(next.reemplazaReservaId) ||
-              linkedCurrent.get(next.reemplazaReservaId)
+            current.get(next.reemplazaReservaId) ||
+            linkedCurrent.get(next.reemplazaReservaId)
             : undefined;
           const linkedReplacement = next.reemplazadaPorReservaId
             ? byId.get(next.reemplazadaPorReservaId) ||
-              current.get(next.reemplazadaPorReservaId) ||
-              linkedCurrent.get(next.reemplazadaPorReservaId)
+            current.get(next.reemplazadaPorReservaId) ||
+            linkedCurrent.get(next.reemplazadaPorReservaId)
             : undefined;
           const recoverReplacement = Boolean(
             restoration &&
@@ -763,7 +767,7 @@ export async function writeReservations(
             !undoReplacement &&
             ((existing?.reemplazadaPorReservaId &&
               next.reemplazadaPorReservaId !==
-                existing.reemplazadaPorReservaId) ||
+              existing.reemplazadaPorReservaId) ||
               (existing?.reemplazaReservaId &&
                 next.reemplazaReservaId !== existing.reemplazaReservaId))
           ) {
@@ -925,16 +929,16 @@ export async function writeReservations(
           const confirmed = unchanged
             ? { ...existing! }
             : {
-                ...next,
-                cartaCompromisoAdjunta: attachment,
-                version: (existing?.version || 0) + 1,
-                restoredStateVersion: options.auditRestore
-                  ? next.restoredStateVersion
-                  : undefined,
-                createdAt:
-                  existing?.createdAt || next.createdAt || new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              };
+              ...next,
+              cartaCompromisoAdjunta: attachment,
+              version: (existing?.version || 0) + 1,
+              restoredStateVersion: options.auditRestore
+                ? next.restoredStateVersion
+                : undefined,
+              createdAt:
+                existing?.createdAt || next.createdAt || new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
           const checkSlotConflict =
             !options.allowConflictOverride &&
             hasReservationOccupancyChange(existing, confirmed);
@@ -983,7 +987,7 @@ export async function writeReservations(
           // Missing legacy/compound slots need no empty placeholder. Existing
           // empty slots stay in place so normal saves do not add delete charges.
           if ((!original && !slot.bookings.length) ||
-              (original && Array.isArray(original.bookings) && slotContent(original) === slotContent(slot))) continue;
+            (original && Array.isArray(original.bookings) && slotContent(original) === slotContent(slot))) continue;
           if (
             new TextEncoder().encode(JSON.stringify(slot)).byteLength > 900_000
           )

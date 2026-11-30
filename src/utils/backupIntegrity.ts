@@ -73,3 +73,121 @@ export async function validateBackupRecord(
     if (record[field] !== data[key].length)
       throw new Error(`Cantidad incorrecta: ${field}.`);
 }
+
+export interface IsolatedBackupRestoreReport {
+  valid: boolean;
+  checksumVerified: boolean;
+  byteSizeVerified: boolean;
+  totalReservations: number;
+  validReservationsCount: number;
+  schemaErrors: string[];
+  duplicateIds: string[];
+  entityCounts: {
+    reservas: number;
+    espacios: number;
+    tiposPrestamo: number;
+    tiposActividad: number;
+    equipamiento: number;
+    usuarios: number;
+    calificaciones: number;
+    bloqueos: number;
+  };
+  canonicalHash: string;
+  error?: string;
+}
+
+/**
+ * Simulates restoring a backup in isolated memory without writing to Firestore or live caches.
+ * Verifies checksum, byte length, entity ID uniqueness, and structural reservation integrity.
+ */
+export async function simulateBackupRestoreInIsolation(
+  record: any
+): Promise<IsolatedBackupRestoreReport> {
+  const emptyCounts = {
+    reservas: 0,
+    espacios: 0,
+    tiposPrestamo: 0,
+    tiposActividad: 0,
+    equipamiento: 0,
+    usuarios: 0,
+    calificaciones: 0,
+    bloqueos: 0,
+  };
+
+  try {
+    const serialized = JSON.stringify(record?.data);
+    await validateBackupRecord(record, serialized);
+
+    const data = record.data;
+    const reservas = Array.isArray(data.reservas) ? data.reservas : [];
+    const seenIds = new Set<string>();
+    const duplicateIds: string[] = [];
+    const schemaErrors: string[] = [];
+    let validReservationsCount = 0;
+
+    for (let i = 0; i < reservas.length; i++) {
+      const r = reservas[i];
+      if (!r || typeof r !== 'object') {
+        schemaErrors.push(`Reserva índice ${i}: formato inválido`);
+        continue;
+      }
+      if (!r.id || typeof r.id !== 'string') {
+        schemaErrors.push(`Reserva índice ${i}: ID faltante`);
+        continue;
+      }
+      if (seenIds.has(r.id)) {
+        duplicateIds.push(r.id);
+      }
+      seenIds.add(r.id);
+      const hasCoreFields =
+        typeof r.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.fecha) &&
+        typeof r.horaInicio === 'string' && /^\d{2}:\d{2}$/.test(r.horaInicio) &&
+        typeof r.horaFin === 'string' && /^\d{2}:\d{2}$/.test(r.horaFin) &&
+        typeof r.espacio === 'string' && r.espacio.trim().length > 0 &&
+        typeof r.responsable === 'string' && r.responsable.trim().length > 0;
+      if (!hasCoreFields) {
+        schemaErrors.push(`Reserva ${r.id}: campos obligatorios incompletos o con formato inválido`);
+      } else {
+        validReservationsCount++;
+      }
+    }
+
+    const canonicalHash = await backupChecksum(serialized);
+    const valid = duplicateIds.length === 0 && schemaErrors.length === 0;
+
+    return {
+      valid,
+      checksumVerified: true,
+      byteSizeVerified: true,
+      totalReservations: reservas.length,
+      validReservationsCount,
+      schemaErrors: schemaErrors.slice(0, 25),
+      duplicateIds,
+      entityCounts: {
+        reservas: reservas.length,
+        espacios: data.espacios.length,
+        tiposPrestamo: data.tiposPrestamo.length,
+        tiposActividad: data.tiposActividad.length,
+        equipamiento: data.equipamiento.length,
+        usuarios: data.usuarios.length,
+        calificaciones: data.calificaciones.length,
+        bloqueos: Array.isArray(data.bloqueos) ? data.bloqueos.length : 0,
+      },
+      canonicalHash,
+      error: valid ? undefined : `Se detectaron ${schemaErrors.length} error(es) de esquema y ${duplicateIds.length} ID(s) duplicados.`,
+    };
+  } catch (err: any) {
+    return {
+      valid: false,
+      checksumVerified: false,
+      byteSizeVerified: false,
+      totalReservations: Array.isArray(record?.data?.reservas) ? record.data.reservas.length : 0,
+      validReservationsCount: 0,
+      schemaErrors: [],
+      duplicateIds: [],
+      entityCounts: emptyCounts,
+      canonicalHash: '',
+      error: err?.message || 'Error al validar la copia de seguridad en aislamiento.',
+    };
+  }
+}

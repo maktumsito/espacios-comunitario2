@@ -24,9 +24,12 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import nodemailer from 'nodemailer';
 import {
+  collection,
   doc,
   getDocFromServer,
+  query,
   setDoc,
+  where,
   runTransaction,
   Firestore
 } from './src/firebase/gateway';
@@ -894,6 +897,14 @@ async function startServer() {
         }
       }
 
+      const reservationStatus = String(dbReservation.estado || 'activa').trim().toLowerCase();
+      if (['cancelada', 'rechazada', 'eliminada'].includes(reservationStatus) || dbReservation.eliminada === true) {
+        return res.status(409).json({
+          success: false,
+          error: 'No es posible evaluar una reserva cancelada, rechazada o eliminada.'
+        });
+      }
+
       const santiago = getSantiagoTime();
       const eventDate = reservationEndDate(dbReservation);
       const rawEndTime = String(dbReservation.horaFin || '23:59').trim();
@@ -912,13 +923,33 @@ async function startServer() {
         });
       }
 
-      // Sanitizar payload estricto antes de guardar en Firestore
-      const cleanRatingId = String(rating.id || `calif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).trim().slice(0, 128);
-      const cleanRating = buildConfirmedRating(rating, { ...dbReservation, id: reservationId },
-        cleanRatingId, String((req as any).user?.u || 'Administrador').slice(0, 100), new Date().toISOString());
+      // Sanitizar payload estricto y garantizar unicidad transaccional por reservationId
+      const requestedRatingId = String(rating.id || `calif_${crypto.randomUUID().slice(0, 12)}`).trim().slice(0, 128);
+      const actorName = String((req as any).user?.u || 'Administrador').slice(0, 100);
+      const nowIso = new Date().toISOString();
+
+      let cleanRating = buildConfirmedRating(rating, { ...dbReservation, id: reservationId },
+        requestedRatingId, actorName, nowIso);
 
       if (db) {
-        await setDoc(doc(db, 'calificaciones_espacios', cleanRating.id), cleanRating, { merge: true });
+        cleanRating = await runTransaction(db as any, async (tx: any) => {
+          const existingQuery = query(
+            collection(db, 'calificaciones_espacios'),
+            where('reservationId', '==', reservationId)
+          );
+          const existingSnap = await tx.get(existingQuery);
+          const canonicalId = !existingSnap.empty ? existingSnap.docs[0].id : requestedRatingId;
+          const existingCreatedAt = !existingSnap.empty ? existingSnap.docs[0].data()?.createdAt : undefined;
+          const canonicalRating = buildConfirmedRating(
+            rating,
+            { ...dbReservation, id: reservationId },
+            canonicalId,
+            actorName,
+            existingCreatedAt || nowIso
+          );
+          tx.set(doc(db, 'calificaciones_espacios', canonicalId), canonicalRating, { merge: true });
+          return canonicalRating;
+        });
       }
 
       return res.json({

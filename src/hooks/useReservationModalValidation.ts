@@ -26,6 +26,10 @@ import {
   isBirthdayActivityType,
   type DailyBirthdayLimitViolation
 } from '../utils/birthdayLimit';
+import {
+  findPotentialDuplicatesForCandidate,
+  type PotentialDuplicateMatch
+} from '../utils/maintenanceDiagnostics';
 
 interface UseReservationModalValidationProps {
   preserveExistingSchedule?: boolean;
@@ -340,6 +344,80 @@ export function useReservationModalValidation({
     return Boolean(birthdayLimitViolations.length > 0 && !(allowBirthdayLimitOverride && isManagerUser));
   }, [birthdayLimitViolations.length, allowBirthdayLimitOverride, isManagerUser]);
 
+  const potentialDuplicates = useMemo<PotentialDuplicateMatch[]>(() => {
+    if (!allReservations.length) return [];
+    const excludeIds = new Set<string>();
+    if (editingReservation?.id) excludeIds.add(editingReservation.id);
+    if (reviewSlots) {
+      for (const slot of reviewSlots) {
+        if (slot.sourceId) excludeIds.add(slot.sourceId);
+      }
+    }
+    const excludeSeriesId = formData.serieRecurrente || formData.recurrenteId;
+    const seen = new Set<string>();
+    const matches: PotentialDuplicateMatch[] = [];
+
+    const datesToCheck =
+      reviewSlots && reviewSlots.length > 0
+        ? reviewSlots.map((slot) => ({
+            fecha: slot.fecha,
+            espacio: slot.espacio,
+            horaInicio: slot.horaInicio,
+            horaFin: slot.horaFin,
+            terminaDiaSiguiente: slot.terminaDiaSiguiente
+          }))
+        : formData.fecha
+        ? [
+            {
+              fecha: formData.fecha,
+              espacio: formData.espacio,
+              horaInicio: formData.horaInicio,
+              horaFin: formData.horaFin,
+              terminaDiaSiguiente: formData.terminaDiaSiguiente
+            }
+          ]
+        : [];
+
+    for (const slotCandidate of datesToCheck.slice(0, 12)) {
+      const slotMatches = findPotentialDuplicatesForCandidate(
+        {
+          ...slotCandidate,
+          responsable: formData.responsable,
+          rut: formData.rut,
+          telefonoContacto: formData.telefonoContacto,
+          descripcion: formData.descripcion,
+          tipoActividad: formData.tipoActividad
+        },
+        allReservations,
+        { excludeIds, excludeSeriesId }
+      );
+      for (const m of slotMatches) {
+        if (!seen.has(m.reservation.id)) {
+          seen.add(m.reservation.id);
+          matches.push(m);
+        }
+      }
+    }
+
+    return matches.slice(0, 5);
+  }, [
+    allReservations,
+    editingReservation?.id,
+    reviewSlots,
+    formData.serieRecurrente,
+    formData.recurrenteId,
+    formData.fecha,
+    formData.espacio,
+    formData.horaInicio,
+    formData.horaFin,
+    formData.terminaDiaSiguiente,
+    formData.responsable,
+    formData.rut,
+    formData.telefonoContacto,
+    formData.descripcion,
+    formData.tipoActividad
+  ]);
+
   const isFormSubmitDisabled = useMemo(() => {
     if (isSubmitting) return true;
     if (!timeValidation.isValid) return true;
@@ -597,6 +675,7 @@ export function useReservationModalValidation({
     hasStep1Conflict,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,
+    potentialDuplicates,
     // 5-step wizard exports
     isStep1ActivityCompleted,
     isStep2DateTimeCompleted,

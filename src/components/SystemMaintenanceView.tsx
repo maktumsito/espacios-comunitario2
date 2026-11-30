@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '../services/authService';
 import { isCristianShute } from '../services/authService';
 import { readSystemDiagnostics } from '../services/systemMaintenanceService';
 import { getCleanableCacheEntries, purgeLocalStorageCache } from '../services/storageService';
 import { fetchFullBackupRecord, setBackupProtection } from '../services/backupService';
-import { validateBackupRecord } from '../utils/backupIntegrity';
-import type { Reservation } from '../types';
+import { validateBackupRecord, simulateBackupRestoreInIsolation, type IsolatedBackupRestoreReport } from '../utils/backupIntegrity';
+import { runComprehensiveDataAudit, buildControlledNormalizationPlan } from '../utils/dataIntegrityAudit';
+import type { ActivityTypeItem, EquipmentItem, Reservation, SpaceBlock, SpaceInfo, SpaceRating } from '../types';
 import { DuplicateReview } from './maintenance/DuplicateReview';
 import { ConfirmationModal } from './common/ConfirmationModal';
 
@@ -13,9 +14,28 @@ const date = (value?: string) => value ? new Date(value).toLocaleString('es-CL',
 const actionLabels: Record<string, string> = { backup_protected: 'Copia protegida', backup_unprotected: 'Protección retirada', backup_deleted: 'Copia eliminada' };
 const buttonClass = 'min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
-export function SystemMaintenanceView({ currentUser, reservations, lastSyncTime, onReviewReservation, onOpenBackups }: {
-  currentUser?: AuthUser | null; reservations: Reservation[]; lastSyncTime?: number | null;
-  onReviewReservation?: (reservation: Reservation) => void | Promise<void>; onOpenBackups?: () => void | Promise<void>;
+export function SystemMaintenanceView({
+  currentUser,
+  reservations,
+  lastSyncTime,
+  spaces = [],
+  activityTypes = [],
+  equipment = [],
+  spaceBlocks = [],
+  ratings = [],
+  onReviewReservation,
+  onOpenBackups
+}: {
+  currentUser?: AuthUser | null;
+  reservations: Reservation[];
+  lastSyncTime?: number | null;
+  spaces?: SpaceInfo[];
+  activityTypes?: ActivityTypeItem[];
+  equipment?: EquipmentItem[];
+  spaceBlocks?: SpaceBlock[];
+  ratings?: SpaceRating[];
+  onReviewReservation?: (reservation: Reservation) => void | Promise<void>;
+  onOpenBackups?: () => void | Promise<void>;
 }) {
   const [diagnostics, setDiagnostics] = useState<Awaited<ReturnType<typeof readSystemDiagnostics>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,9 +43,18 @@ export function SystemMaintenanceView({ currentUser, reservations, lastSyncTime,
   const [error, setError] = useState('');
   const [confirmClean, setConfirmClean] = useState(false);
   const [unprotectId, setUnprotectId] = useState<string | null>(null);
+  const [simulationReport, setSimulationReport] = useState<{ backupId: string; report: IsolatedBackupRestoreReport } | null>(null);
   const locked = useRef(false);
   const revision = useRef(0);
   const owner = isCristianShute(currentUser);
+  const auditReport = useMemo(
+    () => runComprehensiveDataAudit({ reservations, spaces, activityTypes, equipment, spaceBlocks, ratings }),
+    [reservations, spaces, activityTypes, equipment, spaceBlocks, ratings]
+  );
+  const normalizationPlan = useMemo(
+    () => buildControlledNormalizationPlan(reservations),
+    [reservations]
+  );
   useEffect(() => {
     let active = true;
     setDiagnostics(null); setError(''); setMessage(''); setBusy(false); setConfirmClean(false); setUnprotectId(null);
@@ -87,11 +116,61 @@ export function SystemMaintenanceView({ currentUser, reservations, lastSyncTime,
           const record = await fetchFullBackupRecord(backup.id); if (!record?.data) throw new Error('No se pudo obtener el contenido completo del respaldo.');
           await validateBackupRecord(record); return `Integridad verificada: ${backup.fecha}.`;
         })}>Verificar integridad</button>
+          <button className={buttonClass} disabled={busy} onClick={() => perform(async () => {
+            const record = await fetchFullBackupRecord(backup.id);
+            if (!record?.data) throw new Error('No se pudo descargar el contenido para simulación.');
+            const report = await simulateBackupRestoreInIsolation(record);
+            setSimulationReport({ backupId: backup.id, report });
+            if (!report.valid) throw new Error(report.error || 'La simulación aislada detectó inconsistencias.');
+            return `Simulación aislada exitosa (${backup.fecha}): ${report.validReservationsCount}/${report.totalReservations} reservas válidas · ${report.canonicalHash.slice(0, 18)}…`;
+          })}>Simular restauración</button>
           {owner && <button className={buttonClass} disabled={busy} onClick={() => backup.protected ? setUnprotectId(backup.id) : perform(async () => {
             await setBackupProtection(backup.id, !backup.protected); return backup.protected ? 'Protección retirada. La copia se conserva.' : 'Copia protegida contra rotación y eliminación.';
           })}>{backup.protected ? 'Retirar protección' : 'Proteger copia'}</button>}</div>
       </div>)}</div>
+      {simulationReport && (
+        <div className={`mt-4 rounded-xl border p-4 text-xs ${simulationReport.report.valid ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
+          <p className="font-semibold">Resultado de simulación en entorno aislado (sin escritura en producción)</p>
+          <p className="mt-1">
+            Checksum: {simulationReport.report.checksumVerified ? 'OK' : 'Error'} · Tamaño UTF-8: {simulationReport.report.byteSizeVerified ? 'OK' : 'Error'} · Reservas válidas: {simulationReport.report.validReservationsCount}/{simulationReport.report.totalReservations} · Espacios: {simulationReport.report.entityCounts.espacios} · Calificaciones: {simulationReport.report.entityCounts.calificaciones} · Bloqueos: {simulationReport.report.entityCounts.bloqueos}
+          </p>
+        </div>
+      )}
       {remote?.limited && <p className="mt-2 text-xs text-slate-500">Se muestran las 50 copias más recientes.</p>}
+    </section>
+    <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-semibold text-slate-900">Auditoría integral de calidad de datos</h3>
+          <p className="mt-1 text-xs text-slate-600">Diagnóstico no destructivo diferenciado en errores confirmados, inconsistencias referenciales y advertencias de normalización.</p>
+        </div>
+        <span className="text-xs font-mono text-slate-500">{auditReport.totalEntitiesScanned} entidades analizadas</span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-3"><div className="font-bold text-base text-rose-900">{auditReport.confirmedErrors.length}</div><div className="text-rose-800">Errores confirmados</div></div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3"><div className="font-bold text-base text-amber-900">{auditReport.inconsistencies.length}</div><div className="text-amber-800">Inconsistencias</div></div>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><div className="font-bold text-base text-slate-900">{auditReport.warnings.length}</div><div className="text-slate-700">Advertencias</div></div>
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3"><div className="font-bold text-base text-blue-900">{normalizationPlan.items.length}</div><div className="text-blue-800">Normalizables (mecánico)</div></div>
+      </div>
+      {[
+        { label: 'Errores confirmados', items: auditReport.confirmedErrors, tone: 'text-rose-800' },
+        { label: 'Inconsistencias referenciales y duplicidades', items: auditReport.inconsistencies, tone: 'text-amber-900' },
+        { label: 'Advertencias de contacto y formato', items: auditReport.warnings, tone: 'text-slate-700' },
+      ].filter(group => group.items.length > 0).map(group => (
+        <div key={group.label} className="space-y-1.5">
+          <h4 className={`text-xs font-semibold ${group.tone}`}>{group.label} ({group.items.length})</h4>
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/50 text-xs">
+            {group.items.slice(0, 6).map(item => (
+              <li key={item.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                <span className="truncate text-slate-700">{item.summary}</span>
+                {item.reservation && onReviewReservation && (
+                  <button type="button" onClick={() => onReviewReservation(item.reservation!)} className="shrink-0 text-xs font-semibold text-blue-700 hover:underline cursor-pointer">Revisar</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </section>
     <DuplicateReview reservations={reservations} onReview={onReviewReservation} />
     <section className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="font-semibold text-slate-900">Índices de disponibilidad</h3>

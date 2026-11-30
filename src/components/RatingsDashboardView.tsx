@@ -2,7 +2,7 @@ import { formatDisplayTitle } from '../utils/reservationVisuals';
 import React, { useState, useMemo } from 'react';
 import { subDays, format } from 'date-fns';
 import { SpaceRating, Reservation } from '../types';
-import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { addChileCalendarDays, formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
 import { getPhoneContactActions } from '../utils/phoneUtils';
 import {
   generateMondayEmailReport,
@@ -44,11 +44,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
   const [autoSendSuccess, setAutoSendSuccess] = useState(false);
   const [ratingToDelete, setRatingToDelete] = useState<string | null>(null);
 
-  // Date boundary: 1 week ago from today (yyyy-MM-dd)
-  const oneWeekAgoStr = useMemo(() => {
-    const d = subDays(new Date(), 7);
-    return format(d, 'yyyy-MM-dd');
-  }, []);
+  // Date boundary: 1 week ago from today (yyyy-MM-dd) in America/Santiago
+  const todayStr = useMemo(() => getChileLocalDateString(), []);
+  const oneWeekAgoStr = useMemo(() => addChileCalendarDays(todayStr, -7), [todayStr]);
 
   // End of current weekend (Sunday of current week) to prevent rating birthdays in advance
   const currentWeekendEndStr = useMemo(() => {
@@ -73,7 +71,6 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
     return new Set(ratings.map(r => r.reservationId));
   }, [ratings]);
 
-  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
   const [pendingTab, setPendingTab] = useState<'ready' | 'upcoming'>('ready');
 
   // Pending Birthday loans that haven't been rated yet

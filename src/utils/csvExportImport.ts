@@ -49,7 +49,7 @@ const CSV_EXPORT_HEADERS: readonly string[] = Object.freeze([
  * Escapes and sanitizes a cell value according to RFC 4180 CSV specifications
  * with strict defense against CSV / Formula Injection attacks (=, +, -, @, \t, \r).
  */
-function escapeCsvCell(cellValue: unknown): string {
+export function escapeCsvCell(cellValue: unknown): string {
   if (cellValue === undefined || cellValue === null) {
     return '';
   }

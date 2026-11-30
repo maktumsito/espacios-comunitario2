@@ -11,6 +11,7 @@ import { applyChangedSeriesFields, scopedScheduleSlots } from '../utils/recurrin
 import { calculateEquipmentAvailability, getStoredEquipment } from '../services/equipmentService';
 import { buildReservationMoveBatch, getSeriesEditStartDate, type RecurringMoveScope } from '../utils/recurringEdits';
 import { getChileLocalDateString } from '../utils/dateUtils';
+import { generateSecureId, normalizeReservationInput } from '../utils/dataNormalization';
 import { checkLoanScheduleLimit } from '../utils/validationUtils';
 import {
   saveReservation,
@@ -747,7 +748,7 @@ export function useReservationCrud({
         triggerSyncToast('Permiso denegado: No tienes autorización para duplicar o registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
         return;
       }
-      const newId = `RSV_${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
+      const newId = generateSecureId('RSV');
       const duplicate: Reservation = {
         ...sourceReserva,
         id: newId,
@@ -1258,10 +1259,10 @@ export function useReservationCrud({
             ? JSON.parse(JSON.stringify(reserva.equipamientoSolicitado))
             : [];
 
-          const uniqueId = i === 0 ? reserva.id : `RSV_${reserva.id.slice(0, 110)}_${i + 1}`;
+          const uniqueId = i === 0 ? reserva.id : `${generateSecureId('RSV')}_${i + 1}`;
           usedIds.add(uniqueId);
 
-          return {
+          return normalizeReservationInput({
             ...reserva,
             version: 0,
             id: uniqueId,
@@ -1271,8 +1272,8 @@ export function useReservationCrud({
             horaFin: item.horaFin.trim(),
             terminaDiaSiguiente: item.terminaDiaSiguiente !== undefined ? Boolean(item.terminaDiaSiguiente) : Boolean(reserva.terminaDiaSiguiente),
             espacio: normalizeSpaceName(item.espacio || reserva.espacio || 'GIMNASIO'),
-            responsable: (reserva.responsable || 'Responsable').trim(),
-            tipoActividad: (reserva.tipoActividad || 'Actividad').trim(),
+            responsable: (reserva.responsable || '').trim(),
+            tipoActividad: (reserva.tipoActividad || '').trim(),
             descripcion: (reserva.descripcion || '').trim(),
             estado: 'activa',
             realizada: 'No',
@@ -1286,7 +1287,7 @@ export function useReservationCrud({
             createdBy: reserva.createdBy || currentUser?.username || currentUser?.name || 'sistema',
             createdAt: reserva.createdAt || nowIso,
             updatedAt: nowIso
-          };
+          });
         });
 
         const deletedSet = getDeletedIds();
@@ -1360,22 +1361,22 @@ export function useReservationCrud({
             }
           : reserva;
 
-        const cleanReserva: Reservation = {
+        const cleanReserva: Reservation = normalizeReservationInput({
           ...baseReserva,
-          id: baseReserva.id || `RSV_${Date.now().toString(36).toUpperCase()}_${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+          id: baseReserva.id || generateSecureId('RSV'),
           fecha: baseReserva.fecha.trim().split('T')[0],
           horaInicio: baseReserva.horaInicio.trim(),
           horaFin: baseReserva.horaFin.trim(),
           espacio: normalizeSpaceName(baseReserva.espacio || 'GIMNASIO'),
-          responsable: (baseReserva.responsable || 'Responsable').trim(),
-          tipoActividad: (baseReserva.tipoActividad || 'Actividad').trim(),
+          responsable: (baseReserva.responsable || '').trim(),
+          tipoActividad: (baseReserva.tipoActividad || '').trim(),
           descripcion: (baseReserva.descripcion || '').trim(),
           estado: baseReserva.estado || 'activa',
           realizada: baseReserva.realizada || 'No',
           createdBy: baseReserva.createdBy || currentUser?.username || currentUser?.name || 'sistema',
           createdAt: baseReserva.createdAt || nowIso,
           updatedAt: nowIso
-        };
+        });
 
         const existingRes = reservations.find((r) => r.id === cleanReserva.id);
         const isEditing = !!existingRes;

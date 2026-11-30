@@ -35,6 +35,7 @@ import {
   Search
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { getChileLocalDateString, getChileNowMinutes } from '../utils/dateUtils';
 import { doSpacesConflict, isReservationActiveForAvailability, timeToMinutes } from '../utils/conflictDetector';
 import { REGULAR_LOAN_END_MINUTES, REGULAR_LOAN_START_MINUTES } from '../utils/validationUtils';
 
@@ -63,7 +64,7 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
   onNewReservationForSpace,
   onSelectReservation
 }) => {
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const todayStr = getChileLocalDateString();
   const [selectedDateStr, setSelectedDateStr] = useState<string>(todayStr);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [minCapacity, setMinCapacity] = useState<number>(0);
@@ -79,10 +80,7 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
   );
 
   const isViewingToday = selectedDateStr === todayStr;
-  const nowMinutes = useMemo(() => {
-    const now = new Date();
-    return now.getHours() * 60 + now.getMinutes();
-  }, []);
+  const nowMinutes = useMemo(() => getChileNowMinutes(), []);
 
   const dateIndex = useReservationDateIndex(reservations);
 
