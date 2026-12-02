@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Request, Response, RequestHandler } from 'express';
+import { extractClientIp, extractCorrelationId, type SecurityAuditLogger } from './securityAudit';
 
 const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const SESSION_COOKIE = 'diaguitas_gmail';
@@ -17,6 +18,7 @@ export interface GmailConnectionOptions {
   sender: string;
   store: GmailCredentialStore;
   fetch?: typeof fetch;
+  securityAudit?: SecurityAuditLogger;
 }
 
 /** Tokens remain on the server or in authenticated, encrypted HttpOnly cookies. */
@@ -148,9 +150,9 @@ export class GmailConnection {
     return origin === expected;
   }
 
-  register(app: Express, requireAuth: RequestHandler) {
+  register(app: Express, requireAuth: RequestHandler, requireReadAuth: RequestHandler = requireAuth) {
     app.use('/api/email/gmail', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-    app.get('/api/email/gmail/status', async (req, res) => {
+    app.get('/api/email/gmail/status', requireReadAuth, async (req, res) => {
       try { res.json(await this.status(req)); }
       catch { res.status(503).json({ error: 'No se pudo comprobar la conexión de Gmail. Intenta nuevamente.' }); }
     });
@@ -162,6 +164,16 @@ export class GmailConnection {
         // Compatibility with Firebase's short-lived Google token; never store it in web storage.
         const maxAge = 55 * 60_000;
         this.setCookie(res, SESSION_COOKIE, { email, accessToken: req.body.accessToken, expiresAt: Date.now() + maxAge }, maxAge);
+        void this.options.securityAudit?.log({
+          eventType: 'GMAIL_CONNECTED',
+          actor: ((req as any).user?.username || email),
+          actorRole: (req as any).user?.role,
+          target: email,
+          outcome: 'success',
+          ip: extractClientIp(req),
+          correlationId: (req as any).correlationId || extractCorrelationId(req),
+          details: { mode: 'temporary_session' },
+        });
         res.json({ success: true, persistent: false });
       } catch (error) { res.status(401).json({ error: (error as Error).message }); }
     });
@@ -192,10 +204,21 @@ export class GmailConnection {
         if (!credential.refreshToken) throw new Error('Google no entregó autorización permanente. Vuelve a conectar y acepta el permiso.');
         await this.writeCredential(credential);
         this.setCookie(res, SESSION_COOKIE, { email, manager: true, expiresAt: Date.now() + 30 * 24 * 3600_000 }, 30 * 24 * 3600_000);
+        void this.options.securityAudit?.log({
+          eventType: 'GMAIL_CONNECTED',
+          actor: email,
+          target: email,
+          outcome: 'success',
+          ip: extractClientIp(req),
+          correlationId: extractCorrelationId(req),
+          details: { mode: 'persistent_oauth' },
+        });
         success = true;
       } catch { /* Do not expose authorization codes or token exchange responses in logs or HTML. */ }
       const origin = new URL(this.options.redirectUri!).origin;
-      res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html><meta charset="utf-8"><p>${success ? 'Gmail conectado. Puedes cerrar esta ventana.' : 'No se pudo conectar Gmail. Verifica la cuenta y los permisos, e intenta nuevamente.'}</p><script>if(window.opener){window.opener.postMessage({type:'gmail-oauth-complete',success:${success}},${JSON.stringify(origin)});window.close();}</script>`);
+      const nonce = crypto.randomBytes(16).toString('base64');
+      res.set('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`);
+      res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html><meta charset="utf-8"><p>${success ? 'Gmail conectado. Puedes cerrar esta ventana.' : 'No se pudo conectar Gmail. Verifica la cuenta y los permisos, e intenta nuevamente.'}</p><script nonce="${nonce}">if(window.opener){window.opener.postMessage({type:'gmail-oauth-complete',success:${success}},${JSON.stringify(origin)});window.close();}</script>`);
     });
     app.post('/api/email/gmail/disconnect', requireAuth, async (req, res) => {
       if (!this.sameOrigin(req)) return res.sendStatus(403);
@@ -206,6 +229,15 @@ export class GmailConnection {
           await this.writeCredential(null);
         }
         res.clearCookie(SESSION_COOKIE, { path: '/api/email' });
+        void this.options.securityAudit?.log({
+          eventType: 'GMAIL_DISCONNECTED',
+          actor: ((req as any).user?.username || this.options.sender),
+          actorRole: (req as any).user?.role,
+          target: this.options.sender,
+          outcome: 'success',
+          ip: extractClientIp(req),
+          correlationId: (req as any).correlationId || extractCorrelationId(req),
+        });
         res.json({ success: true });
       } catch { res.status(503).json({ error: 'No se pudo desconectar Gmail. Intenta nuevamente.' }); }
     });

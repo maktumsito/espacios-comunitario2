@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { validateRut, validateEmail, validatePhone, validateTimeRange } from '../utils/validationUtils';
 import { validatePersonName } from '../utils/dataNormalization';
+import { ALLOWED_ATTACHMENT_MIME_TYPES, isSafeAttachmentDataUrl } from '../utils/attachmentSecurity';
 
 export const MIN_OPERATIONAL_YEAR = 2000;
 export const MAX_OPERATIONAL_YEAR = 2100;
@@ -81,6 +82,16 @@ export const TimeStringSchema = z
 
 export const ALLOWED_RESERVATION_STATUSES = ['activa', 'cancelada', 'rechazada', 'eliminada'] as const;
 
+export const CommitmentLetterAttachmentSchema = z.object({
+  name: z.string().min(1).max(200).refine(v => !/[\u0000-\u001f\u007f/\\]/.test(v), 'Nombre de adjunto no válido.'),
+  type: z.enum(ALLOWED_ATTACHMENT_MIME_TYPES),
+  size: z.number().int().min(0).max(5 * 1024 * 1024),
+  dataUrl: z.string().refine(v => v === '' || isSafeAttachmentDataUrl(v), 'El archivo adjunto debe ser PDF, JPG, PNG o WEBP válido.'),
+  uploadedAt: z.string().max(64),
+  uploadedBy: z.string().max(200).optional(),
+  notes: z.string().max(1000).optional(),
+}).strip();
+
 /**
  * Full Reservation Schema with cross-field validations
  */
@@ -102,31 +113,50 @@ export const ReservationSchema = z
     tipoActividad: z.string().trim().min(1, 'El tipo de actividad es obligatorio.').max(100),
     cantidadTortas: z.number().int().min(0).max(500).optional(),
     descripcion: z.string().trim().min(1, 'La descripción o nombre de la actividad es obligatorio.').max(2000),
-    actividadRecurrente: z.string().default('No'),
+    actividadRecurrente: z.string().max(50).default('No'),
     rut: RutSchema,
     emailContacto: EmailSchema,
     telefonoContacto: PhoneSchema,
     cantidadParticipantes: z.number().int('La cantidad de participantes debe ser un número entero.').min(0).max(10000).optional(),
-    realizada: z.string().optional(),
+    realizada: z.string().max(50).optional(),
+    checkInRegistro: z.object({
+      registradoPor: z.string().max(200),
+      fechaHora: z.string().max(64),
+      estado: z.enum(['Sí', 'No', 'Pendiente']),
+      participantesReales: z.number().int().min(0).optional(),
+      notas: z.string().max(2000).optional(),
+    }).strip().optional(),
     terminaDiaSiguiente: z.boolean().optional(),
+    horarioExtendidoAutorizado: z.boolean().optional(),
     estado: z.enum(ALLOWED_RESERVATION_STATUSES, {
       message: 'Estado de reserva inválido. Debe ser activa, cancelada, rechazada o eliminada.'
     }).default('activa'),
     comentarios: z.string().max(4000, 'Los comentarios exceden el máximo de 4000 caracteres.').optional(),
+    editadoPor: z.string().max(200).optional(),
+    fechaEdicion: z.string().max(64).optional(),
+    importante: z.string().max(50).optional(),
+    informeSemanal: z.string().max(2000).optional(),
+    googleEventId: z.string().max(200).optional(),
+    requiereCartaCompromiso: z.boolean().optional(),
+    descargarCartaAlCrear: z.boolean().optional(),
+    cartaCompromisoDescargada: z.boolean().optional(),
+    cartaCompromisoAdjunta: CommitmentLetterAttachmentSchema.optional(),
     montaje: z.object({
       tipo: z.enum(['auditorio', 'aula', 'u', 'circulo', 'mesas', 'despejado']),
       instrucciones: z.string().max(2000),
-    }).optional(),
+    }).strip().optional(),
     equipamientoSolicitado: z.array(z.object({
       equipmentId: z.string().min(1).max(200),
       equipmentName: z.string().max(200),
       quantity: z.number().int().positive().max(1000),
       notes: z.string().max(500).optional(),
-    })).max(100).optional(),
+    }).strip()).max(100).optional(),
     serieRecurrente: z.string().max(150).optional(),
     recurrenteId: z.string().max(150).optional(),
     indiceEnSerie: z.number().int().positive().optional(),
     totalEnSerie: z.number().int().positive().optional(),
+    tipoRecurrencia: z.string().max(64).optional(),
+    diasSemana: z.string().max(200).optional(),
     fechaInicioRecurrencia: DateStringSchema.optional().or(z.literal('')),
     fechaFinRecurrencia: DateStringSchema.optional().or(z.literal('')),
     reemplazaReservaId: z.string().min(1).max(128).optional(),
@@ -136,10 +166,34 @@ export const ReservationSchema = z
     tipoPrestamo: z.string().max(120).optional(),
     unidadMunicipal: z.string().max(200).optional(),
     domicilio: z.string().max(300, 'El domicilio excede el máximo de 300 caracteres.').optional(),
-    createdAt: z.string().optional(),
-    updatedAt: z.string().optional()
+    claveAutorizacion: z.string().max(200).optional(),
+    claveAutorizacionFeriado: z.string().max(200).optional(),
+    autorizadoPor: z.string().max(200).optional(),
+    actoAutorizaUso: z.string().max(500).optional(),
+    normativaUsoAplicable: z.string().max(500).optional(),
+    fundamentoGratuidad: z.string().max(1000).optional(),
+    delegacionFacultades: z.string().max(500).optional(),
+    solicitudEliminacion: z.object({
+      solicitadoPor: z.string().max(200),
+      solicitadoPorNombre: z.string().max(200).optional(),
+      solicitadoPorRol: z.string().max(100).optional(),
+      fechaSolicitud: z.string().max(64),
+      motivo: z.string().max(2000).optional(),
+      esSerie: z.boolean().optional(),
+      alcance: z.enum(['single', 'future', 'series']).optional(),
+      fechaDesde: z.string().max(32).optional(),
+      seleccion: z.array(z.object({ id: z.string().max(128), version: z.number().int() }).strip()).max(500).optional(),
+      serieId: z.string().max(200).optional(),
+      aprobada: z.boolean().optional(),
+    }).strip().optional(),
+    createdAt: z.string().max(64).optional(),
+    updatedAt: z.string().max(64).optional(),
+    createdBy: z.string().max(200).optional(),
+    version: z.number().int().min(0).optional(),
+    restoredStateVersion: z.number().int().min(0).optional(),
+    lastOperationId: z.string().max(200).optional(),
   })
-  .passthrough()
+  .strip()
   .superRefine((data, ctx) => {
     const year = Number((data.fecha || '').slice(0, 4));
     if (year < MIN_OPERATIONAL_YEAR || year > MAX_OPERATIONAL_YEAR) {

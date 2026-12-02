@@ -121,7 +121,8 @@ if (!messaging) {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const targetUrl = event.notification.data?.url || '/';
+  const rawUrl = event.notification.data?.url;
+  const targetUrl = typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//') && !rawUrl.includes('\\') ? rawUrl : '/';
   const targetView = event.notification.data?.view || 'calendar';
   const reservationId = event.notification.data?.reservationId || '';
 

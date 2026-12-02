@@ -7,6 +7,7 @@ import {
 import { getDb } from "../firebase/config";
 import { AUTH_SESSION_ID_KEY, SESSION_CREDENTIAL_STORAGE_KEY, SESSION_TOKEN_STORAGE_KEY, bindBrowserSession,
   hasBrowserSessionChanged, readBrowserSessionToken, releaseBrowserSession, storeBrowserSessionToken } from './browserSession';
+import { clearSensitiveIndexedDbCaches } from '../utils/indexedDbStorage';
 export { hasBrowserSessionChanged } from './browserSession';
 
 export interface AuthUser {
@@ -736,6 +737,17 @@ export function updateStoredAuthUser(user: AuthUser): void {
   localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(user));
 }
 
+const SENSITIVE_LOCAL_CACHE_KEYS = [
+  'cc_reservas_cache_v1',
+  'reservations_cache',
+  'audit_logs_cache',
+  'cc_audit_changelog_v1',
+  'espacios_ratings_v1',
+  'espacios_backup_history_v2',
+  'espacios_gmail_dispatch_cfg',
+  'espacios_space_blocks_v1',
+] as const;
+
 export function clearAuthUser(): void {
   if (!isBrowser) return;
   const changed = hasBrowserSessionChanged();
@@ -750,9 +762,35 @@ export function clearAuthUser(): void {
       localStorage.removeItem(AUTH_SESSION_ID_KEY);
       localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
       localStorage.removeItem(SESSION_CREDENTIAL_STORAGE_KEY);
+      localStorage.removeItem(USER_ACCOUNTS_STORAGE_KEY);
+      for (const key of SENSITIVE_LOCAL_CACHE_KEYS) {
+        localStorage.removeItem(key);
+      }
+      void clearSensitiveIndexedDbCaches();
     }
     window.dispatchEvent(new Event("auth-session-changed"));
   } catch (err) {
     console.error("Error clearing auth user", err);
+  }
+}
+
+export async function logoutServerSession(): Promise<void> {
+  const token = getAuthSessionToken();
+  clearAuthUser();
+  if (!token || typeof fetch !== 'function') return;
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), 3000) : null;
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  } catch {
+    // Best-effort server token revocation; local session is already cleared.
   }
 }

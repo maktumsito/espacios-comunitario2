@@ -1,5 +1,7 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
+import { escapeHtml } from '../utils/attachmentSecurity';
 import { gmailServerRequest, waitForGmailPopup, type GmailServerStatus } from './gmailConnectionClient';
+import { readBrowserSessionToken } from './browserSession';
 import { filterDatesToDispatchWeek, isDispatchLoan } from '../utils/activityDispatchSelection';
 import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged, User, signOut } from 'firebase/auth';
 import { getDb } from '../firebase/config';
@@ -73,6 +75,7 @@ export function isGmailConnected(): boolean {
 }
 
 export async function restoreGmailConnection(): Promise<void> {
+  if (!readBrowserSessionToken()) return;
   if (restoringConnection) return restoringConnection;
   const generation = connectionGeneration;
   restoringConnection = (async () => {
@@ -698,16 +701,19 @@ export function buildRfc2822Email({
   textBody: string;
   attachments?: EmailAttachment[];
 }): string {
-  const toHeader = to.join(', ');
+  const stripHeaderCtl = (val: string) => String(val || '').replace(/[\r\n\0]+/g, ' ').trim();
+  const safeFrom = stripHeaderCtl(from);
+  const toHeader = to.map(stripHeaderCtl).filter(Boolean).join(', ');
+  const safeSubject = stripHeaderCtl(subject);
   // UTF-8 encoded subject
-  const utf8Subject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`;
+  const utf8Subject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(safeSubject)))}?=`;
 
   if (attachments && attachments.length > 0) {
     const mixedBoundary = `__mixed_${Date.now()}_${Math.random().toString(36).substring(2)}__`;
     const altBoundary = `__alt_${Date.now()}_${Math.random().toString(36).substring(2)}__`;
 
     const lines: string[] = [
-      `From: ${from}`,
+      `From: ${safeFrom}`,
       `To: ${toHeader}`,
       `Subject: ${utf8Subject}`,
       'MIME-Version: 1.0',
@@ -732,8 +738,9 @@ export function buildRfc2822Email({
     ];
 
     for (const att of attachments) {
-      const safeFilename = att.filename.replace(/"/g, '').replace(/[\r\n]/g, '');
-      const contentType = att.contentType || 'application/pdf';
+      const safeFilename = stripHeaderCtl(att.filename).replace(/["/\\]/g, '').slice(0, 150) || 'adjunto.pdf';
+      const rawType = stripHeaderCtl(att.contentType || 'application/pdf');
+      const contentType = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(rawType) ? rawType : 'application/pdf';
       lines.push(
         '',
         `--${mixedBoundary}`,
@@ -751,7 +758,7 @@ export function buildRfc2822Email({
 
   const boundary = `__boundary_${Date.now()}_${Math.random().toString(36).substring(2)}__`;
   const lines = [
-    `From: ${from}`,
+    `From: ${safeFrom}`,
     `To: ${toHeader}`,
     `Subject: ${utf8Subject}`,
     'MIME-Version: 1.0',
@@ -922,12 +929,12 @@ export function generateActivitiesEmailContent({
   <div class="container">
     <div class="header">
       <h1>Reporte de Actividades Comunitarias</h1>
-      <p>Enviado desde <strong>${senderEmail}</strong> mediante el Sistema de Gestión de Espacios</p>
+      <p>Enviado desde <strong>${escapeHtml(senderEmail)}</strong> mediante el Sistema de Gestión de Espacios</p>
       <div class="badge-count">${total} ${total === 1 ? 'actividad programada' : 'actividades programadas'}</div>
     </div>
     
     <div class="content">
-      ${customNote ? `<div class="note-box">${customNote}</div>` : ''}
+      ${customNote ? `<div class="note-box">${escapeHtml(customNote).replace(/\r?\n/g, '<br>')}</div>` : ''}
 `;
 
   sortedDates.forEach(date => {
@@ -942,7 +949,7 @@ export function generateActivitiesEmailContent({
     html += `
       <div class="date-section">
         <div class="date-header">
-          <div class="date-title">📅 ${formattedDate}</div>
+          <div class="date-title">📅 ${escapeHtml(formattedDate)}</div>
           <div class="date-count">${list.length} ${list.length === 1 ? 'actividad' : 'actividades'}</div>
         </div>
     `;
@@ -968,19 +975,19 @@ export function generateActivitiesEmailContent({
         html += `
           <tr>
             <td>
-              <span class="time-badge">${act.horaInicio} - ${act.horaFin}</span>
-              ${act.cantidadParticipantes ? `<div style="font-size: 10px; color: #64748b; margin-top: 4px;">👥 ${act.cantidadParticipantes} pers.</div>` : ''}
+              <span class="time-badge">${escapeHtml(act.horaInicio)} - ${escapeHtml(act.horaFin)}</span>
+              ${act.cantidadParticipantes ? `<div style="font-size: 10px; color: #64748b; margin-top: 4px;">👥 ${escapeHtml(act.cantidadParticipantes)} pers.</div>` : ''}
             </td>
             <td>
-              <div class="space-name">${formatDisplayTitle(act.espacio)}</div>
-              ${act.tipoPrestamo ? `<div style="font-size: 10px; color: #64748b;">${formatDisplayTitle(act.tipoPrestamo)}</div>` : ''}
+              <div class="space-name">${escapeHtml(formatDisplayTitle(act.espacio))}</div>
+              ${act.tipoPrestamo ? `<div style="font-size: 10px; color: #64748b;">${escapeHtml(formatDisplayTitle(act.tipoPrestamo))}</div>` : ''}
             </td>
             <td>
-              <div class="activity-type">${formatDisplayTitle(act.tipoActividad)}</div>
-              ${act.descripcion ? `<div class="desc-text">${formatDisplayTitle(act.descripcion)}</div>` : ''}
-              <div class="resp-text" style="margin-top: 4px;"><strong>Resp:</strong> ${formatDisplayTitle(act.responsable)}</div>
-              ${includeResponsibleContact && contactInfo ? `<div class="contact-subtext">📞 ${contactInfo}</div>` : ''}
-              ${includeObservations && act.comentarios ? `<div class="comment-box">💬 ${act.comentarios}</div>` : ''}
+              <div class="activity-type">${escapeHtml(formatDisplayTitle(act.tipoActividad))}</div>
+              ${act.descripcion ? `<div class="desc-text">${escapeHtml(formatDisplayTitle(act.descripcion))}</div>` : ''}
+              <div class="resp-text" style="margin-top: 4px;"><strong>Resp:</strong> ${escapeHtml(formatDisplayTitle(act.responsable))}</div>
+              ${includeResponsibleContact && contactInfo ? `<div class="contact-subtext">📞 ${escapeHtml(contactInfo)}</div>` : ''}
+              ${includeObservations && act.comentarios ? `<div class="comment-box">💬 ${escapeHtml(act.comentarios)}</div>` : ''}
             </td>
           </tr>
         `;

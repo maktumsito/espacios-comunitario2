@@ -33,6 +33,7 @@ import { es } from 'date-fns/locale';
 import { loadPdfLibraries } from '../utils/loadPdfLibraries';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { getChileanHolidayInfo } from '../utils/holidayUtils';
+import { escapeHtml } from '../utils/attachmentSecurity';
 
 interface PrintScheduleModalProps {
   isOpen: boolean;
@@ -405,7 +406,7 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
 </head>
 <body>
   <div class="print-toolbar no-print">
-    <span>Planilla Oficial - Centro Comunitario Diaguitas (${selectedDateStr})</span>
+    <span>Planilla Oficial - Centro Comunitario Diaguitas (${escapeHtml(selectedDateStr)})</span>
     <button onclick="window.print()">🖨️ Imprimir / Guardar como PDF</button>
   </div>
   ${reportElem.innerHTML}
@@ -653,6 +654,7 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
         window.print();
         return;
       }
+      printWin.opener = null;
       try {
         const doc = await buildPdfDocument();
         if (printWin.closed) return;
@@ -685,6 +687,7 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
         setFeedbackMessage('Por favor permite ventanas emergentes (popups) para abrir la planilla en una nueva pestaña.');
         setTimeout(() => setFeedbackMessage(null), 5000);
       } else {
+        newWin.opener = null;
         showPrintBlob(newWin, blob);
         setFeedbackMessage('Planilla abierta en una nueva pestaña.');
         setTimeout(() => setFeedbackMessage(null), 3000);

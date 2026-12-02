@@ -7,6 +7,7 @@ import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils'
 import { fetchReservationById } from '../services/reservationService';
 import { getPhoneContactActions } from '../utils/phoneUtils';
 import { getDaysUntilReservation } from '../utils/replacementReminders';
+import { isSafeMailtoEmail } from '../utils/attachmentSecurity';
 
 interface Props {
   replacement: Reservation;
@@ -125,9 +126,9 @@ export function ReplacementReminderModal({ replacement, original, pendingCount, 
                   <span>{source.telefonoContacto}</span>
                 </a>
               )}
-              {source.emailContacto && (
+              {isSafeMailtoEmail(source.emailContacto) && (
                 <a
-                  href={`mailto:${source.emailContacto}?subject=${encodeURIComponent(`Aviso de reemplazo por un día - ${formatDateDDMMYYYY(replacement.fecha)}`)}`}
+                  href={`mailto:${source.emailContacto.trim()}?subject=${encodeURIComponent(`Aviso de reemplazo por un día - ${formatDateDDMMYYYY(replacement.fecha)}`)}`}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-[11px] transition"
                   title={`Enviar correo a ${source.emailContacto}`}
                 >
@@ -173,9 +174,9 @@ export function ReplacementReminderModal({ replacement, original, pendingCount, 
                   <span>{replacement.telefonoContacto}</span>
                 </a>
               )}
-              {replacement.emailContacto && (
+              {isSafeMailtoEmail(replacement.emailContacto) && (
                 <a
-                  href={`mailto:${replacement.emailContacto}?subject=${encodeURIComponent(`Confirmación actividad de reemplazo - ${formatDateDDMMYYYY(replacement.fecha)}`)}`}
+                  href={`mailto:${replacement.emailContacto.trim()}?subject=${encodeURIComponent(`Confirmación actividad de reemplazo - ${formatDateDDMMYYYY(replacement.fecha)}`)}`}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-semibold text-[11px] transition"
                   title={`Enviar correo a ${replacement.emailContacto}`}
                 >

@@ -195,9 +195,30 @@ export async function setIndexedDbAuditLogs(entries: readonly AuditChangeLogEntr
         reject(request.error);
       };
     });
-  } catch (err) {
+    } catch (err) {
     if (isIndexedDbSupported()) {
       console.warn('Could not persist audit logs to IndexedDB:', err);
     }
+  }
+}
+
+/**
+ * Clears cached reservations and audit logs from IndexedDB on explicit logout,
+ * preserving pending operations in EspaciosComunitariosJournalDB.
+ */
+export async function clearSensitiveIndexedDbCaches(): Promise<void> {
+  if (!isIndexedDbSupported()) return;
+  try {
+    const db = await getDbInstance();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([STORE_NAME, AUDIT_STORE_NAME], 'readwrite');
+      tx.objectStore(STORE_NAME).delete(CACHE_KEY);
+      tx.objectStore(AUDIT_STORE_NAME).delete(AUDIT_CACHE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // Ignore IndexedDB unavailability during logout cleanup
   }
 }

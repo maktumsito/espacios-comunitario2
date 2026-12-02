@@ -6,7 +6,7 @@ import { APP_BUILD_INFO } from './src/buildInfo';
 import { claimDelivery, finishDelivery } from './server/deliveryLease';
 import { registerReservationApi } from './server/reservationApi';
 import { getServerDatabase, serverAuth } from './server/database';
-import { registerDataApi } from './server/dataApi';
+import { registerDataApi, manager } from './server/dataApi';
 import { isPurgeableScheduleSlot, guardedSlotCleanup } from './server/scheduleSlotCleanup';
 import { fetchDispatchReservations, fetchOldSlotPage } from './server/firestoreQueries';
 import { buildConfirmedRating, reservationEndDate } from './server/ratingValidation';
@@ -17,6 +17,9 @@ import { GmailConnection } from './server/gmailConnection';
 import { registerScheduledCheck, scheduledRetryGate } from './server/scheduledDispatch';
 import { dispatchCakeNotices } from './server/reservationCakes';
 import { selectDispatchReservations } from './src/utils/activityDispatchSelection';
+import { escapeHtml, sanitizeAttachmentFilename } from './src/utils/attachmentSecurity';
+import { SecurityAuditLogger, extractClientIp } from './server/securityAudit';
+import { requireAuthHeaderBeforeLargeBody, requireSameOriginForBrowserWrites, securityHeadersMiddleware } from './server/securityHeaders';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -60,12 +63,20 @@ function getServerDb(): Firestore | null {
   catch { return null; }
 }
 
+const securityAudit = new SecurityAuditLogger(
+  (() => {
+    try { return getServerDatabase(); }
+    catch { return null; }
+  })()
+);
+
 const gmailConnection = new GmailConnection({
   clientId: process.env.GMAIL_OAUTH_CLIENT_ID,
   clientSecret: process.env.GMAIL_OAUTH_CLIENT_SECRET,
   redirectUri: process.env.GMAIL_OAUTH_REDIRECT_URI || (process.env.APP_URL?.startsWith('http') ? process.env.APP_URL.replace(/\/$/, '') + '/api/email/gmail/callback' : undefined),
   encryptionSecret: process.env.GMAIL_TOKEN_ENCRYPTION_KEY,
   sender: 'cristianshute@gmail.com',
+  securityAudit,
   store: {
     async read() {
       const db = getServerDb();
@@ -95,7 +106,8 @@ async token => {
     return identity.email_verified === true && identity.firebase.sign_in_provider === 'google.com' ? identity.email || null : null;
   } catch { return null; }
 },
-(account, password) => migrateAccountPassword(getServerDatabase(), account, password)
+(account, password) => migrateAccountPassword(getServerDatabase(), account, password),
+securityAudit
 );
 
 // Helper to get time in America/Santiago
@@ -496,7 +508,7 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
         <div style="padding: 24px; border: 1px solid #e2e8f0; border-top: none; background-color: #ffffff; border-radius: 0 0 12px 12px;">
           <p style="font-size: 14px; margin-top: 0;">Estimados,</p>
           <p style="font-size: 13px; color: #334155;">
-            Se remite el consolidado de actividades programadas para las siguientes fechas: <strong>${formattedDatesList}</strong> (Total: <strong>${totalActivities} actividad(es) / préstamo(s)</strong> coordinados según filtro: <em>${filterDescription}</em>).
+            Se remite el consolidado de actividades programadas para las siguientes fechas: <strong>${escapeHtml(formattedDatesList)}</strong> (Total: <strong>${totalActivities} actividad(es) / préstamo(s)</strong> coordinados según filtro: <em>${escapeHtml(filterDescription)}</em>).
           </p>
 
           <div style="margin: 20px 0; padding: 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
@@ -507,7 +519,7 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
               Con el fin de facilitar la impresión diaria en portería y administración, se ha generado y adjuntado <strong>una planilla PDF separada por cada día</strong>:
             </p>
             <ul style="margin: 0; padding-left: 20px; font-size: 12px; color: #166534;">
-              ${attachments.map(att => `<li style="margin-bottom: 4px;"><strong>${att.filename}</strong> (formato vectorizado en hoja de 8.5" × 13" horizontal listo para imprimir)</li>`).join('')}
+              ${attachments.map(att => `<li style="margin-bottom: 4px;"><strong>${escapeHtml(att.filename)}</strong> (formato vectorizado en hoja de 8.5" × 13" horizontal listo para imprimir)</li>`).join('')}
             </ul>
           </div>
 
@@ -714,9 +726,15 @@ function startBackgroundScheduler() {
 // Start Express Application
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  const isCompiledBundleCheck = (typeof __filename !== 'undefined' && __filename.includes('server.cjs')) ||
+    (typeof __dirname !== 'undefined' && __dirname.includes('dist'));
+  const isProdMode = process.env.NODE_ENV === 'production' || isCompiledBundleCheck;
+  app.use(securityHeadersMiddleware({ isProduction }));
+  app.use(requireSameOriginForBrowserWrites());
   const largeJson = express.json({ limit: '50mb' });
-  app.use(['/api/backups', '/api/data/write', '/api/reservations/commit', '/api/email/send'], largeJson);
+  app.use(['/api/backups', '/api/data/write', '/api/reservations/commit', '/api/email/send'], requireAuthHeaderBeforeLargeBody, largeJson);
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ limit: '2mb', extended: true }));
 
@@ -768,20 +786,37 @@ async function startServer() {
       .select('username', 'name', 'role', 'initials', 'avatarColor').get();
     return snapshot.docs.map(doc => doc.data() as UserAccount);
   });
-  const stopDataApi = registerDataApi(app, getServerDatabase(), appSessions);
-  registerReservationApi(app, getServerDatabase(), appSessions);
+  const stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
+  registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
   registerRequestAiApi(app, appSessions);
-  registerBackupApi(app, getServerDatabase(), appSessions);
+  registerBackupApi(app, getServerDatabase(), appSessions, securityAudit);
   registerBackupMaintenanceApi(app, getServerDatabase(), appSessions, () => purgeExpiredSlotsServer.status());
   const requireAuth = appSessions.requireAuth;
+  const requireManagerMiddleware: express.RequestHandler = (req, res, next) => {
+    const user = (req as any).user;
+    if (!user || !manager(user)) {
+      void securityAudit.log({
+        eventType: 'ACCESS_DENIED',
+        actor: user?.username || 'anonymous',
+        actorRole: user?.role,
+        target: req.path,
+        outcome: 'denied',
+        ip: extractClientIp(req),
+        correlationId: (req as any).correlationId,
+      });
+      res.status(403).json({ success: false, error: 'Esta operación requiere un Administrador o Coordinador.' });
+      return;
+    }
+    next();
+  };
   if (!localTestMode) gmailConnection.register(app, (req, res, next) => {
-    void requireAuth(req, res, () => requireReservationWriter(req, res, next));
-  });
+    void requireAuth(req, res, () => requireManagerMiddleware(req, res, next));
+  }, requireAuth);
 
-  app.post('/api/email/send', requireAuth, requireReservationWriter, async (req, res) => {
+  app.post('/api/email/send', requireAuth, requireManagerMiddleware, async (req, res) => {
     try {
       const user = (req as any).user;
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = extractClientIp(req);
       const rateLimitKey = `${user?.u || clientIp}`;
 
       if (!checkEmailRateLimit(rateLimitKey)) {
@@ -792,29 +827,73 @@ async function startServer() {
       }
 
       const { to, subject, bodyText, html, purpose } = req.body;
-      if (!to || !subject || !bodyText) {
+      if (!to || !subject || !bodyText || typeof subject !== 'string' || typeof bodyText !== 'string') {
         return res.status(400).json({ error: 'Missing required fields: to, subject, bodyText' });
+      }
+      if (html !== undefined && typeof html !== 'string') {
+        return res.status(400).json({ error: 'Formato HTML de correo inválido.' });
       }
 
       // Security check: validate recipient addresses to prevent open relay / arbitrary external spamming
-      const recipientList = (Array.isArray(to) ? to : [to]).map((t: string) => String(t).trim().toLowerCase());
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const rawList = Array.isArray(to) ? to : [to];
+      if (rawList.length === 0 || rawList.length > 25) {
+        return res.status(400).json({ success: false, error: 'Indica entre 1 y 25 destinatarios válidos.' });
+      }
+      const recipientList = [...new Set(rawList.map((t: unknown) => String(t).trim().toLowerCase()))];
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
       for (const email of recipientList) {
-        if (!emailRegex.test(email)) {
+        if (/[\r\n\0]/.test(email) || email.length > 254 || !emailRegex.test(email)) {
           return res.status(400).json({ success: false, error: `Dirección de correo inválida: ${email}` });
         }
       }
 
-      const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : undefined;
+      let attachments: EmailAttachmentServer[] | undefined;
+      if (req.body.attachments !== undefined) {
+        if (!Array.isArray(req.body.attachments) || req.body.attachments.length > 10) {
+          return res.status(400).json({ success: false, error: 'Máximo 10 archivos adjuntos permitidos.' });
+        }
+        let totalBase64Bytes = 0;
+        attachments = [];
+        for (const att of req.body.attachments) {
+          if (!att || typeof att !== 'object' || typeof att.content !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(att.content)) {
+            return res.status(400).json({ success: false, error: 'Adjunto de correo inválido.' });
+          }
+          totalBase64Bytes += att.content.length;
+          if (totalBase64Bytes > 12_000_000) {
+            return res.status(413).json({ success: false, error: 'Los adjuntos superan el límite permitido.' });
+          }
+          const contentType = String(att.contentType || 'application/pdf').trim().toLowerCase();
+          if (contentType !== 'application/pdf') {
+            return res.status(400).json({ success: false, error: 'Solo se permiten planillas PDF adjuntas.' });
+          }
+          attachments.push({
+            filename: sanitizeAttachmentFilename(att.filename || 'planilla.pdf').slice(0, 150),
+            content: att.content.replace(/\s+/g, ''),
+            contentType: 'application/pdf',
+          });
+        }
+      }
 
+      const cleanSubject = subject.replace(/[\r\n\0]+/g, ' ').trim().slice(0, 200);
       const result = await sendEmailServer({
         to: recipientList,
-        subject: String(subject).slice(0, 200),
-        bodyText: String(bodyText).slice(0, 10000),
-        html: html ? String(html).slice(0, 50000) : undefined,
-        purpose: purpose || 'authenticated_request',
+        subject: cleanSubject,
+        bodyText: bodyText.slice(0, 10000),
+        html: html ? html.slice(0, 50000) : undefined,
+        purpose: typeof purpose === 'string' ? purpose.slice(0, 80) : 'authenticated_request',
         gmailAccessToken: gmailConnection.sessionAccessToken(req),
         attachments
+      });
+
+      void securityAudit.log({
+        eventType: 'EMAIL_SENT',
+        actor: user?.username || 'unknown',
+        actorRole: user?.role,
+        target: `${recipientList.length} destinatario(s)`,
+        outcome: result.success ? 'success' : 'failure',
+        ip: clientIp,
+        correlationId: (req as any).correlationId,
+        details: { purpose: typeof purpose === 'string' ? purpose.slice(0, 80) : 'authenticated_request', subject: cleanSubject, mode: result.mode },
       });
 
       if (result.reauthorize) gmailConnection.clearSession(res);
@@ -835,7 +914,7 @@ async function startServer() {
     return scheduled.value;
   });
 
-  app.post('/api/email/trigger-scheduled', requireAuth, requireReservationWriter, async (req, res) => {
+  app.post('/api/email/trigger-scheduled', requireAuth, requireManagerMiddleware, async (req, res) => {
     try {
       const force = req.body?.force !== false;
       const result = await executeScheduledDispatchServer(force);
@@ -862,10 +941,10 @@ async function startServer() {
       }
 
       const reservationId = String(rating.reservaId || rating.reservationId || reservation?.id || '').trim();
-      if (!reservationId) {
+      if (!/^[\w-]{1,128}$/.test(reservationId)) {
         return res.status(400).json({
           success: false,
-          error: 'Identificador de reserva (reservaId) obligatorio para emitir una evaluación.'
+          error: 'Identificador de reserva (reservaId) inválido o ausente para emitir una evaluación.'
         });
       }
 
@@ -924,7 +1003,10 @@ async function startServer() {
       }
 
       // Sanitizar payload estricto y garantizar unicidad transaccional por reservationId
-      const requestedRatingId = String(rating.id || `calif_${crypto.randomUUID().slice(0, 12)}`).trim().slice(0, 128);
+      const rawRatingId = String(rating.id || '').trim();
+      const requestedRatingId = /^[\w-]{1,128}$/.test(rawRatingId)
+        ? rawRatingId
+        : `calif_${crypto.randomUUID().slice(0, 12)}`;
       const actorName = String((req as any).user?.u || 'Administrador').slice(0, 100);
       const nowIso = new Date().toISOString();
 
@@ -939,6 +1021,16 @@ async function startServer() {
           );
           const existingSnap = await tx.get(existingQuery);
           const canonicalId = !existingSnap.empty ? existingSnap.docs[0].id : requestedRatingId;
+          if (existingSnap.empty && rawRatingId && /^[\w-]{1,128}$/.test(rawRatingId)) {
+            const targetSnap = await tx.get(doc(db, 'calificaciones_espacios', canonicalId));
+            if (targetSnap.exists()) {
+              const targetData = targetSnap.data() as any;
+              const targetResId = targetData?.reservaId || targetData?.reservationId;
+              if (targetResId && targetResId !== reservationId) {
+                throw Object.assign(new Error('No puedes sobrescribir una calificación perteneciente a otra reserva.'), { status: 409 });
+              }
+            }
+          }
           const existingCreatedAt = !existingSnap.empty ? existingSnap.docs[0].data()?.createdAt : undefined;
           const canonicalRating = buildConfirmedRating(
             rating,
@@ -960,6 +1052,9 @@ async function startServer() {
         rating: cleanRating
       });
     } catch (e: any) {
+      if (e?.status === 409) {
+        return res.status(409).json({ success: false, error: e.message });
+      }
       console.error('[Server] Error validating rating:', e);
       return res.status(500).json({ success: false, error: e?.message || 'Error validando calificación' });
     }
@@ -968,7 +1063,7 @@ async function startServer() {
   // -------------------------------------------------------------
   // ADMIN CLEANUP & MAINTENANCE API (Executed safely from backend)
   // -------------------------------------------------------------
-  app.post('/api/admin/purge-expired-slots', requireAuth, requireReservationWriter, async (req, res) => {
+  app.post('/api/admin/purge-expired-slots', requireAuth, requireManagerMiddleware, async (req, res) => {
     try {
       const daysOld = Number(req.body?.daysOld) || 30;
       const result = await purgeExpiredSlotsServer(daysOld);
@@ -990,9 +1085,9 @@ async function startServer() {
     ? path.join(__dirname, '..', 'dist')
     : path.join(process.cwd(), 'dist');
 
-  const isCompiledBundle = (typeof __filename !== 'undefined' && __filename.includes('server.cjs')) ||
+  const isCompiledBundleCheck = (typeof __filename !== 'undefined' && __filename.includes('server.cjs')) ||
     (typeof __dirname !== 'undefined' && __dirname.includes('dist'));
-  const isProduction = process.env.NODE_ENV === 'production' || isCompiledBundle;
+  const isProdMode = process.env.NODE_ENV === 'production' || isCompiledBundleCheck;
 
   // Service Workers explicit MIME-type + no-cache routing (works in both dist/ and public/)
   const serveServiceWorker = (filename: string) => (_req: express.Request, res: express.Response) => {
@@ -1010,7 +1105,7 @@ async function startServer() {
   app.get('/firebase-messaging-sw.js', serveServiceWorker('firebase-messaging-sw.js'));
   app.get('/sw.js', serveServiceWorker('sw.js'));
 
-  if (isProduction) {
+  if (isProdMode) {
     registerPublicFiles(app, distPath);
     app.get('*', (req, res) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
@@ -1039,7 +1134,7 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Server] Background server running on http://0.0.0.0:${PORT} (mode: ${isProduction ? 'production' : 'development'})`);
+    console.log(`[Server] Background server running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'})`);
     console.log(`[Server] Chile Time: ${getSantiagoTime().dateStr} ${getSantiagoTime().timeFormatted}`);
     startBackgroundScheduler();
   });

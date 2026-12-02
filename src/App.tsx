@@ -157,6 +157,7 @@ import {
   getAuthSessionToken,
   updateStoredAuthUser,
   clearAuthUser,
+  logoutServerSession,
   getAllAuthorizedUsers,
   isCoordinatorOrAdmin,
   userCanCreateReservations,
@@ -970,7 +971,7 @@ export default function App() {
     if (closingSession.current) return;
     closingSession.current = true;
     editorLoadRequest.current++;
-    clearAuthUser();
+    void logoutServerSession();
     setCurrentUser(null);
     setPendingAuthAction(null);
     pendingSeriesMove?.resolve(false);
@@ -1226,7 +1227,7 @@ export default function App() {
           setIsAuditLogOpen(true);
         }}
         onOpenPrintModal={() => setIsGlobalPrintModalOpen(true)}
-        onOpenGmailDispatch={() => openGmailDispatchModal()}
+        onOpenGmailDispatch={isCoordinatorOrAdmin(currentUser) ? () => openGmailDispatchModal() : undefined}
         onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
         unreadNotificationsCount={unreadNotificationsCount}
         pendingDeletionsCount={pendingReservations.length}
@@ -2492,7 +2493,7 @@ export default function App() {
             onNewReservation={() => openCreateModal({ date: format(selectedDailyDate || new Date(), 'yyyy-MM-dd') })}
             onOpenAvailability={() => setIsSpaceAvailabilityOpen(true)}
             onOpenPrintModal={() => setIsGlobalPrintModalOpen(true)}
-            onOpenGmailDispatch={() => openGmailDispatchModal()}
+            onOpenGmailDispatch={isCoordinatorOrAdmin(currentUser) ? () => openGmailDispatchModal() : undefined}
             onOpenAuditLog={() => {
               if (!isCoordinatorOrAdmin(currentUser)) {
                 triggerSyncToast('El sistema de restauración de cambios está disponible únicamente para Administradores y Coordinadores.', 'warning');

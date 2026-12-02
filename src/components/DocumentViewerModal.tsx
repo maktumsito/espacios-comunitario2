@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BaseModal } from './common/BaseModal';
 import {
   X,
@@ -9,9 +9,12 @@ import {
   RotateCw,
   FileText,
   Image as ImageIcon,
-  CheckCircle2
+  CheckCircle2,
+  ShieldAlert
 } from 'lucide-react';
 import { CommitmentLetterAttachment } from '../types';
+import { dataUrlToSafeBlob, isSafeAttachmentDataUrl, sanitizeAttachmentFilename } from '../utils/attachmentSecurity';
+import { showPrintBlob } from '../utils/printWindow';
 
 interface DocumentViewerModalProps {
   isOpen: boolean;
@@ -31,10 +34,26 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   const [zoom, setZoom] = useState<number>(100);
   const [rotation, setRotation] = useState<number>(0);
 
+  const safeDataUrl = attachment && isSafeAttachmentDataUrl(attachment.dataUrl) ? attachment.dataUrl : null;
+  const safeBlob = useMemo(() => (safeDataUrl ? dataUrlToSafeBlob(safeDataUrl) : null), [safeDataUrl]);
+  const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !safeBlob) {
+      setPreviewObjectUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(safeBlob);
+    setPreviewObjectUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [isOpen, safeBlob]);
+
   if (!isOpen || !attachment) return null;
 
-  const isPdf = attachment.type.includes('pdf') || attachment.name.toLowerCase().endsWith('.pdf');
-  const isImage = attachment.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(attachment.name);
+  const isPdf = (attachment.type.includes('pdf') || attachment.name.toLowerCase().endsWith('.pdf')) && (!safeBlob || safeBlob.type === 'application/pdf');
+  const isImage = (attachment.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(attachment.name)) && (!safeBlob || safeBlob.type.startsWith('image/'));
 
   const formatFileSize = (bytes: number) => {
     if (!bytes) return '0 KB';
@@ -48,40 +67,23 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   const handleRotate = () => setRotation((prev) => (prev + 90) % 360);
 
   const handleDownload = () => {
+    if (!safeBlob) return;
+    const url = URL.createObjectURL(safeBlob);
     const link = document.createElement('a');
-    link.href = attachment.dataUrl;
-    link.download = attachment.name || 'Carta_Compromiso_Firmada.pdf';
+    link.href = url;
+    link.download = sanitizeAttachmentFilename(attachment.name || 'Carta_Compromiso_Firmada.pdf');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handlePrint = () => {
-    if (isImage) {
-      const printWin = window.open('', '_blank');
-      if (printWin) {
-        printWin.document.write(`
-          <html>
-            <head>
-              <title>${title} - ${attachment.name}</title>
-              <style>
-                body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #fff; }
-                img { max-width: 95%; max-height: 95vh; object-fit: contain; }
-              </style>
-            </head>
-            <body>
-              <img src="${attachment.dataUrl}" onload="window.print();window.close();" />
-            </body>
-          </html>
-        `);
-        printWin.document.close();
-      }
-    } else {
-      // For PDF or other formats
-      const printWin = window.open(attachment.dataUrl, '_blank');
-      if (printWin) {
-        printWin.focus();
-      }
+    if (!safeBlob) return;
+    const printWin = window.open('about:blank', '_blank');
+    if (printWin) {
+      printWin.opener = null;
+      showPrintBlob(printWin, safeBlob);
     }
   };
 
@@ -210,10 +212,16 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     >
       {/* Viewer Body */}
       <div className="flex-1 bg-slate-950/60 p-2 sm:p-4 overflow-auto flex items-center justify-center relative select-none">
-        {isPdf ? (
+        {!safeBlob || !previewObjectUrl ? (
+          <div className="text-center p-8 space-y-3 bg-slate-900 rounded-2xl border border-rose-500/40 text-slate-300 max-w-md">
+            <ShieldAlert className="w-14 h-14 text-rose-400 mx-auto" />
+            <p className="text-sm font-bold text-white">Documento bloqueado por verificación de seguridad</p>
+            <p className="text-xs text-slate-400">El archivo adjunto no corresponde a un documento PDF o imagen válida.</p>
+          </div>
+        ) : isPdf ? (
           <div className="w-full h-full rounded-2xl overflow-hidden bg-slate-800 border border-slate-700 flex flex-col">
             <iframe
-              src={`${attachment.dataUrl}#toolbar=1&navpanes=0&scrollbar=1`}
+              src={`${previewObjectUrl}#toolbar=1&navpanes=0&scrollbar=1`}
               className="w-full h-full border-0 rounded-2xl bg-white"
               title="Vista previa del documento PDF"
             />
@@ -221,8 +229,8 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         ) : isImage ? (
           <div className="w-full h-full flex items-center justify-center overflow-auto p-4">
             <img
-              src={attachment.dataUrl}
-              alt={attachment.name || 'Carta de compromiso escaneada'}
+              src={previewObjectUrl}
+              alt={sanitizeAttachmentFilename(attachment.name) || 'Carta de compromiso escaneada'}
               style={{
                 transform: `scale(${zoom / 100}) rotate(${rotation}deg)`,
                 transition: 'transform 0.15s ease-out',

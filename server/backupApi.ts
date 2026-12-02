@@ -12,6 +12,7 @@ import {
 } from "./dataApi";
 import { validateBackupRecord } from "../src/utils/backupIntegrity";
 import { isReservationPermissionAdmin, RESERVATION_PERMISSION_ADMIN_USERNAME } from '../src/utils/userPermissions';
+import { extractClientIp, type SecurityAuditLogger } from "./securityAudit";
 
 /** Catalog/profile restoration is atomic and preserves credentials, private
  * configuration and append-only audit history. Large restores fail before the
@@ -84,18 +85,33 @@ async function prepareEntities(
     ["configuracion_sistema/tipos_actividad", { data: d.tiposActividad }],
     ["configuracion_sistema/equipamiento", { items: d.equipamiento }],
   ];
+  const allowedBackupUserFields = [
+    "name",
+    "role",
+    "initials",
+    "avatarColor",
+    "email",
+    "phone",
+    "isCustom",
+    "isMasterAdmin",
+    "canCreateReservations",
+    "canEditReservations",
+    "canDeleteReservations",
+    "createdAt",
+  ] as const;
   for (const u of d.usuarios) {
     const existing = accounts.get(accountId(u.username))!;
-    const {
-      passwordHash: _password,
-      password: _plain,
-      sessionVersion: _version,
-      ...profile
-    } = u;
+    const profile = Object.fromEntries(
+      allowedBackupUserFields
+        .filter((k) => u[k] !== undefined)
+        .map((k) => [k, u[k]]),
+    );
     candidateWrites.push([
       `usuarios_sistema/${accountId(u.username)}`,
       {
+        ...existing,
         ...profile,
+        username: existing.username,
         ...Object.fromEntries(['canCreateReservations', 'canEditReservations', 'canDeleteReservations']
           .filter(key => existing[key] !== undefined && profile[key] === undefined)
           .map(key => [key, existing[key]])),
@@ -104,10 +120,19 @@ async function prepareEntities(
       },
     ]);
   }
-  for (const rating of d.calificaciones)
+  const safeDocId = (id: unknown) => typeof id === 'string' && /^[\w-]{1,128}$/.test(id);
+  for (const rating of d.calificaciones) {
+    if (!rating || typeof rating !== 'object' || Array.isArray(rating) || !safeDocId(rating.id)) {
+      throw new ApiFailure(400, "Identificador de calificación inválido en respaldo.");
+    }
     candidateWrites.push([`calificaciones_espacios/${rating.id}`, rating]);
-  for (const block of d.bloqueos || [])
+  }
+  for (const block of d.bloqueos || []) {
+    if (!block || typeof block !== 'object' || Array.isArray(block) || !safeDocId(block.id)) {
+      throw new ApiFailure(400, "Identificador de bloqueo inválido en respaldo.");
+    }
     candidateWrites.push([`bloqueos_espacios/${block.id}`, block]);
+  }
   const targetPaths = new Set(candidateWrites.map((w) => w[0]));
   const existingByPath = new Map<string, any>();
   for (const snap of snapshots) {
@@ -140,6 +165,7 @@ export function registerBackupApi(
   app: Express,
   db: Firestore,
   sessions: AppSessions,
+  securityAudit?: SecurityAuditLogger,
 ) {
   for (const stage of ["validate", "entities"])
     app.post(
@@ -175,6 +201,16 @@ export function registerBackupApi(
               deletes.forEach((ref) => tx.delete(ref));
               writes.forEach(([path, data]) => tx.set(db.doc(path), data));
             }
+          });
+          void securityAudit?.log({
+            eventType: stage === 'entities' ? 'BACKUP_RESTORED' : 'BACKUP_RESTORE_VALIDATED',
+            actor: actor.username,
+            actorRole: actor.role,
+            target: String(record?.id || 'manual_backup').slice(0, 128),
+            outcome: 'success',
+            ip: extractClientIp(req),
+            correlationId: (req as any).correlationId,
+            details: { totalReservas: record?.totalReservas },
           });
           res.json({ success: true });
         } catch (error) {

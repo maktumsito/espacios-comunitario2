@@ -2044,9 +2044,11 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
               </div>
 
               <div className="border border-slate-300 rounded-xl overflow-hidden bg-white shadow-inner">
-                <div
-                  className="p-4 overflow-x-auto"
-                  dangerouslySetInnerHTML={{ __html: emailContent.html }}
+                <iframe
+                  title="Vista previa segura del correo"
+                  sandbox=""
+                  srcDoc={emailContent.html}
+                  className="w-full min-h-[420px] border-0 bg-white"
                 />
               </div>
             </div>

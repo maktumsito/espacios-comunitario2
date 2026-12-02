@@ -3,6 +3,7 @@ import type { Express, Request, Response } from "express";
 import type { Firestore } from "firebase-admin/firestore";
 import { randomUUID, createHash } from "node:crypto";
 import type { AppSessions } from "./appSession";
+import { extractClientIp, type SecurityAuditLogger } from "./securityAudit";
 import {
   accountId,
   ApiFailure,
@@ -490,6 +491,7 @@ export function registerReservationApi(
   app: Express,
   db: Firestore,
   sessions: AppSessions,
+  securityAudit?: SecurityAuditLogger,
 ) {
   registerDistributionPlanningApi(app, db, sessions);
   app.post(
@@ -504,8 +506,10 @@ export function registerReservationApi(
           !group ||
           !/^SER_[\w-]{1,150}$/.test(group.seriesId) ||
           !Array.isArray(group.reservations) ||
+          group.reservations.length === 0 ||
+          group.reservations.length > 500 ||
           group.reservations.some(
-            (r: any) => typeof r.id !== "string" || r.id.includes("/"),
+            (r: any) => typeof r?.id !== "string" || !/^[\w-]{1,128}$/.test(r.id),
           )
         )
           throw new ApiFailure(400, "Grupo no válido.");
@@ -683,6 +687,18 @@ export function registerReservationApi(
           targets,
           options,
         );
+        if ((options.deletedIds?.length || 0) >= 20) {
+          void securityAudit?.log({
+            eventType: 'MASS_DELETION',
+            actor: actor.username,
+            actorRole: actor.role,
+            target: options.operationId,
+            outcome: 'success',
+            ip: extractClientIp(req),
+            correlationId: (req as any).correlationId,
+            details: { deletedCount: result.deletedIds?.length || options.deletedIds?.length },
+          });
+        }
         reply({
           success: true,
           result,
@@ -708,7 +724,7 @@ export function registerReservationApi(
         );
       const action = req.body.action;
       if (
-        !["BACKUP_CREATED", "BACKUP_RESTORED", "SYSTEM_SYNC"].includes(action)
+        !["BACKUP_CREATED", "BACKUP_RESTORED", "SYSTEM_SYNC", "DATA_EXPORTED"].includes(action)
       )
         throw new ApiFailure(400, "Acción no válida.");
       const id = `AUDIT_META_${randomUUID()}`,
@@ -723,6 +739,18 @@ export function registerReservationApi(
           isReverted: false,
         };
       await db.doc(`audit_logs/${id}`).set(entry);
+      if (action === "DATA_EXPORTED") {
+        void securityAudit?.log({
+          eventType: 'DATA_EXPORTED',
+          actor: actor.username,
+          actorRole: actor.role,
+          target: entry.reservaId || 'csv_export',
+          outcome: 'success',
+          ip: extractClientIp(req),
+          correlationId: (req as any).correlationId,
+          details: { description: entry.description },
+        });
+      }
       res.json({ success: true, entry });
     } catch (error) {
       apiError(res, error);

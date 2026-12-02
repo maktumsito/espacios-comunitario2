@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
+import { z } from "zod";
 import type { AppSessions } from "./appSession";
 import { hashPassword, publicProfile, verifyPassword } from "./passwords";
 import { defaultNewUserPermissions, isReservationPermissionAdmin, reservationPermission, reservationPermissionKeys, RESERVATION_PERMISSION_ADMIN_USERNAME } from '../src/utils/userPermissions';
@@ -12,6 +13,8 @@ import {
   claimScheduledBackup,
   finishScheduledBackup,
 } from "../src/services/backupScheduleCoordinator";
+import { SlidingWindowRateLimiter } from "./rateLimiter";
+import { extractClientIp, type SecurityAuditLogger } from "./securityAudit";
 
 const gzipAsync = promisify(gzip);
 
@@ -189,6 +192,20 @@ function records(snapshot: any, path: string, light = false) {
       ]
     : snapshot.docs.map((d: any) => ({ id: d.id, data: sanitize(d.data()) }));
 }
+function projectUserDocsForCaller(docs: any[], path: string, user: any) {
+  if (!path.startsWith("usuarios_sistema") || manager(user)) return docs;
+  const selfUsername = String(user?.username || "").trim().toLowerCase();
+  return docs.map((entry: any) => {
+    if (!entry?.data) return entry;
+    const uname = String(entry.data.username || "").trim().toLowerCase();
+    if (uname === selfUsername) return entry;
+    const { username, name, role, initials, avatarColor } = entry.data;
+    return {
+      ...entry,
+      data: { username, name, role, initials, avatarColor, passwordHash: "" },
+    };
+  });
+}
 export function apiError(res: Response, error: any) {
   if (res.headersSent) return res.end();
   res.status(error instanceof ApiFailure ? error.status : 503).json({
@@ -330,12 +347,65 @@ function stripVolatileTimestamps(val: any): any {
   return out;
 }
 
+const backupClaimConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  intervalDays: z.number().int().min(1).max(365).optional(),
+  lastBackupDate: z.string().max(32).optional(),
+  lastBackupTimestamp: z.number().nonnegative().optional(),
+  lastBackupId: z.string().max(180).optional(),
+  autoDownloadJson: z.boolean().optional(),
+  notificarEnCampana: z.boolean().optional(),
+}).strip();
+
+const backupFinishSchema = z.object({
+  claim: z.object({
+    config: backupClaimConfigSchema.optional(),
+    owner: z.string().max(128).optional(),
+    busy: z.boolean(),
+  }).strip(),
+  backup: z.object({
+    id: z.string().regex(/^[\w-]{1,180}$/),
+    fecha: z.string().max(32),
+    timestamp: z.string().max(64),
+  }).strip().optional(),
+}).strip();
+
+const fcmNotificationWriteSchema = z.object({
+  id: z.string().regex(/^[\w-]{1,180}$/).optional(),
+  type: z.enum(['important', 'conflict', 'holiday', 'system', 'replacement']),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(1000),
+  reservationId: z.string().max(180).optional(),
+  spaceName: z.string().max(150).optional(),
+  targetDate: z.string().max(32).optional(),
+  view: z.string().max(64).optional(),
+  createdAt: z.string().max(64),
+  createdBy: z.string().max(150).optional(),
+  originDeviceId: z.string().max(128).optional(),
+}).strip();
+
+const fcmTokenWriteSchema = z.object({
+  id: z.string().max(180).optional(),
+  token: z.string().min(1).max(500),
+  deviceId: z.string().min(1).max(128),
+  platform: z.enum(['Android', 'iOS', 'Desktop', 'Mobile']).optional(),
+  browser: z.string().max(64).optional(),
+  userAgent: z.string().max(500).optional(),
+  username: z.string().max(150).optional(),
+  registeredAt: z.string().max(64).optional(),
+  lastActive: z.string().max(64).optional(),
+  notifyImportant: z.boolean().optional(),
+  notifyTopamiento: z.boolean().optional(),
+}).strip();
+
 export function registerDataApi(
   app: Express,
   db: Firestore,
   sessions: AppSessions,
+  securityAudit?: SecurityAuditLogger,
 ) {
   registerInventoryApi(app, db, sessions);
+  const readLimiter = new SlidingWindowRateLimiter(5000);
   const VIEW_IDLE_TTL_MS = 300000;
   const HTTP_VIEW_WAIT_MS = 22_000;
   const VIEW_INIT_TIMEOUT_MS = 60_000;
@@ -349,6 +419,7 @@ export function registerDataApi(
       historyBytes: number;
       cachedListenBuffer?: { version: string; content: Buffer; gzip?: Promise<Buffer> };
       lastUse: number;
+      owners: Set<string>;
       stop: () => void;
       ready: Promise<void>;
       failReady?: (error: any) => void;
@@ -371,10 +442,17 @@ export function registerDataApi(
     "/api/data/read",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const ref = reference(db, req.body, (req as any).user);
+      const user = (req as any).user;
+      const readLimit = readLimiter.check(`read:${user.username}`, 120, 60_000);
+      if (!readLimit.allowed) {
+        res.set('Retry-After', String(readLimit.retryAfterSeconds));
+        throw new ApiFailure(429, "Demasiadas lecturas en poco tiempo. Espera un momento.");
+      }
+      const ref = reference(db, req.body, user);
       const snapshot = await ref.get();
+      const docs = projectUserDocsForCaller(records(snapshot, req.body.path), req.body.path, user);
       const content = Buffer.from(
-        JSON.stringify({ success: true, docs: records(snapshot, req.body.path) }),
+        JSON.stringify({ success: true, docs }),
       );
       res.set({
         "Cache-Control": "no-store",
@@ -397,8 +475,13 @@ export function registerDataApi(
           disposeView(id, v, new ApiFailure(503, "La vista expiró antes de recibir datos."));
         }
       let view = views.get(key);
+      const username = String(user?.username || "");
       if (!view) {
-        if (views.size >= 100)
+        let userViewCount = 0;
+        for (const existing of views.values()) {
+          if (existing.owners.has(username)) userViewCount++;
+        }
+        if (userViewCount >= 25 || views.size >= 100)
           throw new ApiFailure(
             429,
             "Hay demasiadas consultas activas. Cierra vistas y vuelve a intentar.",
@@ -414,6 +497,7 @@ export function registerDataApi(
           historyBytes: 2,
           version: "",
           lastUse: Date.now(),
+          owners: new Set([username]),
           stop: () => {},
           ready: new Promise<void>((r, j) => {
             ready = () => {
@@ -484,6 +568,8 @@ export function registerDataApi(
           },
         );
         current.stop = () => { clearTimeout(readyTimer); unsubscribe(); };
+      } else {
+        view.owners.add(username);
       }
       view.lastUse = Date.now();
       let waitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -502,7 +588,7 @@ export function registerDataApi(
             for (const id of change.removedIds) { upserts.delete(id); removed.add(id); }
             for (const doc of change.upserts) { removed.delete(doc.id); upserts.set(doc.id, doc); }
           }
-          const delta = { baseVersion: body.version, upserts: [...upserts.values()], removedIds: [...removed],
+          const delta = { baseVersion: body.version, upserts: projectUserDocsForCaller([...upserts.values()], body.path, user), removedIds: [...removed],
             orderedIds: view.docs.map(doc => doc.id) };
           if (Buffer.byteLength(JSON.stringify(delta)) < view.docsByteSize)
             return { view, message: { version: view.version, delta } };
@@ -513,7 +599,7 @@ export function registerDataApi(
           ? { version: view.version, unchanged: true }
           : {
               version: view.version,
-              docs: view.docs,
+              docs: projectUserDocsForCaller(view.docs, body.path, user),
             };
       return { view, message };
   };
@@ -525,17 +611,22 @@ export function registerDataApi(
       let content: Buffer;
       let precompressed: Buffer | undefined;
       if ('docs' in message) {
-        if (!view.cachedListenBuffer || view.cachedListenBuffer.version !== view.version) {
-          const buf = Buffer.from(JSON.stringify(message) + "\n");
-          view.cachedListenBuffer = {
-            version: view.version,
-            content: buf,
-            gzip: buf.length > 2048 ? gzipAsync(buf) : undefined,
-          };
-        }
-        content = view.cachedListenBuffer.content;
-        if (view.cachedListenBuffer.gzip && req.acceptsEncodings('gzip', 'identity') === 'gzip') {
-          precompressed = await view.cachedListenBuffer.gzip;
+        const isUserCollection = String(req.body?.path || '').startsWith('usuarios_sistema');
+        if (isUserCollection) {
+          content = Buffer.from(JSON.stringify(message) + "\n");
+        } else {
+          if (!view.cachedListenBuffer || view.cachedListenBuffer.version !== view.version) {
+            const buf = Buffer.from(JSON.stringify(message) + "\n");
+            view.cachedListenBuffer = {
+              version: view.version,
+              content: buf,
+              gzip: buf.length > 2048 ? gzipAsync(buf) : undefined,
+            };
+          }
+          content = view.cachedListenBuffer.content;
+          if (view.cachedListenBuffer.gzip && req.acceptsEncodings('gzip', 'identity') === 'gzip') {
+            precompressed = await view.cachedListenBuffer.gzip;
+          }
         }
       } else {
         content = Buffer.from(JSON.stringify(message) + "\n");
@@ -598,6 +689,8 @@ export function registerDataApi(
             !write.data || typeof write.data !== 'object' || Array.isArray(write.data) ||
             ['protected', 'protectedAt', 'protectedBy'].some(key => write.data[key] !== undefined))
             throw new ApiFailure(403, 'Las copias son inmutables. Usa las herramientas de conservación de respaldos.');
+          if (path.length === 2 && (typeof write.data.checksum !== 'string' || !write.data.checksum || typeof write.data.timestamp !== 'string'))
+            throw new ApiFailure(400, 'El respaldo debe incluir checksum y fecha válidos.');
           if (Buffer.byteLength(JSON.stringify(write.data)) > 900000) throw new ApiFailure(400, 'Parte de respaldo demasiado grande.');
         }
         await db.runTransaction(async tx => {
@@ -621,6 +714,8 @@ export function registerDataApi(
       }
       const batch = db.batch();
       let batchOps = 0;
+      let fcmTokenWrites = 0;
+      const configDocsTouched = new Set<string>();
       const validatedWrites = writes.map((w) => {
         const p = validatePath(w.path);
         if (!["set", "update", "delete"].includes(w.type) || p.length % 2 !== 0)
@@ -631,6 +726,7 @@ export function registerDataApi(
             "schedule_slots",
             "usuarios_sistema",
             "audit_logs",
+            "security_audit_logs",
             "_connection_test",
           ].includes(p[0])
         )
@@ -648,6 +744,15 @@ export function registerDataApi(
           if (!reservationPermission(user, "canDeleteReservations") && !manager(user)) {
             throw new ApiFailure(403, "No tienes permiso para eliminar calificaciones.");
           }
+        }
+        if (p[0] === "fcm_tokens") {
+          fcmTokenWrites++;
+          if (fcmTokenWrites > 5) {
+            throw new ApiFailure(400, "Máximo 5 registros de dispositivo por lote.");
+          }
+        }
+        if (p[0] === "fcm_notificaciones" && w.type === "delete") {
+          requireManager(user);
         }
         return { w, p };
       });
@@ -699,11 +804,20 @@ export function registerDataApi(
             Buffer.byteLength(JSON.stringify(w.data)) > 900000)
         )
           throw new ApiFailure(400, "Documento no válido o demasiado grande.");
-        const data =
-            p[0] === "fcm_tokens" && w.type !== "delete"
-              ? { ...w.data, owner: user.username }
-              : w.data,
-          ref = db.doc(w.path);
+        let data = w.data;
+        if (p[0] === "fcm_tokens" && w.type !== "delete") {
+          const parsedToken = fcmTokenWriteSchema.safeParse(w.data);
+          if (!parsedToken.success) throw new ApiFailure(400, "Registro de dispositivo no válido.");
+          data = { ...parsedToken.data, owner: user.username };
+        } else if (p[0] === "fcm_notificaciones" && w.type !== "delete") {
+          const parsedNotif = fcmNotificationWriteSchema.safeParse(w.data);
+          if (!parsedNotif.success) throw new ApiFailure(400, "Notificación no válida.");
+          data = { ...parsedNotif.data, createdBy: user.username };
+        }
+        if (p[0] === "configuracion_sistema") {
+          configDocsTouched.add(p[1]);
+        }
+        const ref = db.doc(w.path);
         if (existingTokenDoc) {
           if (w.type === "delete" && !existingTokenDoc.exists) continue;
           if (w.type !== "delete" && existingTokenDoc.exists) {
@@ -723,6 +837,17 @@ export function registerDataApi(
         batchOps++;
       }
       if (batchOps > 0) await batch.commit();
+      if (configDocsTouched.size > 0) {
+        void securityAudit?.log({
+          eventType: 'CONFIG_UPDATED',
+          actor: user.username,
+          actorRole: user.role,
+          target: [...configDocsTouched].join(','),
+          outcome: 'success',
+          ip: extractClientIp(req),
+          correlationId: (req as any).correlationId,
+        });
+      }
       res.json({ success: true });
     }),
   );
@@ -760,15 +885,28 @@ export function registerDataApi(
       const password = req.body.password;
       if (password !== undefined && typeof password !== 'string')
         throw new ApiFailure(400, 'Contraseña no válida.');
+      if (input.email !== undefined && (typeof input.email !== 'string' || input.email.length > 200 || (input.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))))
+        throw new ApiFailure(400, 'Correo electrónico de perfil no válido.');
+      if (input.phone !== undefined && (typeof input.phone !== 'string' || input.phone.length > 40))
+        throw new ApiFailure(400, 'Teléfono de perfil no válido.');
+      if (input.initials !== undefined && (typeof input.initials !== 'string' || input.initials.length > 8))
+        throw new ApiFailure(400, 'Iniciales de perfil no válidas.');
+      if (input.avatarColor !== undefined && (typeof input.avatarColor !== 'string' || input.avatarColor.length > 50 || !/^[a-z0-9-]+$/i.test(input.avatarColor)))
+        throw new ApiFailure(400, 'Color de avatar no válido.');
+      if (input.isCustom !== undefined && typeof input.isCustom !== 'boolean')
+        throw new ApiFailure(400, 'Marca de perfil personalizado no válida.');
       const cleanPassword = password?.trim();
       if (cleanPassword && (cleanPassword.length < 8 || cleanPassword.length > 256))
         throw new ApiFailure(400, 'La contraseña debe tener entre 8 y 256 caracteres.');
       const newHash = cleanPassword ? await hashPassword(cleanPassword) : undefined;
+      let permissionOrRoleChanged = false;
+      let isNewAccount = false;
       const users = await db.runTransaction(async (tx) => {
         const oldRef = db.doc(`usuarios_sistema/${accountId(oldName)}`),
           newRef = db.doc(`usuarios_sistema/${accountId(username)}`);
         const all = await tx.get(db.collection("usuarios_sistema"));
         const old = all.docs.find(d => d.id === oldRef.id);
+        isNewAccount = !old;
         if (old && old.get('username')?.trim().toLowerCase() !== oldName)
           throw new ApiFailure(409, 'El identificador coincide con otra cuenta existente. Usa un identificador diferente.');
         validateUserPermissions(actor, input, old?.data());
@@ -817,6 +955,14 @@ export function registerDataApi(
         if (!isReservationPermissionAdmin(actor)) {
           for (const key of reservationPermissionKeys) delete profile[key];
         }
+        const roleOrPrivilegeChanged = Boolean(
+          old && (
+            old.get('role') !== input.role ||
+            Boolean(old.get('isMasterAdmin')) !== Boolean(profile.isMasterAdmin ?? old.get('isMasterAdmin')) ||
+            reservationPermissionKeys.some(k => profile[k] !== undefined && reservationPermission(old.data(), k) !== profile[k])
+          )
+        );
+        permissionOrRoleChanged = roleOrPrivilegeChanged;
         const updated = {
           ...(!old ? defaultNewUserPermissions(input.role) : {}),
           ...old?.data(),
@@ -826,7 +972,7 @@ export function registerDataApi(
           createdAt: old?.get("createdAt") || new Date().toISOString(),
           sessionVersion:
             (old?.get("sessionVersion") || 0) +
-            (newHash || oldName !== username ? 1 : 0),
+            (newHash || oldName !== username || roleOrPrivilegeChanged ? 1 : 0),
         };
         if (!old || !isDeepStrictEqual(old.data(), updated)) tx.set(newRef, updated);
         if (old && oldName !== username) tx.delete(oldRef);
@@ -835,6 +981,16 @@ export function registerDataApi(
       });
       sessions.invalidateAccount(username);
       sessions.invalidateAccount(oldName);
+      void securityAudit?.log({
+        eventType: isNewAccount ? 'USER_CREATED' : permissionOrRoleChanged ? 'PERMISSIONS_CHANGED' : 'USER_UPDATED',
+        actor: actor.username,
+        actorRole: actor.role,
+        target: username,
+        outcome: 'success',
+        ip: extractClientIp(req),
+        correlationId: (req as any).correlationId,
+        details: { role: input.role, renamedFrom: oldName !== username ? oldName : undefined, passwordChanged: Boolean(newHash) },
+      });
       res.json({
         success: true,
         users,
@@ -865,6 +1021,15 @@ export function registerDataApi(
         return all.docs.filter(d => d.id !== target.id).map(d => publicProfile(d.data()));
       });
       sessions.invalidateAccount(username);
+      void securityAudit?.log({
+        eventType: 'USER_DELETED',
+        actor: actor.username,
+        actorRole: actor.role,
+        target: username,
+        outcome: 'success',
+        ip: extractClientIp(req),
+        correlationId: (req as any).correlationId,
+      });
       res.json({
         success: true,
         users,
@@ -876,20 +1041,32 @@ export function registerDataApi(
     sessions.requireAuth,
     wrap(async (req, res) => {
       const actor = (req as any).user,
+        token = req.get('authorization') || req.get('x-auth-session') || '',
         username = String(req.body.username || "")
           .trim()
           .toLowerCase(),
         override = req.body.override === true && actor.isMasterAdmin === true;
       if (username !== actor.username && !override)
         throw new ApiFailure(403, "Solo puedes cambiar tu propia contraseña.");
+      if (username === RESERVATION_PERMISSION_ADMIN_USERNAME && !isReservationPermissionAdmin(actor))
+        throw new ApiFailure(403, "Solo Cristian Shute puede modificar la contraseña de su cuenta protegida.");
       const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
       const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword.trim() : '';
       if (newPassword.length < 8 || newPassword.length > 256)
         throw new ApiFailure(400, 'La contraseña debe tener entre 8 y 256 caracteres.');
       const next = await hashPassword(newPassword);
       await db.runTransaction(async (tx) => {
-        const ref = db.doc(`usuarios_sistema/${accountId(username)}`),
-          old = await tx.get(ref);
+        const ref = db.doc(`usuarios_sistema/${accountId(username)}`);
+        const actorRef = db.doc(`usuarios_sistema/${accountId(actor.username)}`);
+        const [old, actorSnap] = await Promise.all([
+          tx.get(ref),
+          override && username !== actor.username ? tx.get(actorRef) : Promise.resolve(null as any),
+        ]);
+        if (override && username !== actor.username) {
+          const freshActor = actorSnap?.exists ? actorSnap.data() : null;
+          if (!sessions.acceptsAccount(token, freshActor as any) || freshActor?.isMasterAdmin !== true)
+            throw new ApiFailure(403, "Tu sesión o privilegios maestros cambiaron.");
+        }
         if (!old.exists) throw new ApiFailure(404, "No se encontró la cuenta.");
         if (
           !override &&
@@ -904,6 +1081,16 @@ export function registerDataApi(
           sessionVersion: (old.get("sessionVersion") || 0) + 1,
         });
       });
+      sessions.invalidateAccount(username);
+      void securityAudit?.log({
+        eventType: override && username !== actor.username ? 'PASSWORD_MASTER_RESET' : 'PASSWORD_CHANGED',
+        actor: actor.username,
+        actorRole: actor.role,
+        target: username,
+        outcome: 'success',
+        ip: extractClientIp(req),
+        correlationId: (req as any).correlationId,
+      });
       res.json({
         success: true,
         message:
@@ -916,9 +1103,11 @@ export function registerDataApi(
     sessions.requireAuth,
     wrap(async (req, res) => {
       requireManager((req as any).user);
+      const parsed = backupClaimConfigSchema.safeParse(req.body?.config || {});
+      if (!parsed.success) throw new ApiFailure(400, "Configuración de respaldo no válida.");
       res.json({
         success: true,
-        claim: await claimScheduledBackup(db as any, req.body.config),
+        claim: await claimScheduledBackup(db as any, parsed.data as any),
       });
     }),
   );
@@ -927,8 +1116,26 @@ export function registerDataApi(
     sessions.requireAuth,
     wrap(async (req, res) => {
       requireManager((req as any).user);
-      await finishScheduledBackup(db as any, req.body.claim, req.body.backup);
+      const parsed = backupFinishSchema.safeParse(req.body || {});
+      if (!parsed.success) throw new ApiFailure(400, "Confirmación de respaldo no válida.");
+      await finishScheduledBackup(db as any, parsed.data.claim as any, parsed.data.backup as any);
       res.json({ success: true });
+    }),
+  );
+  app.post(
+    "/api/security/audit-logs",
+    sessions.requireAuth,
+    wrap(async (req, res) => {
+      requireManager((req as any).user);
+      const snapshot = await db
+        .collection("security_audit_logs")
+        .orderBy("timestamp", "desc")
+        .limit(200)
+        .get();
+      res.set("Cache-Control", "no-store").json({
+        success: true,
+        logs: snapshot.docs.map((d) => ({ ...d.data(), id: d.id })),
+      });
     }),
   );
   return () => {

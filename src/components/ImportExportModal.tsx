@@ -4,10 +4,11 @@ import { WorkshopImport } from './WorkshopImport';
 import { readReservationImportFile } from '../utils/workshopImportFile';
 import type { WorkshopRow } from '../utils/workshopImport';
 import { exportToCsv } from '../utils/csvExportImport';
+import { dataRequest } from '../firebase/gateway';
 import { INITIAL_RESERVATIONS } from '../data/initialData';
 import { getChileLocalDateString } from '../utils/dateUtils';
 import { analyzeCsvImportPreview, type CsvImportAnalysis } from '../utils/csvImportValidator';
-import { simulateBackupRestoreInIsolation } from '../utils/backupIntegrity';
+import { simulateBackupRestoreInIsolation, validateBackupRecord } from '../utils/backupIntegrity';
 import { validateReservationWithZod } from '../schemas/reservationSchema';
 import { normalizeReservationInput } from '../utils/dataNormalization';
 import { AuthUser, canPerformMassDataSync, getRoleDisplayName, isCristianShute } from '../services/authService';
@@ -96,6 +97,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   const [isCreatingBackup, setIsCreatingBackup] = useState(false);
   const [backupMessage, setBackupMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [restoringBackupId, setRestoringBackupId] = useState<string | null>(null);
+  const [includePersonalDataInCsv, setIncludePersonalDataInCsv] = useState(false);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -287,6 +289,13 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     }
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      setSyncStatus({
+        type: 'error',
+        msg: 'El archivo JSON excede el límite máximo seguro de 25 MB.'
+      });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (ev) => {
@@ -299,6 +308,9 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
             msg: 'El archivo JSON no tiene un formato válido de copia de seguridad.'
           });
           return;
+        }
+        if (parsed.data) {
+          await validateBackupRecord(parsed);
         }
 
         if (parsed.data && (parsed.checksum || parsed.data.espacios)) {
@@ -927,11 +939,34 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
               <p className="text-sm text-slate-700">
                 El archivo se puede abrir en Excel o Google Sheets. Incluye solo datos que el sistema ya cargó.
               </p>
+              {canManageSync && (
+                <label className="flex items-center gap-2 text-xs text-slate-700 py-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includePersonalDataInCsv}
+                    onChange={(e) => setIncludePersonalDataInCsv(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Incluir datos personales (RUT, domicilio, teléfono y correo)</span>
+                </label>
+              )}
               {filteredReservations && (
                 <>
                   <button type="button" id="btn-modal-export-filtered-csv"
                     disabled={filteredReservations.length === 0}
-                    onClick={() => exportToCsv(filteredReservations, 'reservas_filtradas_' + getChileLocalDateString() + '.csv')}
+                    onClick={() => {
+                      const withPii = canManageSync && includePersonalDataInCsv;
+                      exportToCsv(filteredReservations, 'reservas_filtradas_' + getChileLocalDateString() + '.csv', {
+                        includePersonalData: withPii,
+                      });
+                      if (canManageSync) {
+                        void dataRequest('/api/audit/record', {
+                          action: 'DATA_EXPORTED',
+                          description: `Exportación CSV filtrada de ${filteredReservations.length} registros (${withPii ? 'con datos personales' : 'sin datos personales'})`,
+                          reservaId: 'csv_export',
+                        }).catch(() => {});
+                      }
+                    }}
                     className="min-h-11 w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-700">
                     Descargar resultados filtrados ({filteredReservations.length})
                   </button>
@@ -940,7 +975,19 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
               )}
               <button type="button" id="btn-modal-export-csv"
                 disabled={reservations.length === 0}
-                onClick={() => exportToCsv(reservations, 'respaldo_reservas_' + getChileLocalDateString() + '.csv')}
+                onClick={() => {
+                  const withPii = canManageSync && includePersonalDataInCsv;
+                  exportToCsv(reservations, 'respaldo_reservas_' + getChileLocalDateString() + '.csv', {
+                    includePersonalData: withPii,
+                  });
+                  if (canManageSync) {
+                    void dataRequest('/api/audit/record', {
+                      action: 'DATA_EXPORTED',
+                      description: `Exportación CSV de ${reservations.length} registros (${withPii ? 'con datos personales' : 'sin datos personales'})`,
+                      reservaId: 'csv_export',
+                    }).catch(() => {});
+                  }
+                }}
                 className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:text-slate-500">
                 Descargar todas las reservas cargadas ({reservations.length})
               </button>

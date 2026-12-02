@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { AppSessions } from './appSession';
 import { apiError, ApiFailure } from './dataApi';
+import { SlidingWindowRateLimiter } from './rateLimiter';
 import { DateStringSchema } from '../src/schemas/reservationSchema';
 import { getChileLocalDateString } from '../src/utils/dateUtils';
 import { SPACES_LIST } from '../src/data/spacesData';
@@ -13,8 +14,15 @@ export function validateDistributionDate(date: unknown): asserts date is string 
 }
 
 export function registerDistributionPlanningApi(app: Express, db: Firestore, sessions: AppSessions) {
+  const planningLimiter = new SlidingWindowRateLimiter(2000);
   app.post('/api/reservations/planning-snapshot', sessions.requireAuth, async (req, res) => {
     try {
+      const actor = (req as any).user;
+      const rate = planningLimiter.check(`plan:${actor?.username || req.ip || 'anon'}`, 30, 60_000);
+      if (!rate.allowed) {
+        res.set('Retry-After', String(rate.retryAfterSeconds));
+        throw new ApiFailure(429, 'Demasiadas consultas de planificación. Espera un momento.');
+      }
       const date = req.body.fecha;
       validateDistributionDate(date);
       const requestedEnd = req.body.fechaFin;

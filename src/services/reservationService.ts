@@ -1306,6 +1306,8 @@ export async function deleteAllHolidayReservations(): Promise<{
  * Runs at most once every 7 days.
  */
 export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<number> {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return 0;
+  if (!isCoordinatorOrAdmin(getStoredAuthUser())) return 0;
   const PURGE_KEY = 'espacios_last_slot_purge_v1';
   try {
     const lastPurge = localStorage.getItem(PURGE_KEY);

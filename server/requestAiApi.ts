@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import type { AppSessions } from './appSession';
+import { SlidingWindowRateLimiter } from './rateLimiter';
 import { reservationPermission } from '../src/utils/userPermissions';
 import { requestAiSchema } from '../src/utils/requestAiSchema';
 import { redactRequestPersonalData } from '../src/utils/requestAiPrivacy';
@@ -39,9 +40,17 @@ export function registerRequestAiApi(app: Express, sessions: AppSessions, option
   fetch?: typeof fetch;
   timeoutMs?: number;
 } = {}) {
+  const aiLimiter = new SlidingWindowRateLimiter(2000);
   app.post('/api/reservations/analyze-request', sessions.requireAuth, async (req, res) => {
-    if (!reservationPermission((req as any).user, 'canCreateReservations')) {
+    const actor = (req as any).user;
+    if (!reservationPermission(actor, 'canCreateReservations')) {
       res.status(403).json({ error: 'Esta cuenta no puede crear reservas.' });
+      return;
+    }
+    const rate = aiLimiter.check(`ai:${actor?.username || req.ip || 'anon'}`, 15, 60_000);
+    if (!rate.allowed) {
+      res.set('Retry-After', String(rate.retryAfterSeconds))
+        .status(429).json({ error: 'Demasiadas consultas de análisis seguidas. Espera un minuto o usa el detector local.' });
       return;
     }
     const input = inputSchema.safeParse(req.body);

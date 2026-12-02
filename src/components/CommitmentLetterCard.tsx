@@ -18,6 +18,14 @@ import { Reservation, CommitmentLetterAttachment } from '../types';
 import { downloadCommitmentLetterPdf, CommitmentScheduleSlot } from '../utils/commitmentLetterPdf';
 import { compressImageToDataUrl, readFileToDataUrl, formatBytes } from '../utils/fileUtils';
 import { fetchReservationById } from '../services/reservationService';
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  dataUrlToSafeBlob,
+  isSafeAttachmentDataUrl,
+  MAX_ATTACHMENT_BYTES,
+  sanitizeAttachmentFilename,
+  verifyAttachmentMagicBytes,
+} from '../utils/attachmentSecurity';
 import { DocumentViewerModal } from './DocumentViewerModal';
 import { CommitmentLetterModal } from './CommitmentLetterModal';
 import { ConfirmationModal } from './common/ConfirmationModal';
@@ -71,12 +79,18 @@ export const CommitmentLetterCard: React.FC<CommitmentLetterCardProps> = ({
         throw new Error('La carta cambió o no está disponible. Actualiza la reserva y vuelve a intentar.');
       setLoadedAttachment(full);
       if (download) {
+        const blob = dataUrlToSafeBlob(full.dataUrl);
+        if (!blob) {
+          throw new Error('El archivo adjunto no pasó la verificación de seguridad.');
+        }
+        const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
-        link.href = full.dataUrl;
-        link.download = full.name || 'Carta_Compromiso_Firmada.pdf';
+        link.href = url;
+        link.download = sanitizeAttachmentFilename(full.name || 'Carta_Compromiso_Firmada.pdf');
         document.body.appendChild(link);
         link.click();
         link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else setShowDocViewer(true);
     } catch (error) {
       if (request === attachmentRequest.current)
@@ -111,25 +125,47 @@ export const CommitmentLetterCard: React.FC<CommitmentLetterCardProps> = ({
     setIsUploading(true);
 
     try {
-      // Check maximum file size (limit to ~4MB raw file)
-      if (file.size > 4.5 * 1024 * 1024) {
+      // Check maximum file size (limit to ~4.5MB raw file)
+      if (file.size > MAX_ATTACHMENT_BYTES) {
         throw new Error('El archivo seleccionado es demasiado grande. El límite recomendado es de 4 MB.');
       }
 
+      const lowerName = file.name.toLowerCase();
+      const rawType = (file.type || '').toLowerCase();
+      const resolvedMime = rawType === 'image/jpg' ? 'image/jpeg'
+        : rawType || (lowerName.endsWith('.pdf') ? 'application/pdf'
+          : lowerName.endsWith('.png') ? 'image/png'
+            : lowerName.endsWith('.webp') ? 'image/webp'
+              : /\.(jpg|jpeg)$/i.test(lowerName) ? 'image/jpeg'
+                : '');
+
+      if (!(ALLOWED_ATTACHMENT_MIME_TYPES as readonly string[]).includes(resolvedMime)) {
+        throw new Error('Solo se permiten archivos PDF, JPG, PNG o WEBP firmados.');
+      }
+
+      const headerBytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+      if (!verifyAttachmentMagicBytes(headerBytes, resolvedMime)) {
+        throw new Error('El contenido real del archivo no coincide con un PDF o imagen válida.');
+      }
+
       let dataUrl: string;
-      const isImg = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name);
+      const isImg = resolvedMime.startsWith('image/');
 
       if (isImg) {
         // Compress image to keep Firestore and IndexedDB lightweight and fast
         dataUrl = await compressImageToDataUrl(file, 1280, 1280, 0.80);
       } else {
-        // PDF or other documents
+        // PDF document
         dataUrl = await readFileToDataUrl(file);
       }
 
+      if (!isSafeAttachmentDataUrl(dataUrl)) {
+        throw new Error('El archivo procesado excede el tamaño seguro para almacenar en la reserva (máx. ~600 KB) o tiene formato no permitido.');
+      }
+
       const newAttachment: CommitmentLetterAttachment = {
-        name: file.name,
-        type: file.type || (isImg ? 'image/jpeg' : 'application/pdf'),
+        name: sanitizeAttachmentFilename(file.name),
+        type: isImg ? 'image/jpeg' : 'application/pdf',
         size: Math.round((dataUrl.length * 3) / 4), // Approximate bytes from base64
         dataUrl,
         uploadedAt: new Date().toISOString()
