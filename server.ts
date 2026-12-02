@@ -731,7 +731,7 @@ async function startServer() {
   const isCompiledBundleCheck = (typeof __filename !== 'undefined' && __filename.includes('server.cjs')) ||
     (typeof __dirname !== 'undefined' && __dirname.includes('dist'));
   const isProdMode = process.env.NODE_ENV === 'production' || isCompiledBundleCheck;
-  app.use(securityHeadersMiddleware({ isProduction }));
+  app.use(securityHeadersMiddleware({ isProduction: isProdMode }));
   app.use(requireSameOriginForBrowserWrites());
   const largeJson = express.json({ limit: '50mb' });
   app.use(['/api/backups', '/api/data/write', '/api/reservations/commit', '/api/email/send'], requireAuthHeaderBeforeLargeBody, largeJson);
@@ -1084,10 +1084,6 @@ async function startServer() {
     : (typeof __dirname !== 'undefined' && fs.existsSync(path.join(__dirname, '..', 'dist', 'index.html')))
     ? path.join(__dirname, '..', 'dist')
     : path.join(process.cwd(), 'dist');
-
-  const isCompiledBundleCheck = (typeof __filename !== 'undefined' && __filename.includes('server.cjs')) ||
-    (typeof __dirname !== 'undefined' && __dirname.includes('dist'));
-  const isProdMode = process.env.NODE_ENV === 'production' || isCompiledBundleCheck;
 
   // Service Workers explicit MIME-type + no-cache routing (works in both dist/ and public/)
   const serveServiceWorker = (filename: string) => (_req: express.Request, res: express.Response) => {
