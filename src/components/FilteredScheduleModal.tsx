@@ -167,7 +167,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
         setLiveReservations(fetched);
         setLastSyncedAt(formatChileNowTime());
         if (forceServerRefresh) {
-          showToast(`Datos actualizados en vivo (${fetched.length} registros en el rango).`, 'success');
+          showToast.success(`Datos actualizados en vivo (${fetched.length} registros en el rango).`);
         }
       } catch (err) {
         if (requestSeqRef.current !== reqId) return;
@@ -278,7 +278,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
     downloadTextFile(csv, filename, 'text/csv;charset=utf-8;');
     recordAuditExportIfNeeded('CSV');
     setExportFeedback(`CSV descargado (${rows.length} registros): ${filename}`);
-    showToast(`Planilla CSV descargada (${rows.length} actividades).`, 'success');
+    showToast.success(`Planilla CSV descargada (${rows.length} actividades).`);
   };
 
   const handleDownloadExcel = () => {
@@ -292,7 +292,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
     downloadTextFile(xml, filename, 'application/vnd.ms-excel;charset=utf-8;');
     recordAuditExportIfNeeded('Excel');
     setExportFeedback(`Planilla Excel descargada (${rows.length} registros): ${filename}`);
-    showToast(`Planilla Excel descargada (${rows.length} actividades).`, 'success');
+    showToast.success(`Planilla Excel descargada (${rows.length} actividades).`);
   };
 
   const handleExportPdf = async (mode: 'download' | 'print') => {
@@ -314,7 +314,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al generar el PDF.';
-      showToast(msg, 'error');
+      showToast.error(msg);
       setExportFeedback(`No se pudo generar el PDF: ${msg}`);
     } finally {
       setIsExportingPdf(false);

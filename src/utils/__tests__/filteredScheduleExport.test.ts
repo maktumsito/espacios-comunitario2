@@ -16,10 +16,10 @@ import {
 } from '../filteredScheduleExport';
 
 const SPACES: SpaceInfo[] = [
-  { id: 'SALA 2', name: 'SALA 2', capacity: 25, category: 'Salas', iconName: 'Users', color: '#2563eb', activo: true },
-  { id: 'SALA 3', name: 'SALA 3', capacity: 25, category: 'Salas', iconName: 'Users', color: '#2563eb', activo: true },
-  { id: 'AUDITORIO', name: 'AUDITORIO', capacity: 150, category: 'Eventos', iconName: 'Presentation', color: '#c026d3', activo: true },
-  { id: 'BODEGA', name: 'BODEGA', capacity: 10, category: 'Otros', iconName: 'Box', color: '#64748b', activo: false }
+  { id: 'SALA 2', name: 'SALA 2', capacity: 25, description: 'Sala de prueba', category: 'Salas', iconName: 'Users', color: '#2563eb', activo: true },
+  { id: 'SALA 3', name: 'SALA 3', capacity: 25, description: 'Sala de prueba', category: 'Salas', iconName: 'Users', color: '#2563eb', activo: true },
+  { id: 'AUDITORIO', name: 'AUDITORIO', capacity: 150, description: 'Auditorio de prueba', category: 'Eventos', iconName: 'Presentation', color: '#c026d3', activo: true },
+  { id: 'BODEGA', name: 'BODEGA', capacity: 10, description: 'Bodega de prueba', category: 'Otros', iconName: 'Box', color: '#64748b', activo: false }
 ];
 
 const makeRes = (id: string, overrides: Partial<Reservation> = {}): Reservation => ({
