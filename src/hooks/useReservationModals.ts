@@ -25,6 +25,8 @@ export interface UseReservationModalsReturn {
   setIsRatingModalOpen: (open: boolean) => void;
   isGlobalPrintModalOpen: boolean;
   setIsGlobalPrintModalOpen: (open: boolean) => void;
+  isFilteredScheduleModalOpen: boolean;
+  setIsFilteredScheduleModalOpen: (open: boolean) => void;
   isGmailDispatchModalOpen: boolean;
   setIsGmailDispatchModalOpen: (open: boolean) => void;
   isNotificationCenterOpen: boolean;
@@ -123,6 +125,7 @@ export function useReservationModals(): UseReservationModalsReturn {
   const [isPasswordPromptOpen, setIsPasswordPromptOpen] = useState(false);
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
   const [isGlobalPrintModalOpen, setIsGlobalPrintModalOpen] = useState(false);
+  const [isFilteredScheduleModalOpen, setIsFilteredScheduleModalOpen] = useState(false);
   const [isGmailDispatchModalOpen, setIsGmailDispatchModalOpen] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
 
@@ -229,6 +232,8 @@ export function useReservationModals(): UseReservationModalsReturn {
     setIsRatingModalOpen,
     isGlobalPrintModalOpen,
     setIsGlobalPrintModalOpen,
+    isFilteredScheduleModalOpen,
+    setIsFilteredScheduleModalOpen,
     isGmailDispatchModalOpen,
     setIsGmailDispatchModalOpen,
     isNotificationCenterOpen,

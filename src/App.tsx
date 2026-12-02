@@ -243,6 +243,8 @@ export default function App() {
     setIsRatingModalOpen,
     isGlobalPrintModalOpen,
     setIsGlobalPrintModalOpen,
+    isFilteredScheduleModalOpen,
+    setIsFilteredScheduleModalOpen,
     isNotificationCenterOpen,
     setIsNotificationCenterOpen,
     selectedReservation,
@@ -301,7 +303,7 @@ export default function App() {
 
   const reservationReadScope = getReservationReadScope(
     currentUser, currentView, selectedDailyDate, reservationFilters,
-    isImportExportModalOpen || isGlobalPrintModalOpen || isGmailDispatchModalOpen || isReservationModalOpen,
+    isImportExportModalOpen || isGlobalPrintModalOpen || isFilteredScheduleModalOpen || isGmailDispatchModalOpen || isReservationModalOpen,
   );
   const {
     reservations, setReservations, isFirebaseConnected, setIsFirebaseConnected,
@@ -991,6 +993,7 @@ export default function App() {
     setIsPasswordPromptOpen(false);
     setIsRatingModalOpen(false);
     setIsGlobalPrintModalOpen(false);
+    setIsFilteredScheduleModalOpen(false);
     setIsNotificationCenterOpen(false);
     setIsGmailDispatchModalOpen(false);
     setIsDeleteDayModalOpen(false);
@@ -1136,7 +1139,7 @@ export default function App() {
     reservations, currentUser?.username,
     !isInitialLoading && !isReservationModalOpen && !isDetailModalOpen && !isDeleteModalOpen &&
     !isImportExportModalOpen && !isAuditLogOpen && !isPendingDeletionsModalOpen && !isChangePasswordOpen &&
-    !isPasswordPromptOpen && !isRatingModalOpen && !isGlobalPrintModalOpen && !isGmailDispatchModalOpen &&
+    !isPasswordPromptOpen && !isRatingModalOpen && !isGlobalPrintModalOpen && !isFilteredScheduleModalOpen && !isGmailDispatchModalOpen &&
     !isNotificationCenterOpen && !isSpaceAvailabilityOpen && !conflictReportData.isOpen && !pendingSeriesMove
   );
   useEffect(() => {
@@ -1227,6 +1230,7 @@ export default function App() {
           setIsAuditLogOpen(true);
         }}
         onOpenPrintModal={() => setIsGlobalPrintModalOpen(true)}
+        onOpenFilteredSchedule={() => setIsFilteredScheduleModalOpen(true)}
         onOpenGmailDispatch={isCoordinatorOrAdmin(currentUser) ? () => openGmailDispatchModal() : undefined}
         onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
         unreadNotificationsCount={unreadNotificationsCount}
@@ -1318,13 +1322,14 @@ export default function App() {
                   Ocultar
                 </button>
               )}
-              {(isImportExportModalOpen || isGlobalPrintModalOpen || isGmailDispatchModalOpen) && (
+              {(isImportExportModalOpen || isGlobalPrintModalOpen || isFilteredScheduleModalOpen || isGmailDispatchModalOpen) && (
                 <button
                   type="button"
                   className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-900/40 underline transition-colors"
                   onClick={() => {
                     setIsImportExportModalOpen(false);
                     setIsGlobalPrintModalOpen(false);
+                    setIsFilteredScheduleModalOpen(false);
                     setIsGmailDispatchModalOpen(false);
                   }}
                 >
@@ -2430,6 +2435,8 @@ export default function App() {
           setIsGlobalPrintModalOpen(false);
           setGlobalPrintInitialDate(undefined);
         }}
+        isFilteredScheduleModalOpen={isFilteredScheduleModalOpen && !generalDataPending}
+        onCloseFilteredScheduleModal={() => setIsFilteredScheduleModalOpen(false)}
         isNotificationCenterOpen={isNotificationCenterOpen}
         onCloseNotificationCenter={() => setIsNotificationCenterOpen(false)}
         onNavigateToView={(view) => setCurrentView(view)}
@@ -2493,6 +2500,7 @@ export default function App() {
             onNewReservation={() => openCreateModal({ date: format(selectedDailyDate || new Date(), 'yyyy-MM-dd') })}
             onOpenAvailability={() => setIsSpaceAvailabilityOpen(true)}
             onOpenPrintModal={() => setIsGlobalPrintModalOpen(true)}
+            onOpenFilteredSchedule={() => setIsFilteredScheduleModalOpen(true)}
             onOpenGmailDispatch={isCoordinatorOrAdmin(currentUser) ? () => openGmailDispatchModal() : undefined}
             onOpenAuditLog={() => {
               if (!isCoordinatorOrAdmin(currentUser)) {

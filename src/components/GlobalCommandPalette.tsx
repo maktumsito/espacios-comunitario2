@@ -18,6 +18,7 @@ import {
   Star,
   Users,
   Database,
+  FileSpreadsheet,
   Filter,
   X,
   CornerDownLeft,
@@ -55,6 +56,7 @@ interface GlobalCommandPaletteProps {
   onNewReservation: () => void;
   onOpenAvailability?: () => void;
   onOpenPrintModal?: () => void;
+  onOpenFilteredSchedule?: () => void;
   onOpenGmailDispatch?: () => void;
   onOpenAuditLog?: () => void;
   onOpenImportExport?: () => void;
@@ -85,6 +87,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   onNewReservation,
   onOpenAvailability,
   onOpenPrintModal,
+  onOpenFilteredSchedule,
   onOpenGmailDispatch,
   onOpenAuditLog,
   onOpenImportExport,
@@ -306,6 +309,22 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
         onSelect: () => {
           onClose();
           onOpenPrintModal();
+        }
+      });
+    }
+
+    if (onOpenFilteredSchedule) {
+      systemActions.push({
+        id: 'action-filtered-schedule',
+        type: 'action',
+        title: 'Generar Planilla Filtrada (CSV / Excel / PDF)',
+        subtitle: 'Filtrar por espacio, rango de fechas y día de la semana con datos en vivo',
+        badge: 'Planilla',
+        badgeColor: 'emerald',
+        icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+        onSelect: () => {
+          onClose();
+          onOpenFilteredSchedule();
         }
       });
     }

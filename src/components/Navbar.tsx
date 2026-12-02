@@ -26,6 +26,7 @@ import {
   CloudOff,
   RefreshCw,
   Database,
+  FileSpreadsheet,
   Mail,
   Search,
   X,
@@ -42,6 +43,7 @@ interface NavbarProps {
   onOpenQuickRequest?: () => void;
   onOpenImportExport: () => void;
   onOpenPrintModal?: () => void;
+  onOpenFilteredSchedule?: () => void;
   onOpenGmailDispatch?: () => void;
   onOpenPasswordPrompt?: () => void;
   onOpenNotificationCenter?: () => void;
@@ -79,6 +81,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
   onOpenQuickRequest,
   onOpenImportExport,
   onOpenPrintModal,
+  onOpenFilteredSchedule,
   onOpenGmailDispatch,
   onOpenPasswordPrompt,
   onOpenNotificationCenter,
@@ -264,6 +267,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
     <>
       {toolButton("Crear desde texto / IA", onOpenQuickRequest, Sparkles, "navbar-btn-quick-request")}
       {toolButton("Imprimir agenda diaria", onOpenPrintModal, Printer)}
+      {toolButton("Generar planilla filtrada", onOpenFilteredSchedule, FileSpreadsheet, "navbar-btn-filtered-schedule")}
       {/* El padre solo proporciona esta acción cuando el usuario puede eliminar. */}
       {toolButton("Eliminar reservas de un día", onDeleteDay, Trash2)}
       {toolButton(

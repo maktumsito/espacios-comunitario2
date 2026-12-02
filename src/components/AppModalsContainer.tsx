@@ -34,6 +34,10 @@ const PrintScheduleModal = lazyWithRetry(
   () => import('./PrintScheduleModal').then((m) => ({ default: m.PrintScheduleModal })),
   'PrintScheduleModal'
 );
+const FilteredScheduleModal = lazyWithRetry(
+  () => import('./FilteredScheduleModal').then((m) => ({ default: m.FilteredScheduleModal })),
+  'FilteredScheduleModal'
+);
 const NotificationCenterModal = lazyWithRetry(
   () => import('./NotificationCenterModal').then((m) => ({ default: m.NotificationCenterModal })),
   'NotificationCenterModal'
@@ -117,6 +121,10 @@ export interface AppModalsContainerProps {
   globalPrintInitialDate?: string;
   onClosePrintModal: () => void;
 
+  // Filtered Schedule Modal
+  isFilteredScheduleModalOpen: boolean;
+  onCloseFilteredScheduleModal: () => void;
+
   // Notification Center
   isNotificationCenterOpen: boolean;
   onCloseNotificationCenter: () => void;
@@ -192,6 +200,9 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
   isGlobalPrintModalOpen,
   globalPrintInitialDate,
   onClosePrintModal,
+
+  isFilteredScheduleModalOpen,
+  onCloseFilteredScheduleModal,
 
   isNotificationCenterOpen,
   onCloseNotificationCenter,
@@ -319,6 +330,19 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
             reservations={reservations}
             spaces={spaces}
             initialDate={globalPrintInitialDate}
+          />
+        </Suspense>
+      )}
+
+      {/* Generador de Planillas Filtradas (CSV / Excel / PDF) */}
+      {isFilteredScheduleModalOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <FilteredScheduleModal
+            isOpen={isFilteredScheduleModalOpen}
+            onClose={onCloseFilteredScheduleModal}
+            reservations={reservations}
+            spaces={spaces}
+            currentUser={currentUser}
           />
         </Suspense>
       )}
