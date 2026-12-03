@@ -1,10 +1,16 @@
 import type { jsPDF } from 'jspdf';
 import { loadPdfLibraries } from './loadPdfLibraries';
-import { format, parseISO } from 'date-fns';
-import { es } from 'date-fns/locale';
-import { Reservation } from '../types';
-import { formatDateDDMMYYYY, getDayOfWeekFromDateString } from './dateUtils';
-import { getRecommendedSpaceCapacity } from './validationUtils';
+import type { Reservation } from '../types';
+import type { AuthUser } from '../services/authService';
+import { evaluateDocumentEmissionGuard, formatDocumentFolioPure } from './documentTemplates';
+import {
+  formatIsoToSlashDatePure,
+  getSantiagoLocalDateStringPure,
+  getWeekdayFromIsoPure,
+  parseIsoCalendarUtcMsPure,
+} from './reservationMetrics';
+import { normalizeSpace } from './conflictDetector';
+import { SPACES_LIST } from '../data/spacesData';
 
 export interface CommitmentScheduleSlot {
   fecha: string;
@@ -17,30 +23,47 @@ export interface CommitmentLetterOptions {
   seriesScheduleItems?: CommitmentScheduleSlot[];
   allReservations?: Reservation[];
   isDraft?: boolean;
+  humanReviewConfirmed?: boolean;
+  requireOfficialEmission?: boolean;
+  actor?: Partial<AuthUser> | null;
+}
+
+function formatSpanishDatePartsUtc(dateStr: string, includeYearPreposition = true): string {
+  const utcMs = parseIsoCalendarUtcMsPure(dateStr);
+  if (utcMs === null) return formatIsoToSlashDatePure(dateStr);
+  const date = new Date(utcMs);
+  try {
+    const parts = new Intl.DateTimeFormat('es-CL', {
+      timeZone: 'UTC',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).formatToParts(date);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+    const weekday = get('weekday');
+    const day = get('day');
+    const month = get('month');
+    const year = get('year');
+    if (weekday && day && month && year) {
+      return includeYearPreposition
+        ? `${weekday} ${day} de ${month} de ${year}`
+        : `${weekday} ${day} de ${month}, ${year}`;
+    }
+  } catch {
+    // fallback below
+  }
+  return formatIsoToSlashDatePure(dateStr);
 }
 
 /**
  * Safely formats a 'YYYY-MM-DD' or date string to full Spanish date with weekday
- * (e.g., 'VIERNES 4 DE SEPTIEMBRE DE 2026') without timezone drift.
+ * (e.g., 'viernes 4 de septiembre de 2026') without timezone drift.
  */
 export function formatFechaConDiaEsp(dateStr?: string): string {
   if (!dateStr) return '';
   const clean = dateStr.split('T')[0].trim();
-  const parts = clean.split('-');
-  if (parts.length === 3) {
-    const y = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const d = parseInt(parts[2], 10);
-    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
-      const date = new Date(y, m, d, 12, 0, 0);
-      return format(date, "EEEE d 'de' MMMM 'de' yyyy", { locale: es });
-    }
-  }
-  try {
-    return format(parseISO(clean), "EEEE d 'de' MMMM 'de' yyyy", { locale: es });
-  } catch {
-    return formatDateDDMMYYYY(dateStr);
-  }
+  return formatSpanishDatePartsUtc(clean, true);
 }
 
 /**
@@ -75,10 +98,7 @@ export function isCommitmentLetterActive(
 }
 
 export function formatCommitmentFolio(id?: string, dateStr?: string): string {
-  const year = dateStr ? dateStr.substring(0, 4) : format(new Date(), 'yyyy');
-  const rawId = id || 'NUEVO';
-  const clean = rawId.replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase();
-  return `CC-${year}-${clean || '001'}`;
+  return formatDocumentFolioPure(id, dateStr);
 }
 
 export function extractScheduleSlots(
@@ -160,7 +180,7 @@ export function extractScheduleSlots(
     const s1End = reservation.horaFin || '12:00';
     const s2Start = anyRes?.secondHoraInicio || anyRes?.segundoHoraInicio || reservation.horaFin || '11:00';
     const s2End = anyRes?.secondHoraFin || anyRes?.segundoHoraFin || '12:00';
-    const dateStr = reservation.fecha || format(new Date(), 'yyyy-MM-dd');
+    const dateStr = reservation.fecha || getSantiagoLocalDateStringPure();
     return [
       {
         fecha: dateStr,
@@ -181,7 +201,7 @@ export function extractScheduleSlots(
   if (reservation.espacio && (reservation.espacio.includes('/') || reservation.espacio.includes(','))) {
     const parts = reservation.espacio.split(/[/,]/).map((s) => s.trim()).filter(Boolean);
     if (parts.length > 1) {
-      const dateStr = reservation.fecha || format(new Date(), 'yyyy-MM-dd');
+      const dateStr = reservation.fecha || getSantiagoLocalDateStringPure();
       return parts.map((p) => ({
         fecha: dateStr,
         horaInicio: reservation.horaInicio || '10:00',

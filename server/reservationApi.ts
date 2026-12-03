@@ -3,6 +3,7 @@ import type { Express, Request, Response } from "express";
 import type { Firestore } from "firebase-admin/firestore";
 import { randomUUID, createHash } from "node:crypto";
 import type { AppSessions } from "./appSession";
+import { redactAutomationText } from "./automationAudit";
 import { extractClientIp, type SecurityAuditLogger } from "./securityAudit";
 import {
   accountId,
@@ -48,6 +49,25 @@ import {
 const clean = (value: any): any => JSON.parse(JSON.stringify(value));
 const hash = (value: any) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export type CommitWriteOptions = WriteOptions & {
+  actorType?: 'user' | 'system';
+  automationRuleId?: string;
+};
+
+function parseAuditActorType(value: unknown): 'user' | 'system' {
+  if (value === undefined) return 'user';
+  if (value === 'user' || value === 'system') return value;
+  throw new ApiFailure(400, "Tipo de actor de auditoría no válido.");
+}
+
+function parseAutomationRuleId(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.trim())) {
+    throw new ApiFailure(400, "Identificador de regla de automatización no válido.");
+  }
+  return value.trim();
+}
 export async function readAudit(
   db: Firestore,
   id: string,
@@ -112,8 +132,10 @@ export async function commitTrusted(
   token: string,
   actor: any,
   rows: Reservation[],
-  options: WriteOptions,
+  options: CommitWriteOptions,
 ) {
+  const actorType = parseAuditActorType(options.actorType);
+  const automationRuleId = parseAutomationRuleId(options.automationRuleId);
   const operationId = options.operationId!;
   if (!Array.isArray(options.activateSpaceIds || []) || (options.activateSpaceIds || []).some(id => typeof id !== 'string' || !id || id.length > 200))
     throw new ApiFailure(400, 'La selección de espacios a activar no es válida.');
@@ -140,6 +162,8 @@ export async function commitTrusted(
     restore: options.auditRestore?.logId,
     ...(options.distributionDate ? { distributionDate: options.distributionDate } : {}),
     ...(activationIds.length ? { activateSpaceIds: activationIds } : {}),
+    ...(actorType === 'system' ? { actorType } : {}),
+    ...(automationRuleId ? { automationRuleId } : {}),
   });
   const receipt = await auditRef.get(),
     old = receipt.data();
@@ -405,6 +429,8 @@ export async function commitTrusted(
           timestamp: metadata?.timestamp || new Date().toISOString(),
           user: actor.name || actor.username,
           userRole: fresh.role,
+          actorType,
+          ...(automationRuleId ? { automationRuleId } : {}),
           action:
             deletions.length && !rows.length
               ? "DELETE_BATCH"
@@ -590,7 +616,7 @@ export function registerReservationApi(
           )
         )
           throw new ApiFailure(400, "ID de reserva no válido.");
-        let options: WriteOptions = {
+        let options: CommitWriteOptions = {
           operationId: input.operationId,
           deletedIds: input.deletedIds,
           expectedVersions: input.expectedVersions,
@@ -600,6 +626,8 @@ export function registerReservationApi(
           allowBirthdayLimitOverride: !!input.allowBirthdayLimitOverride,
           distributionDate: input.distributionDate,
           activateSpaceIds: input.activateSpaceIds,
+          actorType: parseAuditActorType(input.actorType),
+          automationRuleId: parseAutomationRuleId(input.automationRuleId),
         };
         let targets = rows;
         if (input.restoreLogId) {
@@ -656,6 +684,7 @@ export function registerReservationApi(
                 timestamp,
                 user: actor.name,
                 userRole: actor.role,
+                actorType: 'user',
                 action: "RESTORE",
                 description: "Restauración transaccional",
                 reservaId: entry.reservaId,
@@ -717,25 +746,38 @@ export function registerReservationApi(
     try {
       const actor = (req as any).user;
       requireManager(actor);
-      if (req.body.previousState || req.body.newState)
+      if (req.body.previousState !== undefined || req.body.newState !== undefined)
         throw new ApiFailure(
           400,
           "Los snapshots se generan al confirmar las reservas.",
         );
       const action = req.body.action;
       if (
-        !["BACKUP_CREATED", "BACKUP_RESTORED", "SYSTEM_SYNC", "DATA_EXPORTED"].includes(action)
+        ![
+          "BACKUP_CREATED",
+          "BACKUP_RESTORED",
+          "SYSTEM_SYNC",
+          "DATA_EXPORTED",
+          "AUTOMATION_EXECUTION",
+          "AUTOMATION_CONTROL",
+        ].includes(action)
       )
         throw new ApiFailure(400, "Acción no válida.");
+      const actorType = parseAuditActorType(req.body.actorType);
+      const automationRuleId = parseAutomationRuleId(req.body.automationRuleId);
+      const safeDescription = redactAutomationText(String(req.body.description || "")).slice(0, 500);
+      const safeReservaId = String(req.body.reservaId || automationRuleId || "").trim().slice(0, 180);
       const id = `AUDIT_META_${randomUUID()}`,
         entry = {
           id,
           timestamp: new Date().toISOString(),
           action,
-          user: actor.name,
+          user: actor.name || actor.username,
           userRole: actor.role,
-          description: String(req.body.description || "").slice(0, 500),
-          reservaId: String(req.body.reservaId || "").slice(0, 180),
+          actorType,
+          ...(automationRuleId ? { automationRuleId } : {}),
+          description: safeDescription,
+          reservaId: safeReservaId,
           isReverted: false,
         };
       await db.doc(`audit_logs/${id}`).set(entry);

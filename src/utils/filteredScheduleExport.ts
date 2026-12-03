@@ -9,6 +9,7 @@ import { getChileanHolidayInfo } from './holidayUtils';
 import { formatDisplayTitle } from './reservationVisuals';
 import { loadPdfLibraries } from './loadPdfLibraries';
 import { showPrintBlob } from './printWindow';
+import { computeFilteredScheduleMetrics } from './reservationMetrics';
 
 export const MAX_FILTERED_SCHEDULE_RANGE_DAYS = 366;
 
@@ -351,32 +352,17 @@ export function buildFilteredScheduleRows(
 }
 
 /**
- * Computes summary counts for live KPI badges and export headers.
+ * Computes summary counts for live KPI badges and export headers via centralized reservationMetrics.
  */
 export function summarizeFilteredSchedule(rows: readonly FilteredScheduleRow[]): FilteredScheduleSummary {
-  const uniqueDates = new Set<string>();
-  const uniqueSpaces = new Set<string>();
-  const weekdayCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
-  const spaceCounts: Record<string, number> = {};
-  let holidayCount = 0;
-
-  for (const row of rows) {
-    if (row.fecha) uniqueDates.add(row.fecha);
-    if (row.espacio) {
-      uniqueSpaces.add(row.espacio);
-      spaceCounts[row.espacio] = (spaceCounts[row.espacio] || 0) + 1;
-    }
-    if (row.feriado) holidayCount += 1;
-    weekdayCounts[row.diaSemanaIndex] = (weekdayCounts[row.diaSemanaIndex] || 0) + 1;
-  }
-
+  const metrics = computeFilteredScheduleMetrics(rows);
   return {
-    totalRows: rows.length,
-    uniqueDates: uniqueDates.size,
-    uniqueSpaces: uniqueSpaces.size,
-    holidayCount,
-    weekdayCounts,
-    spaceCounts
+    totalRows: metrics.totalRows,
+    uniqueDates: metrics.uniqueDates,
+    uniqueSpaces: metrics.uniqueSpaces,
+    holidayCount: metrics.holidayCount,
+    weekdayCounts: metrics.weekdayCounts,
+    spaceCounts: metrics.spaceCounts
   };
 }
 
@@ -392,7 +378,7 @@ export function neutralizeSpreadsheetFormula(value: unknown): string {
   return text;
 }
 
-function escapeCsvField(value: unknown, delimiter: string): string {
+export function escapeCsvField(value: unknown, delimiter: string): string {
   const safe = neutralizeSpreadsheetFormula(value);
   const needsQuotes =
     safe.includes(delimiter) ||
@@ -421,7 +407,7 @@ export function escapeXml(value: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
-function describeFilters(criteria: FilteredScheduleCriteria): {
+export function describeFilteredScheduleFilters(criteria: FilteredScheduleCriteria): {
   rangeText: string;
   weekdaysText: string;
   spacesText: string;
@@ -437,7 +423,7 @@ function describeFilters(criteria: FilteredScheduleCriteria): {
   return { rangeText, weekdaysText, spacesText };
 }
 
-function getColumnDefinitions(includePersonalData: boolean): Array<{
+export function getFilteredScheduleColumns(includePersonalData: boolean): Array<{
   header: string;
   width: number;
   getValue: (row: FilteredScheduleRow) => string | number;
@@ -480,7 +466,7 @@ export function generateFilteredScheduleCsv(
   criteria: FilteredScheduleCriteria,
   delimiter: ';' | ',' = ';'
 ): string {
-  const columns = getColumnDefinitions(criteria.includePersonalData === true);
+  const columns = getFilteredScheduleColumns(criteria.includePersonalData === true);
   const headerLine = columns.map((col) => escapeCsvField(col.header, delimiter)).join(delimiter);
   const bodyLines = rows.map((row) =>
     columns.map((col) => escapeCsvField(col.getValue(row), delimiter)).join(delimiter)
@@ -498,8 +484,8 @@ export function generateFilteredScheduleExcelXml(
   meta?: { generatedAtChile?: string; generatedBy?: string }
 ): string {
   const includePersonal = criteria.includePersonalData === true;
-  const columns = getColumnDefinitions(includePersonal);
-  const { rangeText, weekdaysText, spacesText } = describeFilters(criteria);
+  const columns = getFilteredScheduleColumns(includePersonal);
+  const { rangeText, weekdaysText, spacesText } = describeFilteredScheduleFilters(criteria);
   const generatedAt = meta?.generatedAtChile || new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago' });
   const generatedBy = meta?.generatedBy ? ` | Usuario: ${meta.generatedBy}` : '';
   const mergeSpan = Math.max(0, columns.length - 1);
@@ -640,7 +626,7 @@ export async function exportFilteredSchedulePdf(
   const { jsPDF, autoTable } = await loadPdfLibraries();
   const mode = options?.mode ?? 'download';
   const includePersonal = criteria.includePersonalData === true;
-  const { rangeText, weekdaysText, spacesText } = describeFilters(criteria);
+  const { rangeText, weekdaysText, spacesText } = describeFilteredScheduleFilters(criteria);
   const generatedAt =
     options?.generatedAtChile ||
     new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago' });

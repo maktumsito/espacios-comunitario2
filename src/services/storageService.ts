@@ -3,7 +3,7 @@
  * Handles quota measurements, alerts, and safe purging while preserving canonical data in IndexedDB and Firestore.
  */
 
-import { AuditChangeLogEntry } from '../types';
+import type { AuditChangeLogEntry } from '../types';
 
 export interface StorageDetail {
   key: string;
@@ -92,6 +92,12 @@ export function sanitizeAuditEntriesForLocalStorage(
     description: entry.description,
     user: entry.user,
     userRole: entry.userRole,
+    ...(entry.actorType === 'user' || entry.actorType === 'system'
+      ? { actorType: entry.actorType }
+      : {}),
+    ...(typeof entry.automationRuleId === 'string' && entry.automationRuleId.trim()
+      ? { automationRuleId: entry.automationRuleId.trim().slice(0, 80) }
+      : {}),
     reservaId: entry.reservaId,
     reservaTitle: entry.reservaTitle,
     reservaFecha: entry.reservaFecha,
@@ -100,10 +106,10 @@ export function sanitizeAuditEntriesForLocalStorage(
     reservaResponsable: entry.reservaResponsable,
     isReverted: entry.isReverted,
     revertedAt: entry.revertedAt,
-      revertedBy: entry.revertedBy,
-      snapshotVersion: entry.snapshotVersion,
-      snapshotParts: entry.snapshotParts,
-      affectedCount: entry.affectedCount,
+    revertedBy: entry.revertedBy,
+    snapshotVersion: entry.snapshotVersion,
+    snapshotParts: entry.snapshotParts,
+    affectedCount: entry.affectedCount,
     // Do NOT store heavy object graphs in localStorage:
     previousState: undefined,
     newState: undefined,

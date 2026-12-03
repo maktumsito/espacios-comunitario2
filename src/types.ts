@@ -207,7 +207,9 @@ export type AuditActionType =
   | 'AUTHORIZE_DELETE'
   | 'REJECT_DELETE_REQUEST'
   | 'BACKUP_CREATED'
-  | 'BACKUP_RESTORED';
+  | 'BACKUP_RESTORED'
+  | 'AUTOMATION_EXECUTION'
+  | 'AUTOMATION_CONTROL';
 
 export interface AuditFieldDiff {
   field: string;
@@ -222,6 +224,8 @@ export interface AuditChangeLogEntry {
   timestamp: string; // ISO string
   user: string; // Username / author name
   userRole?: string;
+  actorType?: 'user' | 'system';
+  automationRuleId?: string;
   action: AuditActionType;
   description: string;
   reservaId: string;
