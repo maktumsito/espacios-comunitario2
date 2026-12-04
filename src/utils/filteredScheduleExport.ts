@@ -686,14 +686,13 @@ export async function exportFilteredSchedulePdf(
   cursorY += 3;
 
   const headers = includePersonal
-    ? [['Fecha / Día', 'Horario', 'Espacio', 'Actividad', 'Tipo / Unidad', 'Responsable', 'Contacto', 'Estado']]
-    : [['Fecha / Día', 'Horario', 'Espacio', 'Actividad', 'Tipo / Unidad', 'Responsable', 'Part.', 'Estado']];
+    ? [['Fecha / Día', 'Horario', 'Espacio', 'Actividad', 'Tipo / Unidad', 'Responsable', 'Contacto', 'Estado', 'Comentarios']]
+    : [['Fecha / Día', 'Horario', 'Espacio', 'Actividad', 'Tipo / Unidad', 'Responsable', 'Part.', 'Estado', 'Comentarios']];
 
   const body = rows.map((row) => {
     const dateCell = row.feriado
       ? `${row.fechaFormateada}\n${row.diaSemana} (Feriado: ${row.feriado})`
       : `${row.fechaFormateada}\n${row.diaSemana}`;
-    const activityCell = row.comentarios ? `${row.actividad}\nObs: ${row.comentarios}` : row.actividad;
     const typeUnitCell = [row.tipoActividad, row.unidadMunicipal].filter(Boolean).join('\n') || '-';
 
     if (includePersonal) {
@@ -708,11 +707,12 @@ export async function exportFilteredSchedulePdf(
         dateCell,
         row.horario,
         row.espacio,
-        activityCell,
+        row.actividad,
         typeUnitCell,
         row.responsable || '-',
         contactCell,
-        row.estado
+        row.estado,
+        row.comentarios || '-'
       ];
     }
 
@@ -720,11 +720,12 @@ export async function exportFilteredSchedulePdf(
       dateCell,
       row.horario,
       row.espacio,
-      activityCell,
+      row.actividad,
       typeUnitCell,
       row.responsable || '-',
       row.cantidadParticipantes === '' ? '-' : String(row.cantidadParticipantes),
-      row.estado
+      row.estado,
+      row.comentarios || '-'
     ];
   });
 
@@ -753,24 +754,26 @@ export async function exportFilteredSchedulePdf(
     },
     columnStyles: includePersonal
       ? {
-          0: { cellWidth: 28, fontStyle: 'bold' },
-          1: { cellWidth: 24 },
-          2: { cellWidth: 32, fontStyle: 'bold' },
-          3: { cellWidth: 74 },
-          4: { cellWidth: 36 },
-          5: { cellWidth: 36 },
-          6: { cellWidth: 52 },
-          7: { cellWidth: 24 }
+          0: { cellWidth: 26, fontStyle: 'bold' },
+          1: { cellWidth: 22 },
+          2: { cellWidth: 28, fontStyle: 'bold' },
+          3: { cellWidth: 48 },
+          4: { cellWidth: 30 },
+          5: { cellWidth: 32 },
+          6: { cellWidth: 46 },
+          7: { cellWidth: 22 },
+          8: { cellWidth: 52.2 }
         }
       : {
-          0: { cellWidth: 30, fontStyle: 'bold' },
-          1: { cellWidth: 25 },
-          2: { cellWidth: 34, fontStyle: 'bold' },
-          3: { cellWidth: 88 },
-          4: { cellWidth: 42 },
-          5: { cellWidth: 44 },
+          0: { cellWidth: 28, fontStyle: 'bold' },
+          1: { cellWidth: 23 },
+          2: { cellWidth: 30, fontStyle: 'bold' },
+          3: { cellWidth: 62 },
+          4: { cellWidth: 32 },
+          5: { cellWidth: 35 },
           6: { cellWidth: 16, halign: 'center' },
-          7: { cellWidth: 27 }
+          7: { cellWidth: 25 },
+          8: { cellWidth: 55.2 }
         }
   });
 

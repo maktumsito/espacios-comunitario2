@@ -46,6 +46,76 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('FilteredScheduleModal selection', () => {
+  const commentField = (id: string) => screen.getByRole('textbox', { name: new RegExp(`^Comentarios: Actividad ${id},`, 'i') }) as HTMLTextAreaElement;
+
+  it('shows saved comments and exports temporary edits and empty values in every format without mutating reservations', async () => {
+    const saved = [makeReservation('first', { comentarios: 'Comentario guardado' }), makeReservation('second')];
+    mocks.fetch.mockResolvedValue(saved);
+    mount(saved); await loaded();
+    expect(commentField('first').value).toBe('Comentario guardado');
+    expect(commentField('second').value).toBe('');
+    expect(commentField('first').maxLength).toBe(4000);
+    fireEvent.change(commentField('first'), { target: { value: '' } });
+    fireEvent.change(commentField('second'), { target: { value: '=SUM(A1:A2) & <texto>\nPreparar sillas' } });
+    fireEvent.click(exportButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Excel (.xls)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'PDF' })); await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Imprimir' })); await loaded();
+    for (const generator of [mocks.csv, mocks.excel, mocks.pdf]) {
+      for (const call of generator.mock.calls) {
+        expect(call[0].map((row: any) => row.comentarios)).toEqual(['', '=SUM(A1:A2) & <texto>\nPreparar sillas']);
+      }
+    }
+    expect(saved[0].comentarios).toBe('Comentario guardado');
+    expect(saved[1].comentarios).toBeUndefined();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it('keeps edited comments through filtering, pagination, exclusion and refresh and restores the latest saved value', async () => {
+    const many = Array.from({ length: 101 }, (_, i) => makeReservation(String(i).padStart(3, '0')));
+    mocks.fetch.mockResolvedValue(many);
+    mocks.refresh.mockResolvedValue(many.map(row => ({ ...row, comentarios: 'Actualizado en servidor' })));
+    mount(many); await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.change(commentField('100'), { target: { value: 'Nota local' } });
+    fireEvent.click(removeButton('100'));
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Por espacio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar en vivo' })); await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(commentField('100').value).toBe('Nota local');
+    fireEvent.click(screen.getByRole('button', { name: /^Restablecer comentario guardado: Actividad 100,/ }));
+    expect(commentField('100').value).toBe('Actualizado en servidor');
+  });
+
+  it('discards temporary comments when the generator closes and reopens', async () => {
+    const view = mount(); await loaded();
+    fireEvent.change(commentField('first'), { target: { value: 'Temporal' } });
+    view.rerender(<FilteredScheduleModal isOpen={false} onClose={vi.fn()} initialDate="2026-12-07" reservations={sample} />);
+    view.rerender(<FilteredScheduleModal isOpen onClose={vi.fn()} initialDate="2026-12-07" reservations={sample} />);
+    await loaded();
+    expect(commentField('first').value).toBe('');
+  });
+
+  it('disables comment editing and reset during PDF generation and range loading', async () => {
+    let finishPdf!: () => void;
+    mocks.pdf.mockImplementationOnce(() => new Promise<void>(resolve => { finishPdf = resolve; }));
+    mount(); await loaded();
+    fireEvent.change(commentField('first'), { target: { value: 'Temporal' } });
+    fireEvent.click(screen.getByRole('button', { name: 'PDF' }));
+    expect(commentField('first').matches(':disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /^Restablecer comentario guardado:/ }).matches(':disabled')).toBe(true);
+    finishPdf(); await loaded();
+    let finishFetch!: (rows: Reservation[]) => void;
+    mocks.refresh.mockImplementationOnce(() => new Promise(resolve => { finishFetch = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar en vivo' }));
+    expect(commentField('first').matches(':disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /^Restablecer comentario guardado:/ }).matches(':disabled')).toBe(true);
+    finishFetch(sample); await loaded();
+    expect(commentField('first').value).toBe('Temporal');
+  });
+
   it('exports the same selected IDs to CSV, Excel, PDF, printing and audit without changing the series', async () => {
     mount();
     await loaded();

@@ -127,6 +127,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   const [liveResult, setLiveResult] = useState<{ range: string; reservations: Reservation[] } | null>(null);
   const [settledRange, setSettledRange] = useState<string | null>(null);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
+  const [commentOverrides, setCommentOverrides] = useState<Map<string, string>>(() => new Map());
   const [previewPage, setPreviewPage] = useState(0);
   const [lastExcludedId, setLastExcludedId] = useState<string | null>(null);
   const [isLoadingLive, setIsLoadingLive] = useState<boolean>(false);
@@ -149,6 +150,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
 
   // Reset error/feedback when opening
   useEffect(() => {
+    setCommentOverrides(new Map());
     if (isOpen) {
       setExportFeedback(null);
     }
@@ -227,13 +229,26 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   );
 
   const allRows = useMemo(
-    () => buildFilteredScheduleRows(filteredReservations, criteria.includePersonalData),
-    [filteredReservations, criteria.includePersonalData]
+    () => buildFilteredScheduleRows(filteredReservations, criteria.includePersonalData).map(row => ({
+      ...row,
+      comentarios: commentOverrides.get(row.id) ?? row.comentarios
+    })),
+    [filteredReservations, criteria.includePersonalData, commentOverrides]
   );
   const rows = useMemo(() => allRows.filter(row => !excludedIds.has(row.id)), [allRows, excludedIds]);
   const excludedRows = useMemo(() => allRows.filter(row => excludedIds.has(row.id)), [allRows, excludedIds]);
   const isRangePending = isLoadingLive || settledRange !== rangeKey;
   const canExport = rangeValidation.valid && !isRangePending && rows.length > 0 && !isExportingPdf;
+  const updateComment = (id: string, value: string | null) => {
+    if (isRangePending || isExportingPdf) return;
+    setCommentOverrides(previous => {
+      const next = new Map(previous);
+      if (value === null) next.delete(id);
+      else next.set(id, value.slice(0, 4000));
+      return next;
+    });
+    setExportFeedback(null);
+  };
   const pageCount = Math.max(1, Math.ceil(rows.length / PREVIEW_ROW_LIMIT));
   const currentPage = Math.min(previewPage, pageCount - 1);
 
@@ -745,6 +760,9 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
         </div>
 
         {/* Live table preview */}
+        <p id="filtered-schedule-comments-help" className="text-xs text-slate-600">
+          Los cambios en comentarios solo se aplican a esta planilla. Se descartan al cerrar el generador.
+        </p>
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
@@ -775,6 +793,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
                     <th className="px-3 py-2 font-semibold">Actividad</th>
                     <th className="px-3 py-2 font-semibold">Responsable</th>
                     <th className="px-3 py-2 font-semibold">Estado</th>
+                    <th className="px-3 py-2 font-semibold">Comentarios</th>
                     <th className="px-3 py-2 font-semibold">Selección</th>
                   </tr>
                 </thead>
@@ -799,6 +818,27 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
                       </td>
                       <td className="px-3 py-2 text-slate-700">{row.responsable || '-'}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-slate-600">{row.estado}</td>
+                      <td className="min-w-64 px-3 py-2">
+                        <textarea
+                          aria-label={'Comentarios: ' + row.actividad + ', ' + row.fechaFormateada + ', ' + row.horario + ', ' + row.espacio}
+                          aria-describedby="filtered-schedule-comments-help"
+                          value={row.comentarios}
+                          onChange={event => updateComment(row.id, event.target.value)}
+                          maxLength={4000}
+                          rows={3}
+                          disabled={isRangePending || isExportingPdf}
+                          placeholder="Agregar comentario para esta planilla"
+                          className="w-full resize-y rounded-lg border border-slate-300 p-2 text-xs text-slate-800 disabled:opacity-50"
+                        />
+                        {commentOverrides.has(row.id) && (
+                          <button type="button" disabled={isRangePending || isExportingPdf}
+                            onClick={() => updateComment(row.id, null)}
+                            aria-label={'Restablecer comentario guardado: ' + row.actividad + ', ' + row.fechaFormateada + ', ' + row.horario + ', ' + row.espacio}
+                            className="min-h-9 rounded-lg px-2 text-blue-700 hover:bg-blue-50 disabled:opacity-50">
+                            Restablecer comentario guardado
+                          </button>
+                        )}
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2">
                         <button type="button" disabled={isRangePending || isExportingPdf} onClick={() => excludeRow(row.id)}
                           aria-label={'Quitar de esta planilla: ' + row.actividad + ', ' + row.fechaFormateada + ', ' + row.horario + ', ' + row.espacio}
