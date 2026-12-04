@@ -275,8 +275,11 @@ export class AutomationEventBus {
     this.getControlStateFn = options.getControlState;
   }
 
-  registerHandler(ruleId: string, handler: AutomationRuleHandler): void {
+  registerHandler(ruleId: string, handler: AutomationRuleHandler): () => void {
     this.handlers.set(ruleId, handler);
+    return () => {
+      if (this.handlers.get(ruleId) === handler) this.handlers.delete(ruleId);
+    };
   }
 
   unregisterHandler(ruleId: string): boolean {

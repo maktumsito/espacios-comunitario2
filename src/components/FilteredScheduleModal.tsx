@@ -124,7 +124,11 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   const [includePersonalData, setIncludePersonalData] = useState<boolean>(false);
 
   // Live range fetching state
-  const [liveReservations, setLiveReservations] = useState<Reservation[] | null>(null);
+  const [liveResult, setLiveResult] = useState<{ range: string; reservations: Reservation[] } | null>(null);
+  const [settledRange, setSettledRange] = useState<string | null>(null);
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
+  const [previewPage, setPreviewPage] = useState(0);
+  const [lastExcludedId, setLastExcludedId] = useState<string | null>(null);
   const [isLoadingLive, setIsLoadingLive] = useState<boolean>(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -132,6 +136,8 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
 
   const requestSeqRef = useRef<number>(0);
+  const rangeKey = startDate + ':' + endDate;
+  const liveReservations = liveResult?.range === rangeKey ? liveResult.reservations : null;
   const canIncludePii = isCoordinatorOrAdmin(currentUser);
   const enabledSpaces = useMemo(() => getEnabledSpaces(spaces), [spaces]);
 
@@ -159,22 +165,25 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
       const reqId = ++requestSeqRef.current;
       setIsLoadingLive(true);
       setLiveError(null);
+      setExportFeedback(null);
       try {
         const fetched = forceServerRefresh
           ? await queryReservationsByDateRange(startDate, endDate)
           : await fetchReservationsByDateRange(startDate, endDate);
         if (requestSeqRef.current !== reqId) return;
-        setLiveReservations(fetched);
+        setLiveResult({ range: startDate + ':' + endDate, reservations: fetched });
         setLastSyncedAt(formatChileNowTime());
         if (forceServerRefresh) {
           showToast.success(`Datos actualizados en vivo (${fetched.length} registros en el rango).`);
         }
       } catch (err) {
         if (requestSeqRef.current !== reqId) return;
+        setLiveResult(null);
         const msg = err instanceof Error ? err.message : 'No se pudo consultar el servidor en vivo.';
         setLiveError(`${msg} Mostrando datos disponibles en memoria local.`);
       } finally {
         if (requestSeqRef.current === reqId) {
+          setSettledRange(startDate + ':' + endDate);
           setIsLoadingLive(false);
         }
       }
@@ -185,6 +194,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   useEffect(() => {
     if (!isOpen || !rangeValidation.valid) return;
     void loadRangeData(false);
+    return () => { requestSeqRef.current += 1; };
   }, [isOpen, rangeValidation.valid, startDate, endDate, loadRangeData]);
 
   const sourceReservations = liveReservations ?? reservations;
@@ -216,13 +226,34 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
     [sourceReservations, spaces, criteria]
   );
 
-  const rows = useMemo(
+  const allRows = useMemo(
     () => buildFilteredScheduleRows(filteredReservations, criteria.includePersonalData),
     [filteredReservations, criteria.includePersonalData]
   );
+  const rows = useMemo(() => allRows.filter(row => !excludedIds.has(row.id)), [allRows, excludedIds]);
+  const excludedRows = useMemo(() => allRows.filter(row => excludedIds.has(row.id)), [allRows, excludedIds]);
+  const isRangePending = isLoadingLive || settledRange !== rangeKey;
+  const canExport = rangeValidation.valid && !isRangePending && rows.length > 0 && !isExportingPdf;
+  const pageCount = Math.max(1, Math.ceil(rows.length / PREVIEW_ROW_LIMIT));
+  const currentPage = Math.min(previewPage, pageCount - 1);
+
+  useEffect(() => { setPreviewPage(0); setExportFeedback(null); }, [criteria]);
+
+  const restoreRow = (id: string) => {
+    if (isExportingPdf) return;
+    setExcludedIds(previous => { const next = new Set(previous); next.delete(id); return next; });
+    setLastExcludedId(previous => previous === id ? null : previous);
+    setExportFeedback(null);
+  };
+  const excludeRow = (id: string) => {
+    if (isExportingPdf) return;
+    setExcludedIds(previous => new Set(previous).add(id));
+    setLastExcludedId(id);
+    setExportFeedback(null);
+  };
 
   const summary = useMemo(() => summarizeFilteredSchedule(rows), [rows]);
-  const previewRows = useMemo(() => rows.slice(0, PREVIEW_ROW_LIMIT), [rows]);
+  const previewRows = useMemo(() => rows.slice(currentPage * PREVIEW_ROW_LIMIT, (currentPage + 1) * PREVIEW_ROW_LIMIT), [rows, currentPage]);
 
   const toggleSpace = (spaceName: string) => {
     setSelectedSpaces((prev) =>
@@ -272,7 +303,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   };
 
   const handleDownloadCsv = () => {
-    if (!rows.length || !rangeValidation.valid) return;
+    if (!canExport) return;
     const csv = generateFilteredScheduleCsv(rows, criteria, ';');
     const filename = buildFilteredScheduleFilename(criteria, 'csv');
     downloadTextFile(csv, filename, 'text/csv;charset=utf-8;');
@@ -282,7 +313,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   };
 
   const handleDownloadExcel = () => {
-    if (!rows.length || !rangeValidation.valid) return;
+    if (!canExport) return;
     const generatedAtChile = new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago' });
     const xml = generateFilteredScheduleExcelXml(rows, criteria, {
       generatedAtChile,
@@ -296,7 +327,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
   };
 
   const handleExportPdf = async (mode: 'download' | 'print') => {
-    if (!rows.length || !rangeValidation.valid || isExportingPdf) return;
+    if (!canExport) return;
     setIsExportingPdf(true);
     setExportFeedback(null);
     try {
@@ -329,7 +360,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
       maxWidth="5xl"
       icon={<FileSpreadsheet className="h-5 w-5 text-blue-700" />}
       title="Generador de Planillas Filtradas"
-      subtitle="Filtra en vivo por espacio, rango de fechas y día de la semana para exportar en CSV, Excel o PDF"
+      subtitle="1. Filtra · 2. Revisa y quita actividades · 3. Exporta tu planilla"
       footer={
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-xs text-slate-600">
@@ -340,7 +371,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
               </span>
             ) : (
               <span>
-                Los archivos incluyen exactamente los {rows.length} registros filtrados.
+                3. Exportar · {isRangePending ? 'Actualizando reservas…' : rows.length + ' actividades seleccionadas'}
               </span>
             )}
           </div>
@@ -355,7 +386,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadCsv}
-              disabled={!rangeValidation.valid || rows.length === 0}
+              disabled={!canExport}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-4 w-4 text-slate-600" />
@@ -364,7 +395,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadExcel}
-              disabled={!rangeValidation.valid || rows.length === 0}
+              disabled={!canExport}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <FileSpreadsheet className="h-4 w-4" />
@@ -373,7 +404,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
             <button
               type="button"
               onClick={() => void handleExportPdf('download')}
-              disabled={!rangeValidation.valid || rows.length === 0 || isExportingPdf}
+              disabled={!canExport}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isExportingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
@@ -382,7 +413,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
             <button
               type="button"
               onClick={() => void handleExportPdf('print')}
-              disabled={!rangeValidation.valid || rows.length === 0 || isExportingPdf}
+              disabled={!canExport}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Printer className="h-4 w-4" />
@@ -392,7 +423,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
         </div>
       }
     >
-      <div className="space-y-5">
+      <fieldset disabled={isExportingPdf} aria-label="Configurar y revisar la planilla" className="min-w-0 space-y-5 border-0 p-0">
         {/* Live status banner */}
         <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50/70 p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5 text-xs text-slate-700">
@@ -434,6 +465,8 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
           </div>
         )}
 
+        <section aria-label="Filtros de la planilla" className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900">1. Filtrar actividades</h3>
         {/* Filters grid */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Date Range */}
@@ -658,9 +691,11 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
           </p>
         </section>
 
+        </section>
         {/* Privacy option for Coordinators / Admins */}
         {canIncludePii && (
-          <div className="flex flex-col gap-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+          <details className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+            <summary className="cursor-pointer font-semibold">Opciones de datos personales</summary>
             <label className="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
               <input
                 type="checkbox"
@@ -674,13 +709,25 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
             <p className="pl-6 text-[11px] text-slate-500">
               Por privacidad por defecto están excluidos. Si los incluyes, la exportación quedará registrada en la auditoría del sistema.
             </p>
-          </div>
+          </details>
         )}
 
+        <section aria-label="Revisión de actividades" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900">2. Revisar actividades</h3>
+          <p role="status" className="text-xs text-slate-600">Encontradas: {allRows.length} · A exportar: {rows.length} · Excluidas: {excludedRows.length}</p>
+        </div>
+        <p className="text-xs text-slate-600">Quitar actividades solo afecta esta planilla; las reservas guardadas se conservan.</p>
+        {lastExcludedId && excludedRows.some(row => row.id === lastExcludedId) && (
+          <div className="flex items-center gap-3 text-xs text-blue-800" role="status">
+            Actividad quitada de la planilla.
+            <button type="button" onClick={() => restoreRow(lastExcludedId)} className="font-semibold underline">Deshacer</button>
+          </div>
+        )}
         {/* KPI summary */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Actividades</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">A exportar</p>
             <p className="mt-0.5 text-xl font-bold text-slate-900">{summary.totalRows}</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -703,20 +750,18 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
               Vista previa de la planilla
             </h3>
-            {rows.length > PREVIEW_ROW_LIMIT && (
-              <span className="text-xs font-medium text-blue-800">
-                Mostrando {PREVIEW_ROW_LIMIT} de {rows.length} registros; la descarga incluirá los {rows.length} completos.
-              </span>
-            )}
+            <span className="text-xs text-slate-600">{rows.length} actividades incluidas en el archivo</span>
           </div>
 
           {rows.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
               {!rangeValidation.valid
                 ? 'Corrige el rango de fechas para previsualizar la planilla.'
-                : isLoadingLive
+                : isRangePending
                   ? 'Cargando actividades desde el servidor...'
-                  : 'No hay actividades que coincidan con los filtros seleccionados.'}
+                  : allRows.length > 0
+                    ? 'Quitaste todas las actividades de esta planilla. Puedes restaurarlas abajo.'
+                    : 'No hay actividades que coincidan con los filtros seleccionados.'}
             </div>
           ) : (
             <div className="max-h-72 overflow-auto">
@@ -730,6 +775,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
                     <th className="px-3 py-2 font-semibold">Actividad</th>
                     <th className="px-3 py-2 font-semibold">Responsable</th>
                     <th className="px-3 py-2 font-semibold">Estado</th>
+                    <th className="px-3 py-2 font-semibold">Selección</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -753,14 +799,41 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
                       </td>
                       <td className="px-3 py-2 text-slate-700">{row.responsable || '-'}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-slate-600">{row.estado}</td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <button type="button" disabled={isRangePending || isExportingPdf} onClick={() => excludeRow(row.id)}
+                          aria-label={'Quitar de esta planilla: ' + row.actividad + ', ' + row.fechaFormateada + ', ' + row.horario + ', ' + row.espacio}
+                          className="min-h-9 rounded-lg px-2 text-blue-700 hover:bg-blue-50 disabled:opacity-50">Quitar de esta planilla</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+          {pageCount > 1 && (
+            <nav aria-label="Páginas de actividades" className="flex items-center justify-end gap-3 border-t border-slate-200 px-4 py-2 text-xs">
+              <button type="button" disabled={currentPage === 0} onClick={() => setPreviewPage(currentPage - 1)} className="min-h-9 rounded border px-3 disabled:opacity-40">Anterior</button>
+              <span>Página {currentPage + 1} de {pageCount}</span>
+              <button type="button" disabled={currentPage === pageCount - 1} onClick={() => setPreviewPage(currentPage + 1)} className="min-h-9 rounded border px-3 disabled:opacity-40">Siguiente</button>
+            </nav>
+          )}
         </section>
-      </div>
+        {excludedRows.length > 0 && (
+          <details className="rounded-xl border border-slate-200 p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-700">Excluidas de esta planilla ({excludedRows.length})</summary>
+            <button type="button" onClick={() => { if (isExportingPdf) return; setExcludedIds(new Set()); setLastExcludedId(null); setExportFeedback(null); }} className="my-2 min-h-9 rounded border px-3 text-xs font-semibold text-blue-700">Restaurar todas</button>
+            <ul className="max-h-48 divide-y divide-slate-100 overflow-auto">
+              {excludedRows.map(row => (
+                <li key={row.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                  <span>{row.fechaFormateada} · {row.horario} · {row.espacio} · {row.actividad}</span>
+                  <button type="button" onClick={() => restoreRow(row.id)} aria-label={'Restaurar: ' + row.actividad + ', ' + row.fechaFormateada + ', ' + row.horario + ', ' + row.espacio} className="min-h-9 px-2 font-semibold text-blue-700">Restaurar</button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        </section>
+      </fieldset>
     </BaseModal>
   );
 };

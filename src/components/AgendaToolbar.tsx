@@ -1,5 +1,5 @@
 import React from "react";
-import { Filter, ChevronLeft, ChevronRight, CalendarDays, RefreshCw, ArrowLeft, Clock } from "lucide-react";
+import { Filter, ChevronLeft, ChevronRight, CalendarDays, RefreshCw, Clock, FileSpreadsheet } from "lucide-react";
 import { ViewMode } from "../types";
 
 interface AgendaToolbarProps {
@@ -12,6 +12,7 @@ interface AgendaToolbarProps {
   activeFiltersCount?: number;
   onToggleFilters: () => void;
   onOpenAvailability?: () => void;
+  onOpenFilteredSchedule?: () => void;
   onPrevPeriod?: () => void;
   onNextPeriod?: () => void;
   onGoToday?: () => void;
@@ -31,6 +32,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
   activeFiltersCount = 0,
   onToggleFilters,
   onOpenAvailability,
+  onOpenFilteredSchedule,
   onPrevPeriod,
   onNextPeriod,
   onGoToday,
@@ -41,24 +43,12 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
   return (
     <section
       aria-label="Vistas de la agenda"
-      className="agenda-controls soft-toolbar mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 sm:px-4"
+      className="agenda-controls soft-toolbar mb-3 px-3 py-3 sm:px-4"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
           Agenda
         </h1>
-        {view !== "calendar" && onBackToMonth && (
-          <button
-            type="button"
-            onClick={onBackToMonth}
-            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-            aria-label="Volver al mes"
-            title="Volver a la cuadrícula mensual (Alt+1)"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Mes</span>
-          </button>
-        )}
         <p className="text-xs font-medium text-slate-500" aria-live="polite" aria-atomic="true">
           {summary}
         </p>
@@ -84,7 +74,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           </button>
         )}
       </div>
-      <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+      <div className="flex w-full flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3">
         {(onPrevPeriod || onGoToday || onNextPeriod) && (
           <div
             className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
@@ -127,7 +117,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           </div>
         )}
         <div
-          className="segmented-pill grid flex-1 grid-cols-3 sm:flex"
+          className="segmented-pill grid w-full grid-cols-3 sm:flex sm:w-auto"
           role="group"
           aria-label="Presentación de la agenda"
         >
@@ -145,7 +135,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
                 id={id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onViewChange(value)}
+                onClick={() => value === "calendar" && view !== "calendar" && onBackToMonth ? onBackToMonth() : onViewChange(value)}
                 className={`min-h-11 rounded-md px-2.5 text-xs font-semibold transition-all active:scale-[0.98] ${
                   active
                     ? "bg-white text-blue-800 shadow-xs ring-1 ring-slate-200/80"
@@ -157,6 +147,18 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
             );
           })}
         </div>
+        <div role="group" aria-label="Herramientas de la agenda" className="flex flex-wrap items-center gap-2 sm:ml-auto">
+        {onOpenFilteredSchedule && (
+          <button
+            type="button"
+            onClick={onOpenFilteredSchedule}
+            aria-haspopup="dialog"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <FileSpreadsheet aria-hidden="true" className="h-4 w-4" />
+            <span>Generar planilla</span>
+          </button>
+        )}
         {onOpenAvailability && (
           <button
             type="button"
@@ -198,6 +200,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
             )
           )}
         </button>
+        </div>
       </div>
     </section>
   );

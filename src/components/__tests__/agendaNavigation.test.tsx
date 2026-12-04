@@ -122,3 +122,34 @@ it("keeps conflicts reachable without a scheduling-overlap badge", () => {
   fireEvent.click(navigation.getByRole("button", { name: "Conflictos" }));
   expect(change).toHaveBeenCalledExactlyOnceWith("conflicts");
 });
+
+it("groups export tools and keeps deletion separate from document generation", () => {
+  const createFromText = vi.fn();
+  const exportSchedule = vi.fn();
+  render(<Navbar {...props} onOpenQuickRequest={createFromText} onOpenFilteredSchedule={exportSchedule} onDeleteDay={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText("Menú de herramientas del sistema"));
+  const documents = within(screen.getByRole("region", { name: "Documentos" }));
+  expect(documents.queryByRole("button", { name: "Eliminar reservas de un día" })).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Eliminar reservas" })).getByRole("button", { name: "Eliminar reservas de un día" })).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Datos" })).getByRole("button", { name: "Importar, exportar y respaldos" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Crear desde texto / IA" })).toBeNull();
+  fireEvent.click(documents.getByRole("button", { name: "Generar planilla filtrada" }));
+  expect(exportSchedule).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByLabelText("Crear reserva rápida pegando texto o correo con IA"));
+  expect(createFromText).toHaveBeenCalledOnce();
+});
+
+it("provides one month control and a visible planilla action in the agenda", () => {
+  const back = vi.fn();
+  const exportSchedule = vi.fn();
+  const filters = vi.fn();
+  render(<AgendaToolbar view="timeline" onViewChange={vi.fn()} summary="3 reservas" filtersOpen={false} hasActiveFilters activeFiltersCount={2} onToggleFilters={filters} onBackToMonth={back} onOpenFilteredSchedule={exportSchedule} />);
+  expect(screen.getAllByRole("button", { name: "Mes" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Mes" }));
+  expect(back).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Generar planilla" }));
+  expect(exportSchedule).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
+  expect(filters).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("2 filtros activos")).toBeTruthy();
+});

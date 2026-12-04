@@ -483,7 +483,7 @@ export function buildRecurrenceImpactPreview(
     historicalPreserved,
     historicalInScope,
     preservedReplacements,
-    omittedHolidays: omitHolidays ? holidayEval.omittedHolidays : [],
+    omittedHolidays: omitHolidays ? [...holidayEval.omittedHolidays] : [],
     removedRows: [...effectiveRemoved],
     conflicts,
     maintenanceBlocks,

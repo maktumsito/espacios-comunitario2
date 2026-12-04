@@ -196,17 +196,22 @@ async function checkConflictSuggestion(browser, origin, target) {
 }
 
 async function checkAttendance(browser, origin, target) {
-  const id = 'qa-attendance';
   const row = {
-    id,
+    id: 'qa-attendance',
     data: {
       fecha: '2026-10-14', horaInicio: '10:00', horaFin: '11:00', espacio: room.name,
       tipoActividad: 'TALLER CCD', descripcion: 'Taller para verificar asistencia',
       responsable: 'Grupo de prueba', actividadRecurrente: 'No', version: 2, estado: 'activa',
-      realizada: 'Pendiente', cantidadParticipantes: 15,
+      realizada: 'Sí', cantidadParticipantes: 15,
+      checkInRegistro: {
+        estado: 'Sí', participantesReales: 19, registradoPor: 'Control de calidad',
+        fechaHora: '2026-10-14T14:00:00Z', notas: 'Registro histórico de prueba',
+      },
     },
   };
   const state = { room: { ...room, activo: true }, reservations: [row], version: 1, attempts: [], unexpectedWrites: [] };
+  const originalReservation = JSON.stringify(row);
+  const screenshotsDir = await mkdtemp(join(tmpdir(), 'espacios-attendance-' + target + '-'));
   for (const canEditReservations of [false, true]) {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 860 } });
     state.actor = { role: 'Auxiliar', canEditReservations };
@@ -217,57 +222,37 @@ async function checkAttendance(browser, origin, target) {
       await configureContext(context, origin, state);
       await page.goto(origin, { waitUntil: 'domcontentloaded' });
       await page.getByText('Taller Para Verificar Asistencia', { exact: true }).first().waitFor();
-      const open = page.getByRole('button', { name: 'Asistencia: Pendiente' });
-      if (!canEditReservations) {
-        assert.equal(await open.count(), 0);
-        await page.getByText('Asistencia: Pendiente', { exact: true }).waitFor();
-        continue;
+      await page.getByText('Asistencia: Realizada', { exact: true }).waitFor();
+      const attendanceActions = () => page.getByRole('button', { name: /^(?:Registrar asistencia|Asistencia:|Check-in|Marcar como realizada|Marcar como pendiente|Marcar como no asistida)/i });
+      assert.equal(await attendanceActions().count(), 0);
+      await page.getByRole('button', { name: 'Mostrar acciones de la reserva', exact: true }).click();
+      assert.equal(await attendanceActions().count(), 0);
+      assert.equal(await page.getByRole('menuitem', { name: /asistencia|check-in|marcar como realizada|marcar como pendiente/i }).count(), 0);
+      await page.getByRole('button', { name: 'Mostrar acciones de la reserva', exact: true }).click();
+      if (canEditReservations) {
+        await page.screenshot({ path: join(screenshotsDir, 'mobile-agenda.png'), fullPage: true });
       }
-      state.commitReservation = async (route, body) => {
-        assert.equal(body.reservations.length, 1);
-        const [updated] = body.reservations;
-        assert.equal(updated.id, id);
-        assert.equal(body.options.intent, 'update');
-        assert.equal(body.options.expectedVersions[id], 2);
-        assert.equal(updated.cantidadParticipantes, 15);
-        assert.equal(updated.checkInRegistro.participantesReales, 19);
-        assert.equal(updated.checkInRegistro.notas, 'Nota de prueba');
-        state.attempts.push(updated);
-        if (state.attempts.length === 1) {
-          return route.fulfill({ status: 409, json: { success: false, error: 'Cambio de prueba denegado' } });
-        }
-        const confirmed = { ...updated, version: 3 };
-        state.reservations = [{ id, data: confirmed }];
-        state.version++;
-        return route.fulfill({
-          contentType: 'application/x-ndjson',
-          body: JSON.stringify({
-            success: true, result: { confirmedIds: [id], pendingIds: [], deletedIds: [], reservations: [confirmed] },
-          }) + '\n',
-        });
-      };
-      await open.click();
-      const dialog = page.getByRole('dialog', { name: 'Registrar asistencia' });
-      await dialog.getByRole('button', { name: 'Realizada', exact: true }).click();
-      const count = dialog.getByRole('spinbutton', { name: 'Asistentes reales' });
-      const notes = dialog.getByRole('textbox', { name: /Observaciones/ });
-      await count.fill('19');
-      await notes.fill('Nota de prueba');
-      const save = dialog.getByRole('button', { name: 'Guardar asistencia' });
-      await save.click();
-      await dialog.getByRole('alert').getByText(/Cambio de prueba denegado/).waitFor();
-      assert.equal(await count.inputValue(), '19');
-      assert.equal(await notes.inputValue(), 'Nota de prueba');
-      await save.click();
-      await dialog.waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: 'Asistencia: Realizada' }).waitFor();
-      assert.equal(state.attempts.length, 2);
+      await page.getByRole('button', { name: /^Ver detalles de Taller Para Verificar Asistencia/ }).click();
+      const detail = page.getByRole('dialog');
+      await detail.getByText('19 asistentes registrados', { exact: true }).waitFor();
+      await detail.getByText('Realizada (Asistió)', { exact: true }).waitFor();
+      await detail.getByText('"Registro histórico de prueba"', { exact: true }).waitFor();
+      assert.equal(await attendanceActions().count(), 0);
+      assert.equal(await page.locator('#quick-check-in-modal').count(), 0);
+      await page.setViewportSize({ width: 1366, height: 860 });
+      await detail.getByText('19 asistentes registrados', { exact: true }).waitFor();
+      assert.equal(await attendanceActions().count(), 0);
+      if (canEditReservations) {
+        await page.screenshot({ path: join(screenshotsDir, 'desktop-detail.png'), fullPage: true });
+      }
+      assert.equal(JSON.stringify(state.reservations[0]), originalReservation);
+      assert.deepEqual(state.attempts, []);
       assert.deepEqual(state.unexpectedWrites, []);
-      console.log(target, 'asistencia: acceso por permiso, rechazo recuperable y confirmaci\u00f3n');
     } finally {
       await context.close();
     }
   }
+  console.log(target, 'asistencia: historial visible sin check-in, acciones rápidas ni escrituras; capturas:', screenshotsDir);
 }
 
 async function checkRatingKeyboard(browser, origin, target) {

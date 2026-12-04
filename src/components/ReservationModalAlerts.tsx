@@ -1,3 +1,4 @@
+import { useDraftNotice } from '../hooks/useDraftNotice';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import React from 'react';
 import { History, RotateCcw, Lock, Clock, AlertTriangle, Copy } from 'lucide-react';
@@ -45,12 +46,15 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
   isDuplicating,
   potentialDuplicates = []
 }) => {
+  const draftNotice = useDraftNotice(hasDraft && draftData ? `${draftData.contextKey}:${draftData.savedAt}` : null);
   return (
     <>
       {/* Autosave Draft Recovery Card */}
-      {hasDraft && draftData && (
+      {hasDraft && draftData && draftNotice.visible && (
         <div
           id="autosave-recovery-banner"
+          onClickCapture={draftNotice.onInteract}
+          onFocusCapture={draftNotice.onInteract}
           className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 space-y-3 shadow-xs animate-fadeIn"
         >
           <div className="flex items-start justify-between gap-3">
@@ -97,6 +101,10 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
             </button>
           </div>
         </div>
+      )}
+
+      {hasDraft && draftData && !draftNotice.visible && (
+        <button type="button" onClick={draftNotice.reveal} className="text-xs font-semibold text-slate-600 underline">Recuperar borrador</button>
       )}
 
       {/* Read-Only Notice for Non-Admin/Non-Coordinator users */}

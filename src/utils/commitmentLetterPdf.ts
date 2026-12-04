@@ -1,4 +1,6 @@
 import type { jsPDF } from 'jspdf';
+import { format, parseISO } from 'date-fns';
+import { es } from 'date-fns/locale';
 import { loadPdfLibraries } from './loadPdfLibraries';
 import type { Reservation } from '../types';
 import type { AuthUser } from '../services/authService';
@@ -11,6 +13,8 @@ import {
 } from './reservationMetrics';
 import { normalizeSpace } from './conflictDetector';
 import { SPACES_LIST } from '../data/spacesData';
+import { formatDateDDMMYYYY, getDayOfWeekFromDateString } from './dateUtils';
+import { getRecommendedSpaceCapacity } from './validationUtils';
 
 export interface CommitmentScheduleSlot {
   fecha: string;

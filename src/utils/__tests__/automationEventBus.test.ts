@@ -31,6 +31,24 @@ function makeRule(overrides: Partial<AutomationRuleDefinition>): AutomationRuleD
 }
 
 describe('automationEventBus', () => {
+  it('unsubscribes the registered handler without removing a newer replacement', async () => {
+    const rule = makeRule({ id: 'AUTO-CLEANUP', desencadenante: 'reservation.created', permisos: { requiredRoles: ['Sistema'] } });
+    const bus = createAutomationEventBus({ catalog: [rule] });
+    let firstCalls = 0;
+    let replacementCalls = 0;
+    const unsubscribeFirst = bus.registerHandler(rule.id, () => { firstCalls++; });
+    const unsubscribeReplacement = bus.registerHandler(rule.id, () => { replacementCalls++; });
+    const event = (id: string) => createAutomationEvent({ type: 'reservation.created', entityId: id, entityType: 'reservation', actorId: 'system', actorType: 'system', idempotencyKey: id });
+    unsubscribeFirst();
+    await bus.dispatch(event('cleanup-before'));
+    expect(firstCalls).toBe(0);
+    expect(replacementCalls).toBe(1);
+    unsubscribeReplacement();
+    unsubscribeReplacement();
+    await bus.dispatch(event('cleanup-after'));
+    expect(replacementCalls).toBe(1);
+  });
+
   it('enforces idempotency deduplication and bounded idempotency cache size', async () => {
     let executions = 0;
     const rule = makeRule({
@@ -142,13 +160,13 @@ describe('automationEventBus', () => {
     });
 
     const bus = createAutomationEventBus({ catalog: [ruleA, ruleB] });
-    let childResultFromB: Awaited<ReturnType<typeof bus.dispatch>> | null = null;
+    const childResultFromB: { current: Awaited<ReturnType<typeof bus.dispatch>> | null } = { current: null };
 
     bus.registerHandler('AUTO-LOOP-A', async (_evt, ctx) => {
       await ctx.emitChildEvent({ type: 'space.released', idempotencyKey: 'loop-step-b' });
     });
     bus.registerHandler('AUTO-LOOP-B', async (_evt, ctx) => {
-      childResultFromB = await ctx.emitChildEvent({
+      childResultFromB.current = await ctx.emitChildEvent({
         type: 'reservation.cancelled',
         idempotencyKey: 'loop-step-back-to-a',
       });
@@ -166,7 +184,7 @@ describe('automationEventBus', () => {
     );
 
     expect(rootResult.executed).toEqual(['AUTO-LOOP-A']);
-    expect(childResultFromB?.skipped).toContainEqual({
+    expect(childResultFromB.current?.skipped).toContainEqual({
       ruleId: 'AUTO-LOOP-A',
       reason: 'CYCLE_DETECTED',
     });
@@ -325,7 +343,7 @@ describe('automationEventBus', () => {
       catalog: [autoRes02, autoRec01, autoEsp02, auxRoot, sysBlockedMgr, sysBlockedPerm],
     });
     const ran: string[] = [];
-    let childResult: Awaited<ReturnType<typeof bus.dispatch>> | null = null;
+    const childResult: { current: Awaited<ReturnType<typeof bus.dispatch>> | null } = { current: null };
 
     bus.registerHandler('AUTO-RES-02', () => { ran.push('AUTO-RES-02'); });
     bus.registerHandler('AUTO-REC-01', () => { ran.push('AUTO-REC-01'); });
@@ -334,7 +352,7 @@ describe('automationEventBus', () => {
     bus.registerHandler('AUTO-SYS-PERM-BLOCK', () => { ran.push('AUTO-SYS-PERM-BLOCK'); });
     bus.registerHandler('AUTO-AUX-ROOT', async (_evt, ctx) => {
       ran.push('AUTO-AUX-ROOT');
-      childResult = await ctx.emitChildEvent({ type: 'space.released' });
+      childResult.current = await ctx.emitChildEvent({ type: 'space.released' });
     });
 
     const sysOnRes02 = await bus.dispatch(
@@ -376,8 +394,8 @@ describe('automationEventBus', () => {
       { actor: AUXILIAR }
     );
     expect(auxCascade.executed).toEqual(['AUTO-AUX-ROOT']);
-    expect(childResult?.executed).toEqual(['AUTO-ESP-02']);
-    expect(childResult?.blocked).toEqual([
+    expect(childResult.current?.executed).toEqual(['AUTO-ESP-02']);
+    expect(childResult.current?.blocked).toEqual([
       { ruleId: 'AUTO-SYS-MGR-BLOCK', reason: 'MANAGER_ACTOR_REQUIRED' },
       { ruleId: 'AUTO-SYS-PERM-BLOCK', reason: 'ACTOR_REQUIRED' },
     ]);

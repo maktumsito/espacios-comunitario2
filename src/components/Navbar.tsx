@@ -250,6 +250,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
     action: (() => void) | undefined,
     Icon: typeof Printer,
     id?: string,
+    destructive = false,
   ) =>
     action && (
       <button
@@ -257,43 +258,49 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         id={id}
         type="button"
         onClick={() => run(action)}
-        className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+        className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${destructive ? "text-red-700 hover:bg-red-50" : "text-slate-700 hover:bg-slate-100"}`}
       >
         <Icon className="h-4 w-4 shrink-0" />
         <span>{label}</span>
       </button>
     );
   const tools = () => (
-    <>
-      {toolButton("Crear desde texto / IA", onOpenQuickRequest, Sparkles, "navbar-btn-quick-request")}
-      {toolButton("Imprimir agenda diaria", onOpenPrintModal, Printer)}
-      {toolButton("Generar planilla filtrada", onOpenFilteredSchedule, FileSpreadsheet, "navbar-btn-filtered-schedule")}
-      {/* El padre solo proporciona esta acción cuando el usuario puede eliminar. */}
-      {toolButton("Eliminar reservas de un día", onDeleteDay, Trash2)}
-      {toolButton(
-        "Preparar envío por Gmail",
-        onOpenGmailDispatch,
-        Mail,
-        isMobileDrawerOpen
-          ? "mobile-drawer-btn-gmail-dispatch"
-          : "navbar-btn-gmail-dispatch",
+    <div className="divide-y divide-slate-100">
+      {(onOpenPrintModal || onOpenFilteredSchedule || onOpenGmailDispatch) && (
+        <section aria-label="Documentos" className="py-2 first:pt-0">
+          <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Documentos</h3>
+          {toolButton("Generar planilla filtrada", onOpenFilteredSchedule, FileSpreadsheet, "navbar-btn-filtered-schedule")}
+          {toolButton("Imprimir agenda diaria", onOpenPrintModal, Printer)}
+          {toolButton(
+            "Preparar envío por Gmail",
+            onOpenGmailDispatch,
+            Mail,
+            isMobileDrawerOpen ? "mobile-drawer-btn-gmail-dispatch" : "navbar-btn-gmail-dispatch",
+          )}
+        </section>
       )}
-      {toolButton(
-        "Importar, exportar y respaldos",
-        onOpenImportExport,
-        Database,
-      )}
+      <section aria-label="Datos" className="py-2 first:pt-0">
+        <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Datos</h3>
+        {toolButton("Importar, exportar y respaldos", onOpenImportExport, Database)}
+      </section>
       {isCoordinatorOrAdmin(currentUser) && (
-        <>
+        <section aria-label="Administración de datos" className="py-2">
+          <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Administración</h3>
           {toolButton(
             `Solicitudes de eliminación${pendingDeletionsCount ? ` (${pendingDeletionsCount})` : ""}`,
             onOpenPendingDeletions,
             History,
           )}
           {toolButton("Papelera y auditoría", onOpenAuditLog, History)}
-        </>
+        </section>
       )}
-    </>
+      {/* El padre solo proporciona esta acción cuando el usuario puede eliminar. */}
+      {onDeleteDay && (
+        <section aria-label="Eliminar reservas" className="pt-2">
+          {toolButton("Eliminar reservas de un día", onDeleteDay, Trash2, undefined, true)}
+        </section>
+      )}
+    </div>
   );
   const pageTitle = isAgenda
     ? "Agenda"
@@ -427,19 +434,6 @@ const NavbarComponent: React.FC<NavbarProps> = ({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {onOpenQuickRequest && (
-              <button
-                id="btn-navbar-quick-request"
-                type="button"
-                onClick={onOpenQuickRequest}
-                aria-label="Crear reserva rápida pegando texto o correo con IA"
-                title="Pegar solicitud de WhatsApp/correo (IA)"
-                className={`${iconButton} sm:gap-1.5 sm:px-2.5 text-indigo-700 hover:bg-indigo-50`}
-              >
-                <Sparkles className="h-4.5 w-4.5" />
-                <span className="hidden text-xs font-semibold xl:inline">Texto / IA</span>
-              </button>
-            )}
             {onOpenNotificationCenter && (
               <button
                 id="btn-navbar-notifications"
@@ -599,6 +593,19 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 className={iconButton}
               >
                 <KeyRound className="h-5 w-5" />
+              </button>
+            )}
+            {onOpenQuickRequest && (
+              <button
+                id="btn-navbar-quick-request"
+                type="button"
+                onClick={onOpenQuickRequest}
+                aria-label="Crear reserva rápida pegando texto o correo con IA"
+                title="Pegar solicitud de WhatsApp/correo (IA)"
+                className={`${iconButton} sm:gap-1.5 sm:px-2.5 text-indigo-700 hover:bg-indigo-50`}
+              >
+                <Sparkles className="h-4.5 w-4.5" />
+                <span className="hidden text-xs font-semibold xl:inline">Texto / IA</span>
               </button>
             )}
             {onNewReservation && (

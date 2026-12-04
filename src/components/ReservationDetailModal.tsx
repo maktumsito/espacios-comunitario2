@@ -57,7 +57,7 @@ import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { ConfirmationModal } from './common/ConfirmationModal';
 import { BaseModal } from './common/BaseModal';
 import { canReplaceOccurrence } from '../utils/reservationReplacement';
-import { canRecordAttendance, normalizeLifecycleState } from '../utils/businessRulesEngine';
+import { normalizeLifecycleState } from '../utils/businessRulesEngine';
 
 
 interface ReservationDetailModalProps {
@@ -71,8 +71,6 @@ interface ReservationDetailModalProps {
   onDuplicate?: (reserva: Reservation) => void;
   onDelete?: (id: string, isSeries?: boolean, seriesId?: string) => void | Promise<void>;
   onRequestDelete?: (reserva: Reservation) => void;
-  onToggleRealizada?: (reserva: Reservation) => void;
-  onOpenCheckIn?: (reserva: Reservation) => void;
   onUpdateReservation?: (updated: Reservation) => void | boolean | Promise<void | boolean>;
   onMergeReservations?: (targetReservationId: string, sourceReservationIds: string[]) => Promise<boolean | void> | boolean | void;
   existingRating?: SpaceRating | null;
@@ -94,8 +92,6 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
   onDuplicate,
   onDelete,
   onRequestDelete,
-  onToggleRealizada,
-  onOpenCheckIn,
   onUpdateReservation,
   onMergeReservations,
   existingRating,
@@ -573,20 +569,6 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                 <Users className="w-3 h-3 text-blue-600" />
                 <span>Participantes & Asistencia</span>
               </span>
-              {canModify && onOpenCheckIn && canRecordAttendance(reservation).allowed && (
-                <button
-                  type="button"
-                  id="btn-detail-quick-checkin-link"
-                  onClick={() => {
-                    onClose();
-                    onOpenCheckIn(reservation);
-                  }}
-                  className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>Registrar asistencia</span>
-                </button>
-              )}
             </div>
             <div className="font-bold text-slate-900">{reservation.cantidadParticipantes ?? 0} personas previstas</div>
             {reservation.checkInRegistro?.participantesReales != null && (
@@ -594,46 +576,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
             )}
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <span className="text-[11px] text-slate-500 font-medium">Estado:</span>
-              <button
-                type="button"
-                disabled={!canModify || !canRecordAttendance(reservation).allowed}
-                onClick={() => {
-                  if (!canModify || !canRecordAttendance(reservation).allowed) return;
-                  if (onOpenCheckIn) {
-                    onClose();
-                    onOpenCheckIn(reservation);
-                    return;
-                  }
-                  if (!onToggleRealizada) return;
-                  const isCurrentlyAttended = attendance === 'Sí';
-                  const todayStr = format(new Date(), 'yyyy-MM-dd');
-                  const isFutureDate = reservation.fecha > todayStr;
-
-                  if (!isCurrentlyAttended && isFutureDate) {
-                    openConfirm({
-                      title: 'Confirmar asistencia anticipada',
-                      message: `Esta reserva está agendada para el ${formatDateDDMMYYYY(reservation.fecha)}, una fecha futura. ¿Deseas marcarla como realizada anticipadamente?`,
-                      confirmLabel: 'Sí, marcar como realizada',
-                      cancelLabel: 'Cancelar',
-                      variant: 'warning',
-                      onConfirm: () => {
-                        onToggleRealizada(reservation);
-                        closeConfirm();
-                      }
-                    });
-                  } else {
-                    onToggleRealizada(reservation);
-                  }
-                }}
-                className={`text-[11px] font-bold px-2.5 py-1 rounded-md cursor-pointer transition inline-flex items-center gap-1 shadow-xs ${
-                  attendance === 'Sí'
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200'
-                    : attendance === 'No'
-                    ? 'bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200'
-                    : 'bg-slate-200 text-slate-700 hover:bg-slate-300 border border-slate-300'
-                }`}
-                title="Haga clic para actualizar estado de asistencia"
-              >
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-slate-100 text-slate-700">
                 {attendance === 'Sí' ? (
                   <>
                     <CheckCircle2 className="w-3 h-3 text-emerald-700" />
@@ -650,7 +593,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                     <span>Pendiente de ejecución</span>
                   </>
                 )}
-              </button>
+              </span>
             </div>
             {reservation.checkInRegistro && (
               <div className="mt-1 pt-1 border-t border-slate-200/60 text-[10px] text-slate-500">
@@ -1067,21 +1010,6 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                     <button type="button" onClick={toggleReplacement} disabled={savingReplacement}
                       className="rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 disabled:opacity-50">
                       {savingReplacement ? 'Guardando…' : replacementActive ? 'Desactivar reemplazo' : 'Reactivar reemplazo'}
-                    </button>
-                  )}
-                  {canModify && onOpenCheckIn && canRecordAttendance(reservation).allowed && (
-                    <button
-                      id="btn-detail-checkin"
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenCheckIn(reservation);
-                      }}
-                      className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold shadow-xs transition cursor-pointer"
-                      title="Registrar asistencia y novedades de la actividad (Check-in rápido)"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Check-in / Asistencia</span>
                     </button>
                   )}
                   <button

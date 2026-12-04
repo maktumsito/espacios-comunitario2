@@ -1,4 +1,3 @@
-import { canRecordAttendance } from '../../utils/businessRulesEngine';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -6,8 +5,6 @@ import {
   Edit2,
   RotateCcw,
   Copy,
-  CheckCircle2,
-  Circle,
   Star,
   Trash2,
   MessageCircle,
@@ -56,8 +53,6 @@ export interface ReservationContextMenuProps {
   onEdit?: (reservation: Reservation) => void;
   onReplace?: (reservation: Reservation) => void;
   onDuplicate?: (reservation: Reservation) => void;
-  onToggleRealizada?: (reservation: Reservation) => void;
-  onOpenCheckIn?: (reservation: Reservation) => void;
   onOpenRating?: (reservation: Reservation, rating?: SpaceRating) => void;
   onViewRelated?: (relatedId: string) => void;
   onDelete?: (id: string, isSeries?: boolean, seriesId?: string) => void;
@@ -86,8 +81,6 @@ export const ReservationContextMenu: React.FC<ReservationContextMenuProps> = ({
   onEdit,
   onReplace,
   onDuplicate,
-  onToggleRealizada,
-  onOpenCheckIn,
   onOpenRating,
   onViewRelated,
   onDelete,
@@ -111,7 +104,6 @@ export const ReservationContextMenu: React.FC<ReservationContextMenuProps> = ({
   const canEdit = userCanEditReservations(currentUser);
   const canDelete = userCanDeleteReservations(currentUser);
   const isCancelled = reservation?.estado === 'cancelada';
-  const isRealizada = reservation?.realizada === 'Sí';
   const canReplace = Boolean(reservation && canCreate && canEdit && canReplaceOccurrence(reservation));
   const relatedId = reservation?.reemplazadaPorReservaId || reservation?.reemplazaReservaId;
   const phoneActions = reservation ? getPhoneContactActions(reservation.telefonoContacto) : null;
@@ -308,35 +300,6 @@ export const ReservationContextMenu: React.FC<ReservationContextMenuProps> = ({
           >
             <Copy className="w-4 h-4 text-slate-600 shrink-0" />
             <span>Duplicar reserva</span>
-          </button>
-        )}
-
-        {canEdit && onOpenCheckIn && canRecordAttendance(reservation).allowed && (
-          <button
-            type="button"
-            role="menuitem"
-            id="menu-btn-quick-checkin"
-            onClick={() => runAction(() => onOpenCheckIn(reservation))}
-            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-emerald-800 bg-emerald-50/60 hover:bg-emerald-100 focus:bg-emerald-100 focus:outline-none transition cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Registrar asistencia (Check-in)</span>
-          </button>
-        )}
-
-        {canEdit && onToggleRealizada && !isCancelled && (
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runAction(() => onToggleRealizada(reservation))}
-            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 focus:bg-emerald-50 focus:text-emerald-900 focus:outline-none transition cursor-pointer"
-          >
-            {isRealizada ? (
-              <Circle className="w-4 h-4 text-slate-500 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            )}
-            <span>{isRealizada ? 'Marcar como pendiente' : 'Marcar como realizada'}</span>
           </button>
         )}
 

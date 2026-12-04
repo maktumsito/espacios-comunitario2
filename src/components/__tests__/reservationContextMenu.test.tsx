@@ -45,7 +45,6 @@ describe('ReservationContextMenu', () => {
     const onEdit = vi.fn();
     const onReplace = vi.fn();
     const onDuplicate = vi.fn();
-    const onToggleRealizada = vi.fn();
     const onOpenRating = vi.fn();
     const onDelete = vi.fn();
 
@@ -60,7 +59,6 @@ describe('ReservationContextMenu', () => {
         onEdit={onEdit}
         onReplace={onReplace}
         onDuplicate={onDuplicate}
-        onToggleRealizada={onToggleRealizada}
         onOpenRating={onOpenRating}
         onDelete={onDelete}
       />
@@ -72,7 +70,8 @@ describe('ReservationContextMenu', () => {
     expect(screen.getByText('Editar reserva')).toBeTruthy();
     expect(screen.getByText('Reemplazar solo este día')).toBeTruthy();
     expect(screen.getByText('Duplicar reserva')).toBeTruthy();
-    expect(screen.getByText('Marcar como realizada')).toBeTruthy();
+    expect(screen.queryByText('Marcar como realizada')).toBeNull();
+    expect(screen.queryByText(/Registrar asistencia|Check-in/i)).toBeNull();
     expect(screen.getByText('Calificar uso de espacio')).toBeTruthy();
     expect(screen.getByText('WhatsApp al responsable')).toBeTruthy();
     expect(screen.getByText('Eliminar reserva')).toBeTruthy();

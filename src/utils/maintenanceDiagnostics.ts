@@ -58,7 +58,7 @@ export function findPotentialDuplicatesForCandidate(
     descripcion?: string;
     tipoActividad?: string;
   },
-  existingReservations: Reservation[],
+  existingReservations: readonly Reservation[],
   options?: {
     excludeIds?: ReadonlySet<string> | readonly string[];
     excludeSeriesId?: string;
