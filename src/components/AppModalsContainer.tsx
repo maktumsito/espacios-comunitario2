@@ -105,6 +105,8 @@ export interface AppModalsContainerProps {
   // Audit Logs
   isAuditLogOpen: boolean;
   auditLogs: any[];
+  hasMoreAuditLogs: boolean;
+  onLoadMoreAuditLogs: () => Promise<any[]>;
   onCloseAuditLog: () => void;
   onReservationsChanged: () => Promise<void>;
 
@@ -191,6 +193,8 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
   isAuditLogOpen,
   auditLogs,
+  hasMoreAuditLogs,
+  onLoadMoreAuditLogs,
   onCloseAuditLog,
   onReservationsChanged,
 
@@ -302,6 +306,8 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
             isOpen={isAuditLogOpen && isCoordinatorOrAdmin(currentUser)}
             onClose={onCloseAuditLog}
             logs={auditLogs}
+            hasMoreAuditLogs={hasMoreAuditLogs}
+            onLoadMoreAuditLogs={onLoadMoreAuditLogs}
             currentUser={currentUser}
             allReservations={reservations}
             onReservationsChanged={onReservationsChanged}

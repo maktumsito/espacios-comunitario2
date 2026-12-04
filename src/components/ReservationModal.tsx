@@ -265,6 +265,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   const appliedSuggestion = useRef<SuggestedReservationSlot | undefined>(undefined);
   const [initializationRevision, setInitializationRevision] = useState(0);
   const [initialFormBaseline, setInitialFormBaseline] = useState<{form: Partial<Reservation>; schedule: string; history: Reservation[]} | null>(null);
+  const [seriesConcurrencyDetected, setSeriesConcurrencyDetected] = useState(false);
 
 
   // Sync wizard step on open
@@ -465,6 +466,19 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     selectedDays, recurrenceStartDate, recurrenceEndDate, useCustomSchedulesPerDate, dateSchedules,
     useCustomSchedulesPerDay, daySchedules, enableSingleSecondSpace, singleSecondSpace, singleSecondStartTime, singleSecondEndTime, additionalSpaces});
   useEffect(() => {
+    if (!isOpen || !editingReservation || !initialFormBaseline) return;
+    const seriesId = editingReservation.serieRecurrente || editingReservation.recurrenteId;
+    if (!seriesId) return;
+    const baselineIds = new Set(initialFormBaseline.history.map(row => row.id));
+    const hasConcurrentOccurrence = allReservations.some(row =>
+      (row.serieRecurrente === seriesId || row.recurrenteId === seriesId) &&
+      !baselineIds.has(row.id) && row.fecha >= getSeriesEditStartDate('series', editingReservation.fecha) &&
+      !row.reemplazadaPorReservaId && !['cancelada', 'eliminada', 'rechazada'].includes(row.estado || ''));
+    const hasLocalChanges = initialFormBaseline.schedule !== scheduleFingerprint ||
+      JSON.stringify(initialFormBaseline.form) !== JSON.stringify(formData);
+    if (hasConcurrentOccurrence && hasLocalChanges) setSeriesConcurrencyDetected(true);
+  }, [isOpen, editingReservation, initialFormBaseline, allReservations, scheduleFingerprint, formData]);
+  useEffect(() => {
     if (!isOpen || initializationRevision === 0) return;
     setInitialFormBaseline({
       form: structuredClone(formData),
@@ -640,6 +654,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     const key = JSON.stringify([editingReservation?.id || replacementSource?.id || 'new', isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime]);
     if (initializedFormKey.current === key) return;
     initializedFormKey.current = key;
+    setSeriesConcurrencyDetected(false);
     setInitialFormBaseline(null);
     setAdditionalSpaces([]);
     setInitializationRevision(revision => revision + 1);
@@ -887,6 +902,13 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     const prevCount = hydratedSeriesCountRef.current;
     hydratedSeriesCountRef.current = matches.length;
     if (prevCount === 0) return;
+    const hasLocalChanges = Boolean(initialFormBaseline &&
+      (initialFormBaseline.schedule !== scheduleFingerprint ||
+        JSON.stringify(initialFormBaseline.form) !== JSON.stringify(formData)));
+    if (hasLocalChanges) {
+      setSeriesConcurrencyDetected(true);
+      return;
+    }
 
     const sortedMatches = [...matches].sort((a, b) =>
       a.fecha !== b.fecha ? a.fecha.localeCompare(b.fecha) : a.horaInicio.localeCompare(b.horaInicio),
@@ -927,7 +949,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       setInitialFormBaseline(null);
       setInitializationRevision((rev) => rev + 1);
     }
-  }, [isOpen, editingReservation, isDuplicating, allReservations, suggestedSlot]);
+  }, [isOpen, editingReservation, isDuplicating, allReservations, suggestedSlot, initialFormBaseline, scheduleFingerprint, formData]);
 
   // Synchronize start date if primary date changes
   const handlePrimaryDateChange = (newDate: string) => {
@@ -1470,6 +1492,10 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (seriesConcurrencyDetected || (concurrencyConflict && isEditingRecurring && updateScope !== 'single')) {
+      showFormFeedback('La serie cambió en otra sesión. Cierra y vuelve a abrir la edición para revisar la versión actual antes de guardar.');
+      return;
+    }
     if (isWizardMode && wizardStep !== 5) {
       advanceWizard();
       return;
@@ -1645,6 +1671,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             currentUser={currentUser}
             editingReservation={editingReservation}
             concurrencyConflict={concurrencyConflict}
+            seriesConcurrencyDetected={seriesConcurrencyDetected}
             onReloadConcurrency={() => {
               if (concurrencyConflict?.currentReservation) {
                 initializedFormKey.current=null;

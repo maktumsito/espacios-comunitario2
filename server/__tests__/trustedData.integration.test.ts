@@ -770,11 +770,25 @@ describe.skipIf(!enabled)(
     it("keeps authorized holiday reservations available and caches shared queries", async () => {
       const r = await post("/api/reservations/commit", {
         reservations: [
-          { ...row("holiday", "2026-12-25"), claveAutorizacionFeriado: "CCD" },
+          row("holiday", "2026-12-25"),
         ],
-        options: { operationId: "holiday" },
+        options: { operationId: "holiday", holidayAuthorizationKeys: { holiday: "CCD" } },
       });
       expect(r.error).toBeUndefined();
+      const storedHoliday = await db.doc("reservas/holiday").get();
+      expect(storedHoliday.get("feriadoAutorizado")).toBe(true);
+      expect(storedHoliday.get("claveAutorizacionFeriado")).toBeUndefined();
+      const editedHoliday = await post("/api/reservations/commit", {
+        reservations: [{ ...row("holiday", "2026-12-25"), version: 1, descripcion: "Editada" }],
+        options: { operationId: "holiday-edit", intent: "update", expectedVersions: { holiday: 1 }, holidayAuthorizationKeys: { holiday: "CCD" } },
+      });
+      expect(editedHoliday.error).toBeUndefined();
+      expect((await db.doc("reservas/holiday").get()).get("claveAutorizacionFeriado")).toBeUndefined();
+      const deniedHoliday = await post("/api/reservations/commit", {
+        reservations: [row("holiday-denied", "2026-12-25")],
+        options: { operationId: "holiday-denied", holidayAuthorizationKeys: { "holiday-denied": "incorrecta" } },
+      });
+      expect(deniedHoliday.error).toMatch(/autorización CCD/);
       const first = await post("/api/data/listen", {
         path: "reservas",
         kind: "query",

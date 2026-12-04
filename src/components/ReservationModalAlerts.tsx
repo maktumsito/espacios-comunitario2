@@ -24,6 +24,7 @@ interface ReservationModalAlertsProps {
     updatedAt?: string;
     currentReservation?: Reservation;
   } | null;
+  seriesConcurrencyDetected?: boolean;
   onReloadConcurrency: () => void;
   onDismissConcurrency: () => void;
   isDuplicating: boolean;
@@ -41,6 +42,7 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
   currentUser,
   editingReservation,
   concurrencyConflict,
+  seriesConcurrencyDetected = false,
   onReloadConcurrency,
   onDismissConcurrency,
   isDuplicating,
@@ -141,6 +143,7 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
       )}
 
       {/* Concurrency Conflict Warning (Hallazgo 3) */}
+      {seriesConcurrencyDetected && <div role="alert" className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950"><strong>La serie cambió durante la edición.</strong><p className="text-xs mt-1">Tus fechas, horarios y metadatos locales se conservaron. Cierra y vuelve a abrir la edición para revisar la versión actual antes de guardar.</p></div>}
       {concurrencyConflict && (
         <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 space-y-3 shadow-xs animate-fadeIn">
           <div className="flex items-start space-x-3">

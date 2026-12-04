@@ -478,6 +478,14 @@ export function isReservationExplicitlyDeleted(
   return false;
 }
 
+/** A server row carrying the restore marker is authoritative evidence that a locally
+ * tombstoned reservation was restored. Old active snapshots lack this marker. */
+function isServerRestoration(data: Record<string, any>): boolean {
+  const status = String(data.estado || data.status || '').trim().toLowerCase();
+  return Number.isInteger(data.restoredStateVersion) &&
+    !data.eliminada && !['eliminada', 'eliminado', 'deleted'].includes(status);
+}
+
 /**
  * Reads reservations from the versioned LocalStorage cache (with automatic legacy fallback & migration).
  */
@@ -658,7 +666,7 @@ function mergeReservationWindow(incoming: Reservation[], inWindow: (row: Reserva
   const reconciled = incoming.map(row => {
     incomingIds.add(row.id);
     const cached = currentById.get(row.id);
-    if (!cached || (cached.version || 0) <= (row.version || 0)) {
+    if (isServerRestoration(row) || !cached || (cached.version || 0) <= (row.version || 0)) {
       recentlyConfirmedLocalWrites.delete(row.id);
       return row;
     }
@@ -748,7 +756,8 @@ export function subscribeToReservations(
           snapshot.forEach((docSnap) => {
             const rawData = docSnap.data();
             // Filter out documents deleted in this session or marked as deleted
-            if (deletedSet.has(docSnap.id) || isReservationExplicitlyDeleted(rawData, deletedSet)) {
+            if (isServerRestoration(rawData)) unrecordDeletedId(docSnap.id);
+            if ((deletedSet.has(docSnap.id) && !isServerRestoration(rawData)) || isReservationExplicitlyDeleted(rawData, getDeletedIds())) {
               if (rawData && (rawData.estado === 'eliminada' || rawData.eliminada === true)) {
                 recordDeletedId(docSnap.id);
               }
@@ -850,7 +859,8 @@ export function subscribeToReservationsByDateRange(
 
         snapshot.forEach((docSnap) => {
           const rawData = docSnap.data();
-          if (deletedSet.has(docSnap.id) || isReservationExplicitlyDeleted(rawData, deletedSet)) {
+          if (isServerRestoration(rawData)) unrecordDeletedId(docSnap.id);
+          if ((deletedSet.has(docSnap.id) && !isServerRestoration(rawData)) || isReservationExplicitlyDeleted(rawData, getDeletedIds())) {
             if (rawData && (rawData.estado === 'eliminada' || rawData.eliminada === true)) {
               recordDeletedId(docSnap.id);
             }
@@ -910,7 +920,8 @@ export async function fetchReservationsByDateRange(
         .filter(d => {
           const data = d.data();
           if (data.estado === 'eliminada' || data.eliminada === true) recordDeletedId(d.id);
-          return !deletedSet.has(d.id) && !isReservationExplicitlyDeleted(data, deletedSet);
+          if (isServerRestoration(data)) unrecordDeletedId(d.id);
+          return (!deletedSet.has(d.id) || isServerRestoration(data)) && !isReservationExplicitlyDeleted(data, getDeletedIds());
         })
         .map(d => normalizeReservationFromFirestore(d.id, d.data()));
       const { merged } = mergeReservationWindow(list, inRange);
@@ -1176,7 +1187,10 @@ export async function queryReservationsByDate(fecha: string, requireServer = fal
   }
   const results: Reservation[] = [];
   snapshot.forEach((docSnap) => {
-    results.push(normalizeReservationFromFirestore(docSnap.id, docSnap.data()));
+    const data = docSnap.data();
+    if (isServerRestoration(data)) unrecordDeletedId(docSnap.id);
+    if (isReservationExplicitlyDeleted(data, getDeletedIds())) return;
+    results.push(normalizeReservationFromFirestore(docSnap.id, data));
   });
   return results.sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
 }
@@ -1211,7 +1225,10 @@ export async function queryReservationsByDateRange(
   const snapshot = await getDocs(query(reservasCol, ...constraints));
   const results: Reservation[] = [];
   snapshot.forEach((docSnap) => {
-    const normalized = normalizeReservationFromFirestore(docSnap.id, docSnap.data());
+    const data = docSnap.data();
+    if (isServerRestoration(data)) unrecordDeletedId(docSnap.id);
+    if (isReservationExplicitlyDeleted(data, getDeletedIds())) return;
+    const normalized = normalizeReservationFromFirestore(docSnap.id, data);
     if (canonSpace && normalizeSpaceName(normalized.espacio) !== canonSpace) return;
     results.push(normalized);
   });
@@ -1238,7 +1255,10 @@ export async function queryReservationsBySeries(
   snapshots.forEach(snapshot => snapshot.forEach(docSnap => {
     if (seen.has(docSnap.id)) return;
     seen.add(docSnap.id);
-    const normalized = normalizeReservationFromFirestore(docSnap.id, docSnap.data());
+    const data = docSnap.data();
+    if (isServerRestoration(data)) unrecordDeletedId(docSnap.id);
+    if (isReservationExplicitlyDeleted(data, getDeletedIds())) return;
+    const normalized = normalizeReservationFromFirestore(docSnap.id, data);
     if (!fromDate || normalized.fecha >= fromDate) {
       results.push(normalized);
     }

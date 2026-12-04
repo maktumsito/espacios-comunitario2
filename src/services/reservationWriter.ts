@@ -51,6 +51,8 @@ export interface WriteResult {
   reservations: Reservation[];
 }
 export interface WriteOptions {
+  /** Transient only: sent to the trusted API and never copied into the retry journal. */
+  holidayAuthorizationKeys?: Record<string, string>;
   activateSpaceIds?: string[];
   distributionDate?: string;
   requireAtomic?: boolean;
@@ -322,6 +324,7 @@ export function prepareReservation(r: Reservation): Reservation {
   const check = validateReservationWithZod(normalized);
   if (!check.success) throw new Error(check.firstError);
   if (
+    !r.restoredStateVersion &&
     isReservationActiveForAvailability(normalized, new Set()) &&
     isChileanHoliday(normalized.fecha) &&
     !verifyHolidayOverrideKey(
@@ -333,6 +336,9 @@ export function prepareReservation(r: Reservation): Reservation {
     );
   }
   // Never persist plaintext authorization keys into Firestore documents
+  // Keep a non-secret authorization marker; the API independently verifies the transient key.
+  if (isChileanHoliday(normalized.fecha) && isReservationActiveForAvailability(normalized, new Set()))
+    (normalized as any).feriadoAutorizado = true;
   delete normalized.claveAutorizacionFeriado;
   delete normalized.claveAutorizacion;
   return normalized;
@@ -535,6 +541,10 @@ export async function writeReservations(
             restoreLogId: original.auditRestore?.logId,
             distributionDate: original.distributionDate,
             activateSpaceIds: original.activateSpaceIds,
+            holidayAuthorizationKeys: Object.fromEntries(input.flatMap(row => {
+              const key = row.claveAutorizacionFeriado || row.claveAutorizacion;
+              return key ? [[row.id, key]] : [];
+            })),
           },
         },
         async (progress) => {

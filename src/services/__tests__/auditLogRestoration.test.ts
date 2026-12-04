@@ -3,10 +3,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { AuditChangeLogEntry, Reservation } from '../../types';
 
 const mocks = vi.hoisted(() => ({ getStored: vi.fn(), setStored: vi.fn(), persist: vi.fn(), fetch: vi.fn(), commit: vi.fn(),
-  rows: new Map<string, Reservation>(), onSnapshot: undefined as any }));
+  getDocs: vi.fn(), rows: new Map<string, Reservation>(), onSnapshot: undefined as any }));
 vi.mock('../../firebase/config', () => ({ getDb: () => ({}) }));
 vi.mock('../../firebase/sharedSnapshot', () => ({ sharedOnSnapshot: (_q: any, callback: any) => { mocks.onSnapshot = callback; return () => {}; } }));
 vi.mock('firebase/firestore', () => ({ doc: (_db: any, collection: string, id: string) => `${collection}/${id}`,
+  getDocs: mocks.getDocs, startAfter: (cursor: any) => cursor,
   getDocFromServer: async (path: string) => {
     const id = path.split('/').at(-1)!;
     return { id, exists: () => mocks.rows.has(id), data: () => mocks.rows.get(id) };
@@ -25,8 +26,19 @@ let service: typeof import('../auditLogService');
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks(); localStorage.clear(); mocks.rows.clear();
   mocks.getStored.mockResolvedValue([]); mocks.setStored.mockResolvedValue(undefined); mocks.persist.mockResolvedValue(undefined);
+  mocks.getDocs.mockReset();
   mocks.commit.mockResolvedValue({}); mocks.fetch.mockResolvedValue(entry());
   service = await import('../auditLogService');
+});
+it('loads older audit pages into the same searchable history', async () => {
+  const onData = vi.fn();
+  service.subscribeToAuditLogs(onData);
+  const cursor = { id: 'newest-page-last' };
+  mocks.onSnapshot({ empty: false, size: 100, docs: [cursor], forEach: (callback: any) => callback({ id: 'recent', data: () => entry({ id: 'recent' }) }) });
+  mocks.getDocs.mockResolvedValue({ size: 1, docs: [{ id: 'old-delete', data: () => entry({ id: 'old-delete', action: 'DELETE', reservaFecha: '2021-01-02' }) }] });
+  const merged = await service.loadMoreAuditLogs();
+  expect(merged.some((log: any) => log.id === 'old-delete')).toBe(true);
+  expect(service.hasMoreAuditLogs()).toBe(false);
 });
 it('preserves all existing history and complete snapshots while keeping localStorage small', async () => {
   const old = Array.from({ length: 100 }, (_, i) => entry({ id: `old-${i}` }));

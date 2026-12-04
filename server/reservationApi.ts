@@ -32,7 +32,7 @@ import {
   normalizeSpace,
   timeToMinutes,
 } from "../src/utils/conflictDetector";
-import { isChileanHoliday } from "../src/utils/holidayUtils";
+import { isChileanHoliday, verifyHolidayOverrideKey } from "../src/utils/holidayUtils";
 import { prepareEquipmentAllocation } from './equipmentAllocation';
 import { adjustCakeStock, cakeOperationNeedsAtomic, prepareCakeAllocation, readCakeStock } from './reservationCakes';
 import { registerDistributionPlanningApi, validateDistributionDate } from './distributionPlanning';
@@ -188,11 +188,34 @@ export async function commitTrusted(
         409,
         "Elimina utilizando la versión seleccionada, después de recargar la reserva.",
       );
-  const trustedRows = remaining.map((r) => ({
-    ...r,
-    createdBy: r.createdBy,
-    editadoPor: actor.name || actor.username,
+  const holidayRows = remaining.filter(r => isChileanHoliday(r.fecha) && isReservationActiveForAvailability(r, new Set()));
+  const priorHolidayMarkers = new Map<string, boolean>();
+  await Promise.all(holidayRows.map(async row => {
+    const prior = await db.doc(`reservas/${row.id}`).get();
+    priorHolidayMarkers.set(row.id, prior.exists && prior.get('feriadoAutorizado') === true);
   }));
+  const trustedRows = remaining.map((r) => {
+    const holidayKey = r.claveAutorizacionFeriado || r.claveAutorizacion || '';
+    const requiresHolidayAuthorization = isChileanHoliday(r.fecha) &&
+      isReservationActiveForAvailability(r, new Set());
+    const validKey = verifyHolidayOverrideKey(holidayKey);
+    const priorAuthorization = priorHolidayMarkers.get(r.id) === true;
+    if (requiresHolidayAuthorization && !options.auditRestore && !validKey && !priorAuthorization)
+      throw new ApiFailure(403, `La fecha ${r.fecha} es feriado y requiere autorización CCD válida.`);
+    if (holidayKey && !validKey)
+      throw new ApiFailure(403, `La fecha ${r.fecha} requiere autorización CCD válida.`);
+    const trusted = {
+      ...r,
+      ...(isChileanHoliday(r.fecha) && isReservationActiveForAvailability(r, new Set()) &&
+        (validKey || priorAuthorization || options.auditRestore)
+        ? { feriadoAutorizado: true } : {}),
+      createdBy: r.createdBy,
+      editadoPor: actor.name || actor.username,
+    } as any;
+    delete trusted.claveAutorizacion;
+    delete trusted.claveAutorizacionFeriado;
+    return trusted;
+  });
   const atomic = Boolean(options.requireAtomic || trustedRows.length + deletions.length <= 1 ||
     await cakeOperationNeedsAtomic(db, trustedRows, deletions));
   const result = await writeReservations(db as any, trustedRows, clean, {
@@ -629,7 +652,12 @@ export function registerReservationApi(
           actorType: parseAuditActorType(input.actorType),
           automationRuleId: parseAutomationRuleId(input.automationRuleId),
         };
-        let targets = rows;
+        const holidayKeys = input.holidayAuthorizationKeys && typeof input.holidayAuthorizationKeys === 'object'
+          ? input.holidayAuthorizationKeys : {};
+        let targets = rows.map((row: any) => ({
+          ...row,
+          ...(typeof holidayKeys[row.id] === 'string' ? { claveAutorizacionFeriado: holidayKeys[row.id] } : {}),
+        }));
         if (input.restoreLogId) {
           requireManager(actor);
           if (!/^[\w-]{1,180}$/.test(input.restoreLogId))

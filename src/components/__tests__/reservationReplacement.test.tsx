@@ -25,13 +25,14 @@ it('preserves both same-day sessions when editing only the name through the recu
   expect(batch.updatedReservations[1]).toMatchObject({ id: second.id, horaInicio: '14:00', espacio: 'SALA 3', responsable: second.responsable, descripcion: 'Nombre actualizado', indiceEnSerie: 2 });
   expect(batch.addedIds).toEqual([]); expect(batch.deletedIds).toBeUndefined();
 });
-it('keeps unsaved recurring edits when configuration or live reservations refresh', () => {
+it('keeps unsaved recurring edits and flags concurrent occurrences instead of replacing the schedule', () => {
   const p = { isOpen: true, onClose: vi.fn(), onSave: vi.fn(), editingReservation: source, currentUser: user,
-    initialDate: source.fecha, initialSpace: source.espacio, initialStartTime: source.horaInicio, initialEndTime: source.horaFin };
-  const { rerender } = render(<ReservationModal {...p} allReservations={[source]} availableSpaces={[]} />);
+    initialDate: source.fecha, initialSpace: source.espacio, initialStartTime: source.horaInicio, initialEndTime: source.horaFin, allReservations: [source] };
+  const { rerender } = render(<ReservationModal {...p} availableSpaces={[]} />);
   fireEvent.change(screen.getByLabelText(/Nombre de la Actividad/), { target: { value: 'Borrador conservado' } });
-  rerender(<ReservationModal {...p} allReservations={[{ ...source, version: 2 }, { ...source, id: 'future', fecha: '2026-10-13' }]} availableSpaces={[]} />);
+  rerender(<ReservationModal {...p} allReservations={[source, { ...source, id: 'future', fecha: '2027-01-13' }]} availableSpaces={[]} />);
   expect((screen.getByLabelText(/Nombre de la Actividad/) as HTMLInputElement).value).toBe('Borrador conservado');
+  expect(screen.getByRole('alert').textContent).toMatch(/La serie cambió durante la edición/);
 });
 function openReplacement(save = vi.fn().mockResolvedValue(true), close = vi.fn()) {
   render(<ReservationModal isOpen onClose={close} onSave={save} replacementSource={source}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   X,
@@ -31,6 +31,8 @@ interface AuditLogModalProps {
   currentUser: AuthUser | null;
   allReservations: Reservation[];
   onReservationsChanged?: () => void;
+  hasMoreAuditLogs?: boolean;
+  onLoadMoreAuditLogs?: () => Promise<AuditChangeLogEntry[]>;
 }
 
 type FilterTab = 'ALL' | 'DELETED' | 'UPDATED' | 'CREATED' | 'RESTORED';
@@ -41,7 +43,9 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
   logs,
   currentUser,
   allReservations,
-  onReservationsChanged
+  onReservationsChanged,
+  hasMoreAuditLogs = false,
+  onLoadMoreAuditLogs
 }) => {
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
@@ -50,6 +54,13 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   const [quotaWarning, setQuotaWarning] = useState<string | null>(null);
+
+  // Search and action/date filters must include older pages before showing a complete result.
+  useEffect(() => {
+    if (!hasMoreAuditLogs || !onLoadMoreAuditLogs ||
+      !(searchTerm.trim() || activeTab !== 'ALL' || dateFilter !== 'ALL')) return;
+    void onLoadMoreAuditLogs();
+  }, [searchTerm, activeTab, dateFilter, hasMoreAuditLogs, onLoadMoreAuditLogs]);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -204,7 +215,17 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
     });
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    if (hasMoreAuditLogs && onLoadMoreAuditLogs) {
+      const all = new Map(logs.map(log => [log.id, log]));
+      let more = hasMoreAuditLogs;
+      while (more) {
+        const loaded = await onLoadMoreAuditLogs();
+        loaded.forEach(log => all.set(log.id, log));
+        more = loaded.length > 0 && loaded.length >= 100;
+      }
+      logs = [...all.values()].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    }
     if (logs.length === 0) {
       setFeedbackMessage({
         type: 'error',
@@ -594,6 +615,7 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
               </div>
 
               <div className="flex items-center space-x-2">
+                {hasMoreAuditLogs && onLoadMoreAuditLogs && <button type="button" onClick={() => void onLoadMoreAuditLogs()} className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold">Cargar eventos anteriores</button>}
                 <button
                   type="button"
                   onClick={handleExportCsv}

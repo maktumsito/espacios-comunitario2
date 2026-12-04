@@ -65,6 +65,19 @@ it('keeps a confirmed empty cache empty and prevents delayed IndexedDB hydration
   stop();
 });
 
+it('restores an active server row across sessions only when it carries the restoration marker', async () => {
+  const restored = row('restored-session', '2026-10-07');
+  service.recordDeletedId(restored.id);
+  const onData = vi.fn();
+  const stop = service.subscribeToReservations(onData, vi.fn());
+  sdk.next(snapshot([restored]));
+  expect(service.getLocalCache().some(r => r.id === restored.id)).toBe(false);
+  sdk.next(snapshot([{ ...restored, version: 1, restoredStateVersion: 0 }]));
+  expect(service.getLocalCache().some(r => r.id === restored.id)).toBe(true);
+  expect(service.getDeletedIds().has(restored.id)).toBe(false);
+  stop();
+});
+
 it('reconciles additions, edits and removals inside a live date range while preserving other cached months', async () => {
   service.setLocalCache([row('old', '2026-10-05'), row('future', '2027-01-04')]);
   const onData = vi.fn();

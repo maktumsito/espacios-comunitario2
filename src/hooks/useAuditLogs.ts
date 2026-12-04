@@ -1,12 +1,21 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { AuditChangeLogEntry } from '../types';
-import { getAuditHistory, subscribeToAuditLogs } from '../services/auditLogService';
+import { getAuditHistory, hasMoreAuditLogs, loadMoreAuditLogs, subscribeToAuditLogs } from '../services/auditLogService';
 
 export function useAuditLogs(enabled: boolean = true): {
   auditLogs: AuditChangeLogEntry[];
   setAuditLogs: React.Dispatch<React.SetStateAction<AuditChangeLogEntry[]>>;
+  hasMoreAuditLogs: boolean;
+  loadMoreAuditLogs: () => Promise<AuditChangeLogEntry[]>;
 } {
   const [auditLogs, setAuditLogs] = useState<AuditChangeLogEntry[]>(() => getAuditHistory());
+  const [hasMore, setHasMore] = useState(() => hasMoreAuditLogs());
+  const loadMore = useCallback(async () => {
+    const rows = await loadMoreAuditLogs();
+    if (rows.length) setAuditLogs(previous => [...previous.filter(old => !rows.some(row => row.id === old.id)), ...rows].sort((a, b) => b.timestamp.localeCompare(a.timestamp)));
+    setHasMore(hasMoreAuditLogs());
+    return rows;
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -14,6 +23,7 @@ export function useAuditLogs(enabled: boolean = true): {
     const unsubAudit = subscribeToAuditLogs((data) => {
       if (Array.isArray(data)) {
         setAuditLogs(data);
+        setHasMore(hasMoreAuditLogs());
       }
     });
 
@@ -32,5 +42,5 @@ export function useAuditLogs(enabled: boolean = true): {
     };
   }, [enabled]);
 
-  return { auditLogs, setAuditLogs };
+  return { auditLogs, setAuditLogs, hasMoreAuditLogs: hasMore, loadMoreAuditLogs: loadMore };
 }

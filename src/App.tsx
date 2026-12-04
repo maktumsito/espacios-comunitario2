@@ -374,7 +374,7 @@ export default function App() {
     if (!canWrite) throw new Error('Esta cuenta tiene acceso de solo lectura.');
     await deleteRating(id);
   };
-  const { auditLogs } = useAuditLogs(isAuditLogOpen);
+  const { auditLogs, hasMoreAuditLogs, loadMoreAuditLogs } = useAuditLogs(isAuditLogOpen);
 
   // 7. Space Maintenance Blocks State & Synchronization Hook
   const {
@@ -2303,6 +2303,8 @@ export default function App() {
         }}
         isAuditLogOpen={isAuditLogOpen}
         auditLogs={auditLogs}
+        hasMoreAuditLogs={hasMoreAuditLogs}
+        onLoadMoreAuditLogs={loadMoreAuditLogs}
         onCloseAuditLog={() => setIsAuditLogOpen(false)}
         onReservationsChanged={async () => {
           const fresh = getLocalCache();
