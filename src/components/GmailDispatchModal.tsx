@@ -144,6 +144,19 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
   const [sendErrorMessage, setSendErrorMessage] = useState<string | null>(null);
   const [isSavingConfig, setIsSavingConfig] = useState<boolean>(false);
   const [configSavedToast, setConfigSavedToast] = useState<boolean>(false);
+  const [savedConfig, setSavedConfig] = useState<GmailDispatchConfig | null>(null);
+  const [profileId, setProfileId] = useState('default');
+  const applyProfile = (cfg: GmailDispatchConfig, filter = cfg.dispatchFilterMode || 'todas') => {
+    setDispatchFilterMode(filter);
+    setRecipients(cfg.defaultRecipients?.length ? cfg.defaultRecipients : [DEFAULT_GMAIL_SENDER]);
+    setAllActivityTypesSelected(!cfg.selectedActivityTypes || cfg.selectedActivityTypes.includes('ALL'));
+    setSelectedActivityTypes(cfg.selectedActivityTypes || []);
+    setCustomNote(cfg.customHeaderNote || '');
+    setIncludeObservations(cfg.includeObservations !== false);
+    setIncludeResponsibleContact(cfg.includeResponsibleContact !== false);
+    if (cfg.subjectTemplate) setSubject(cfg.subjectTemplate.replaceAll('{FECHAS}', effectiveDates.map(formatDateDDMMYYYY).join(', ')));
+    selectionInitialized.current = false;
+  };
 
   // Subscribe to auth changes
   useEffect(() => {
@@ -160,6 +173,8 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
     if (!isOpen) return;
 
     loadGmailDispatchConfig().then(cfg => {
+      setSavedConfig(cfg);
+      setProfileId('default');
       if (initialFilterMode) {
         setDispatchFilterMode(initialFilterMode);
       } else if (cfg.dispatchFilterMode) {
@@ -177,9 +192,7 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
           setSelectedActivityTypes(cfg.selectedActivityTypes);
         }
       }
-      if (cfg.customHeaderNote) {
-        setCustomNote(cfg.customHeaderNote);
-      }
+      setCustomNote(cfg.customHeaderNote || '');
       setIncludeObservations(cfg.includeObservations !== false);
       setIncludeResponsibleContact(cfg.includeResponsibleContact !== false);
 
@@ -345,6 +358,11 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
 
   // Update default subject dynamically when dates change
   useEffect(() => {
+    const profile = profileId === 'default' ? savedConfig : savedConfig?.profiles?.find(item => item.id === profileId);
+    if (profile?.subjectTemplate) {
+      setSubject(profile.subjectTemplate.replaceAll('{FECHAS}', effectiveDates.map(formatDateDDMMYYYY).join(', ')));
+      return;
+    }
     if (effectiveDates.length === 0) {
       setSubject('Actividades Comunitarias');
       return;
@@ -385,7 +403,7 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
         setSubject(`Actividades Comunitarias (${effectiveDates.length} días)`);
       }
     }
-  }, [effectiveDates]);
+  }, [effectiveDates, profileId, savedConfig]);
 
   // Generate Email Previews with ONLY the selected activities
   const emailContent = useMemo(() => {
@@ -526,6 +544,7 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
     setIsSavingConfig(true);
     const savedPreferences = await loadGmailDispatchConfig();
     const configToSave: GmailDispatchConfig = {
+      ...savedPreferences,
       senderEmail: DEFAULT_GMAIL_SENDER,
       defaultRecipients: recipients,
       dispatchFilterMode,
@@ -539,9 +558,18 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
       updatedBy: currentUser?.name || DEFAULT_GMAIL_SENDER
     };
 
-    const ok = await saveGmailDispatchConfig(configToSave, currentUser?.email || DEFAULT_GMAIL_SENDER);
+    const payload = profileId === 'default' ? configToSave : {
+      ...savedPreferences,
+      profiles: savedPreferences.profiles?.map(profile => profile.id === profileId ? {
+        ...profile, defaultRecipients: recipients, dispatchFilterMode,
+        selectedActivityTypes: allActivityTypesSelected ? ['ALL'] : selectedActivityTypes,
+        subjectTemplate: subject, customHeaderNote: customNote, includeObservations, includeResponsibleContact
+      } : profile)
+    };
+    const ok = await saveGmailDispatchConfig(payload, currentUser?.email || DEFAULT_GMAIL_SENDER);
     setIsSavingConfig(false);
     if (ok) {
+      setSavedConfig(payload);
       setConfigSavedToast(true);
       setTimeout(() => setConfigSavedToast(false), 3000);
     }
@@ -763,6 +791,16 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {activeTab === 'config' ? (
             <div className="space-y-6">
+              <label className="block text-sm font-semibold">Configuración de envío
+                <select aria-label="Configuración de envío" value={profileId} onChange={event => {
+                  const id = event.target.value;
+                  const profile = id === 'default' ? savedConfig : savedConfig?.profiles?.find(item => item.id === id);
+                  if (profile) { setProfileId(id); applyProfile(profile); setConfigSavedToast(false); }
+                }} className="mt-2 block w-full rounded-lg border p-2">
+                  <option value="default">{savedConfig?.name || 'Configuración principal'}</option>
+                  {(savedConfig?.profiles || []).map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                </select>
+              </label>
               {/* Section 1: Días Seleccionados */}
               <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4.5 space-y-3.5">
                 <div className="flex items-center justify-between">
@@ -1024,6 +1062,10 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
 
                 {/* Filter Mode Selector Buttons */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button type="button" aria-pressed={dispatchFilterMode === 'solo_importantes'} onClick={() => { selectionInitialized.current = false; setDispatchFilterMode('solo_importantes'); }} className={`p-2.5 rounded-xl border text-left text-xs font-bold ${dispatchFilterMode === 'solo_importantes' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'}`}>
+                    Solo importantes
+                    <span className="block text-[10px] font-normal mt-1">Solo reservas marcadas como importantes</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setDispatchFilterMode('solo_prestamos')}
@@ -1118,7 +1160,7 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
                 </div>
 
                 {/* Sub-selector of activity types when not purely solo_prestamos */}
-                {dispatchFilterMode !== 'solo_prestamos' && (
+                {dispatchFilterMode !== 'solo_prestamos' && dispatchFilterMode !== 'solo_importantes' && (
                   <div className="pt-2 border-t border-slate-200 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-slate-700">
@@ -1605,7 +1647,7 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
               ) : (
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
               )}
-              <span>Guardar como Predeterminado</span>
+              <span>{profileId === 'default' ? 'Guardar como Predeterminado' : 'Guardar configuración seleccionada'}</span>
             </button>
             {configSavedToast && (
               <span className="text-xs font-semibold text-emerald-700 animate-in fade-in">

@@ -2,6 +2,12 @@
 
 La aplicación recupera la autorización del servidor al iniciar y al volver a la ventana. Los tokens de Google no se guardan en localStorage ni sessionStorage.
 
+## Varias configuraciones de envío
+
+En la configuración de Gmail, usar **Agregar configuración** para crear perfiles con nombre, destinatarios, filtro, asunto, nota y horario propios. La configuración principal existente se conserva. **Agregar configuración de importantes** crea un perfil con el filtro **Solo importantes**; incluye únicamente reservas con `importante: 'Sí'` y excluye las canceladas, rechazadas o eliminadas. El mismo filtro se aplica al correo y a los PDF.
+
+Guardar los cambios para conservar todos los perfiles. Cada programación se activa por separado y mantiene la regla semanal de los viernes para el fin de semana siguiente, en horario de Santiago. Los nuevos perfiles se crean con la programación desactivada. En el despacho manual, elegir el perfil en **Configuración de envío** antes de revisar y enviar. Todos los perfiles usan la misma cuenta Gmail conectada.
+
 ## Renovación automática y envíos programados
 
 1. En Google Cloud, habilitar Gmail API y crear un cliente OAuth de tipo **Aplicación web** para el proyecto.

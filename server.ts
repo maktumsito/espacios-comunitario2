@@ -5,6 +5,7 @@ import { registerBackupMaintenanceApi } from './server/backupMaintenanceApi';
 import { registerRequestAiApi } from './server/requestAiApi';
 import { APP_BUILD_INFO } from './src/buildInfo';
 import { claimDelivery, finishDelivery } from './server/deliveryLease';
+import { dispatchProfileCycle, recordProfileDelivery, buildDispatchProfileEmail } from './server/dispatchProfiles';
 import { registerReservationApi } from './server/reservationApi';
 import { getServerDatabase, serverAuth } from './server/database';
 import { registerDataApi, manager } from './server/dataApi';
@@ -15,7 +16,7 @@ import { AppSessions, requireReservationWriter } from './server/appSession';
 import { migrateAccountPassword } from './server/accountPasswordMigration';
 import { SharedServerDocument } from './server/sharedDocument';
 import { GmailConnection } from './server/gmailConnection';
-import { registerScheduledCheck, scheduledRetryGate, singleFlight, checkIndependentDispatches } from './server/scheduledDispatch';
+import { registerScheduledCheck, profileRetryGate, singleFlight, checkIndependentDispatches } from './server/scheduledDispatch';
 import { createImportantEmailService, registerImportantEmailRoutes, IMPORTANT_EMAIL_CONFIG_DOC, IMPORTANT_EMAIL_STATE_DOC } from './server/importantReservationsEmail';
 import { dispatchCakeNotices } from './server/reservationCakes';
 import { selectDispatchReservations } from './src/utils/activityDispatchSelection';
@@ -365,9 +366,9 @@ async function getDocWithRetry(docRef: any, maxRetries = 2, delayMs = 1500) {
 }
 
 // Background Automated Scheduler for Daily Printable Activities Sheets
-let confirmedDispatchDate: string | null = null;
+const confirmedDispatchDates = new Map<string, string>();
 let dispatchConfiguration: SharedServerDocument | undefined;
-async function executeScheduledDispatchInternal(force = false): Promise<{
+async function executeDispatchProfile(config: any, profileId: string, force = false): Promise<{
   success: boolean;
   skipped?: boolean;
   message: string;
@@ -383,21 +384,11 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
   }
 
   const santiago = getSantiagoTime();
-  if (!force && confirmedDispatchDate === santiago.dateStr) {
+  if (!force && confirmedDispatchDates.get(profileId) === santiago.dateStr) {
     return { success: false, skipped: true, message: 'El despacho de hoy ya fue confirmado.' };
   }
 
   try {
-    const ref = doc(db, 'configuracion_sistema', 'gmail_dispatch_config');
-    let configRaw: any;
-    if (force) {
-      const configSnap = await getDocWithRetry(ref);
-      configRaw = configSnap.exists() ? configSnap.data() : null;
-    } else {
-      dispatchConfiguration ??= new SharedServerDocument(ref);
-      configRaw = await dispatchConfiguration.read();
-    }
-    const config = configRaw?.data || configRaw;
     const schedule = normalizeWeekendSchedule(config?.schedule);
 
     if (!force && !isWeekendDispatchDue(schedule)) {
@@ -454,7 +445,9 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
       : ['cristianshute@gmail.com'];
 
     const formattedDatesList = activityDates.map(formatDateDDMMYYYY).join(', ');
-    const filterDescription = filterMode === 'solo_prestamos'
+    const filterDescription = filterMode === 'solo_importantes'
+      ? 'Reservas Importantes'
+      : filterMode === 'solo_prestamos'
       ? 'Préstamos de Espacios'
       : filterMode === 'prestamos_y_seleccionadas'
       ? 'Préstamos y Actividades Seleccionadas'
@@ -462,45 +455,13 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
       ? 'Actividades Seleccionadas'
       : 'Cartelera de Actividades';
 
-    const subject = `[Planillas Oficiales - ${filterDescription}] (${formattedDatesList}) - Centro Comunitario Diaguitas`;
+    const message = buildDispatchProfileEmail(
+      config || {}, activityDates, emailReservations, attachments.map(attachment => attachment.filename),
+      `[Planillas Oficiales - ${filterDescription}] (${formattedDatesList}) - Centro Comunitario Diaguitas`
+    );
+    const { subject, html: htmlBody, text: textBody } = message;
 
-    const totalActivities = emailReservations.filter(r => r.fecha && activityDates.includes(r.fecha)).length;
-
-    const htmlBody = `
-      <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 680px; margin: 0 auto; line-height: 1.5;">
-        <div style="background-color: #0f172a; padding: 24px; border-radius: 12px 12px 0 0; color: #ffffff;">
-          <h1 style="margin: 0 0 6px 0; font-size: 20px; font-weight: bold;">Centro Comunitario Diaguitas</h1>
-          <p style="margin: 0; font-size: 13px; color: #94a3b8;">Despacho Oficial de Planillas de Actividades para Impresión</p>
-        </div>
-        
-        <div style="padding: 24px; border: 1px solid #e2e8f0; border-top: none; background-color: #ffffff; border-radius: 0 0 12px 12px;">
-          <p style="font-size: 14px; margin-top: 0;">Estimados,</p>
-          <p style="font-size: 13px; color: #334155;">
-            Se remite el consolidado de actividades programadas para las siguientes fechas: <strong>${escapeHtml(formattedDatesList)}</strong> (Total: <strong>${totalActivities} actividad(es) / préstamo(s)</strong> coordinados según filtro: <em>${escapeHtml(filterDescription)}</em>).
-          </p>
-
-          <div style="margin: 20px 0; padding: 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
-            <h3 style="margin: 0 0 8px 0; font-size: 13px; color: #166534;">
-              📎 Planillas PDF Oficiales Adjuntas para Imprimir (${attachments.length} archivo${attachments.length > 1 ? 's' : ''})
-            </h3>
-            <p style="margin: 0 0 10px 0; font-size: 12px; color: #15803d;">
-              Con el fin de facilitar la impresión diaria en portería y administración, se ha generado y adjuntado <strong>una planilla PDF separada por cada día</strong>:
-            </p>
-            <ul style="margin: 0; padding-left: 20px; font-size: 12px; color: #166534;">
-              ${attachments.map(att => `<li style="margin-bottom: 4px;"><strong>${escapeHtml(att.filename)}</strong> (formato vectorizado en hoja de 8.5" × 13" horizontal listo para imprimir)</li>`).join('')}
-            </ul>
-          </div>
-
-          <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">
-            Este correo fue emitido de manera automática por el Sistema de Gestión del Centro Comunitario Diaguitas según la programación vigente.
-          </p>
-        </div>
-      </div>
-    `;
-
-    const textBody = `Centro Comunitario Diaguitas\nDespacho Oficial de Planillas de Actividades\n\nFechas: ${formattedDatesList}\nTotal actividades: ${totalActivities}\n\nAdjuntos para impresión (${attachments.length}):\n${attachments.map(a => `- ${a.filename}`).join('\n')}\n\nGenerado automáticamente por el Sistema de Gestión.`;
-
-    const deliveryCycle = force ? `manual-${santiago.dateStr}-${Date.now()}` : santiago.dateStr;
+    const deliveryCycle = dispatchProfileCycle(profileId, santiago.dateStr, force ? Date.now() : undefined);
     const delivery = await claimDelivery(getServerDatabase(), deliveryCycle, Date.now(), true);
     if (!delivery) return { success: false, skipped: true, message: 'El ciclo ya se envió, está en curso o requiere revisión de su resultado. No se repetirá automáticamente.' };
     // 9. Send through the free Gmail transport.
@@ -520,27 +481,18 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
     }
     if (result.success) {
       // A failed Firestore timestamp write must not resend an already delivered email.
-      confirmedDispatchDate = santiago.dateStr;
+      confirmedDispatchDates.set(profileId, santiago.dateStr);
       const nowIso = new Date().toISOString();
-      // Record last dispatch timestamp
-      const updatedSchedule = {
-        ...schedule,
-        ultimoEnvio: nowIso,
-        ultimaFechaDespacho: santiago.dateStr
-      };
-      const updatedConfigData = {
-        ...(config || {}),
-        schedule: updatedSchedule,
-        updatedAt: nowIso
-      };
-
       try {
-        await setDoc(doc(db, 'configuracion_sistema', 'gmail_dispatch_config'), {
-          id: 'gmail_dispatch_config',
-          data: updatedConfigData,
-          schedule: updatedSchedule,
-          updatedAt: nowIso
-        }, { merge: true });
+        const ref = doc(db, 'configuracion_sistema', 'gmail_dispatch_config');
+        await runTransaction(db, async transaction => {
+          const snap = await transaction.get(ref);
+          if (!snap.exists()) return;
+          const raw = snap.data();
+          const current = raw?.data || raw || {};
+          const data = recordProfileDelivery(current, profileId, santiago.dateStr, nowIso);
+          transaction.set(ref, { id: 'gmail_dispatch_config', data, updatedAt: nowIso }, { merge: true });
+        });
       } catch (dbErr) {
         console.warn('[Server Scheduler] Warning: could not persist ultimoEnvio timestamp to Firestore:', dbErr);
       }
@@ -595,7 +547,35 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
   }
 }
 
-const checkScheduledDispatch = scheduledRetryGate(() => executeScheduledDispatchInternal(false));
+const retryDispatchProfile = profileRetryGate();
+async function executeScheduledDispatchInternal(force = false) {
+  const db = getServerDb();
+  if (!db) return { success: false, message: 'Base de datos Firestore no disponible en el servidor.' };
+  try {
+    const ref = doc(db, 'configuracion_sistema', 'gmail_dispatch_config');
+    let raw: any;
+    if (force) {
+      const snap = await getDocWithRetry(ref);
+      raw = snap.exists() ? snap.data() : null;
+    } else {
+      dispatchConfiguration ??= new SharedServerDocument(ref);
+      raw = await dispatchConfiguration.read();
+    }
+    const config = raw?.data || raw;
+    const execute = (profile: any, id: string) => force
+      ? executeDispatchProfile(profile, id, true)
+      : retryDispatchProfile(id, () => executeDispatchProfile(profile, id));
+    if (!config?.profiles?.length) return execute(config, 'default');
+    return checkIndependentDispatches([
+      () => execute(config, 'default'),
+      ...config.profiles.map((profile: any) => () => execute(profile, profile.id))
+    ]);
+  } catch {
+    return { success: false, message: 'No se pudieron cargar las configuraciones de Gmail.' };
+  }
+}
+
+const checkScheduledDispatch = singleFlight(() => executeScheduledDispatchInternal(false));
 export function executeScheduledDispatchServer(force = false) {
   return force ? executeScheduledDispatchInternal(true) : checkScheduledDispatch();
 }

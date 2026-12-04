@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_GMAIL_SENDER,
+  DEFAULT_GMAIL_DISPATCH_CONFIG,
   connectGoogleGmailAccount,
   isGmailConnected,
   isPersistentGmailConnection,
@@ -56,7 +57,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Configuration state
-  const [config, setConfig] = useState<GmailDispatchConfig>({
+  const [storedConfig, setStoredConfig] = useState<GmailDispatchConfig>({
     senderEmail: DEFAULT_GMAIL_SENDER,
     defaultRecipients: [DEFAULT_GMAIL_SENDER],
     selectedActivityTypes: ['ALL'],
@@ -65,6 +66,27 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
     includeObservations: true,
     includeResponsibleContact: true
   });
+
+  const [profileId, setProfileId] = useState('default');
+  const config: GmailDispatchConfig = profileId === 'default' ? storedConfig : storedConfig.profiles?.find(profile => profile.id === profileId) || storedConfig;
+  const setConfig = (change: React.SetStateAction<GmailDispatchConfig>) => {
+    setStoredConfig(previous => {
+      const current = profileId === 'default' ? previous : previous.profiles?.find(profile => profile.id === profileId) || previous;
+      const next = typeof change === 'function' ? change(current) : change;
+      return profileId === 'default' ? next : { ...previous, profiles: previous.profiles?.map(profile => profile.id === profileId ? { ...next, id: profile.id, name: next.name || profile.name } : profile) };
+    });
+    setSaveSuccessToast(false);
+  };
+  const addProfile = (important = false) => {
+    const id = crypto.randomUUID();
+    setStoredConfig(previous => ({ ...previous, profiles: [...(previous.profiles || []), {
+      ...DEFAULT_GMAIL_DISPATCH_CONFIG, id, name: important ? 'Solo importantes' : 'Nueva configuración',
+      dispatchFilterMode: important ? 'solo_importantes' : 'todas',
+      schedule: normalizeWeekendSchedule({ enabled: false })
+    }] }));
+    setProfileId(id);
+    setSaveSuccessToast(false);
+  };
 
   const [isSaving, setIsSaving] = useState(false);
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -86,7 +108,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
     let mounted = true;
     loadGmailDispatchConfig().then(saved => {
       if (mounted) {
-        setConfig({ ...saved, schedule: normalizeWeekendSchedule(saved.schedule) });
+        setStoredConfig({ ...saved, schedule: normalizeWeekendSchedule(saved.schedule) });
         setConfigLoaded(true);
       }
     }).catch(() => { if (mounted) setSaveError('No se pudo cargar la configuración. Vuelve a abrir esta sección.'); });
@@ -181,14 +203,14 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
   const handleSave = async () => {
     if (!configLoaded) return;
     setSaveError('');
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(currentSchedule.horaEnvio)) {
+    if ([storedConfig, ...(storedConfig.profiles || [])].some(profile => !/^([01]\d|2[0-3]):[0-5]\d$/.test(normalizeWeekendSchedule(profile.schedule).horaEnvio))) {
       setSaveError('Selecciona una hora de envío válida.'); return;
     }
-    if (currentSchedule.enabled && (!config.defaultRecipients.length || config.defaultRecipients.some(email => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))) {
+    if ([storedConfig, ...(storedConfig.profiles || [])].some(profile => normalizeWeekendSchedule(profile.schedule).enabled && (!profile.defaultRecipients.length || profile.defaultRecipients.some(email => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))))) {
       setSaveError('Agrega destinatarios válidos antes de activar el resumen.'); return;
     }
     setIsSaving(true);
-    const ok = await saveGmailDispatchConfig({ ...config, schedule: normalizeWeekendSchedule(config.schedule) }, currentUser?.email || DEFAULT_GMAIL_SENDER);
+    const ok = await saveGmailDispatchConfig({ ...storedConfig, schedule: normalizeWeekendSchedule(storedConfig.schedule) }, currentUser?.email || DEFAULT_GMAIL_SENDER);
     setIsSaving(false);
     if (ok) {
       setSaveSuccessToast(true);
@@ -201,6 +223,23 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
       {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
       {!configLoaded && !saveError && <p role="status">Cargando configuración de envíos…</p>}
       {canManageMasterConfig(currentUser) && <ImportantReservationsEmailConfig />}
+      <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+        <label className="block text-sm font-semibold">Configuración de envío
+          <select aria-label="Configuración de envío" disabled={!configLoaded || isSaving} value={profileId} onChange={event => { setProfileId(event.target.value); setNewRecipientInput(''); setRecipientError(null); }} className="mt-2 block w-full rounded-lg border p-2">
+            <option value="default">{storedConfig.name || 'Configuración principal'}</option>
+            {(storedConfig.profiles || []).map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm">Nombre de la configuración
+          <input aria-label="Nombre de la configuración" value={config.name ?? (profileId === 'default' ? 'Configuración principal' : '')} onChange={event => setConfig(previous => ({ ...previous, name: event.target.value }))} className="mt-1 block w-full rounded-lg border p-2" />
+        </label>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <button type="button" disabled={!configLoaded || isSaving} onClick={() => addProfile()}>Agregar configuración</button>
+          <button type="button" disabled={!configLoaded || isSaving} onClick={() => addProfile(true)}>Agregar configuración de importantes</button>
+          {profileId !== 'default' && <button type="button" disabled={isSaving} onClick={() => { setStoredConfig(previous => ({ ...previous, profiles: previous.profiles?.filter(profile => profile.id !== profileId) })); setProfileId('default'); setSaveSuccessToast(false); }}>Eliminar configuración</button>}
+        </div>
+        <p className="text-xs text-slate-500">Cada configuración conserva sus destinatarios, filtros y horario. Guarda los cambios para aplicarlos a todos los perfiles.</p>
+      </div>
       {/* Header & Main Dispatch Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -400,6 +439,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
+              { id: 'solo_importantes' as EmailDispatchFilterMode, title: 'Solo importantes', badge: 'Importantes', badgeColor: 'bg-amber-100 text-amber-800 border-amber-200', icon: BookmarkCheck, desc: 'Incluye únicamente reservas marcadas como importantes, tanto en el correo como en los PDF.' },
               {
                 id: 'solo_prestamos' as EmailDispatchFilterMode,
                 title: 'Solo Préstamos',

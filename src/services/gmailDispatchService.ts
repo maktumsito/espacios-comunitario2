@@ -482,6 +482,7 @@ export function isLoanReservation(reserva?: { tipoPrestamo?: string; tipoActivid
  * - 'todas': all reservations with no filter
  */
 export type EmailDispatchFilterMode =
+  | 'solo_importantes'
   | 'solo_prestamos'
   | 'prestamos_y_seleccionadas'
   | 'actividades_seleccionadas'
@@ -491,6 +492,8 @@ export type EmailDispatchFilterMode =
  * Configuration schema for Gmail Dispatch stored in Firestore
  */
 export interface GmailDispatchConfig {
+  name?: string;
+  profiles?: GmailDispatchProfile[];
   senderEmail: string;
   defaultRecipients: string[];
   selectedActivityTypes: string[]; // ['ALL'] or specific names
@@ -503,6 +506,8 @@ export interface GmailDispatchConfig {
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type GmailDispatchProfile = Omit<GmailDispatchConfig, 'profiles'> & { id: string; name: string };
 
 export const DEFAULT_GMAIL_DISPATCH_CONFIG: GmailDispatchConfig = {
   senderEmail: DEFAULT_GMAIL_SENDER,
@@ -570,8 +575,10 @@ async function fetchGmailDispatchConfig(generation: number): Promise<GmailDispat
   return DEFAULT_GMAIL_DISPATCH_CONFIG;
 }
 
-function normalizeGmailDispatchConfig(cfg: GmailDispatchConfig) {
+function normalizeGmailDispatchConfig(cfg: GmailDispatchConfig): Record<string, unknown> {
   return {
+    name: cfg.name || '',
+    profiles: (cfg.profiles || []).map(profile => ({ id: profile.id, ...normalizeGmailDispatchConfig({ ...profile, profiles: [] }) })),
     senderEmail: cfg.senderEmail || DEFAULT_GMAIL_SENDER,
     defaultRecipients: [...(cfg.defaultRecipients || [])],
     selectedActivityTypes: [...(cfg.selectedActivityTypes || [])],
@@ -607,7 +614,8 @@ export function hasGmailDispatchConfigMaterialChange(
  * Saves the dispatch configuration to Firestore and localStorage
  */
 export async function saveGmailDispatchConfig(config: GmailDispatchConfig, userIdentifier?: string): Promise<boolean> {
-  config = { ...config, schedule: normalizeWeekendSchedule(config.schedule) };
+  config = { ...config, schedule: normalizeWeekendSchedule(config.schedule),
+    ...(config.profiles ? { profiles: config.profiles.map(profile => ({ ...profile, schedule: normalizeWeekendSchedule(profile.schedule) })) } : {}) };
   let existing: GmailDispatchConfig | undefined = dispatchConfigCache?.value;
   if (!existing && typeof localStorage !== 'undefined') {
     try {

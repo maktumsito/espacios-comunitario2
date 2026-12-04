@@ -48,6 +48,7 @@ export function selectDispatchReservations(
     const loan = isDispatchLoan(reservation);
     const selectedType = types.has((reservation.tipoActividad || '').trim().toUpperCase());
     switch (options.filterMode) {
+      case 'solo_importantes': return reservation.importante === 'Sí';
       case 'solo_prestamos': return loan;
       case 'prestamos_y_seleccionadas': return loan || selectedType;
       case 'actividades_seleccionadas':

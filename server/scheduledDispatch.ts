@@ -39,6 +39,19 @@ export function scheduledRetryGate<T extends ScheduledDispatchResult>(execute: (
   });
 }
 
+/** Back off a failed profile without delaying other profiles becoming due. */
+export function profileRetryGate(delayMs = 5 * 60_000) {
+  const failures = new Map<string, { result: ScheduledDispatchResult; retryAt: number }>();
+  return async (id: string, execute: () => Promise<ScheduledDispatchResult>) => {
+    const failure = failures.get(id);
+    if (failure && Date.now() < failure.retryAt) return failure.result;
+    const result = await execute();
+    if (!result.success && !result.skipped) failures.set(id, { result, retryAt: Date.now() + delayMs });
+    else failures.delete(id);
+    return result;
+  };
+}
+
 export function registerScheduledCheck(
   app: Express,
   getSecret: () => string | undefined,

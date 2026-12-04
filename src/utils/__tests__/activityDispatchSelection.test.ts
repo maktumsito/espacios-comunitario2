@@ -9,6 +9,20 @@ const reservation = (id: string, overrides: Partial<Reservation> = {}): Reservat
 });
 
 describe('Weekly activity dispatch selection', () => {
+  it('includes only marked important reservations within the week and explicit selection', () => {
+    const reservations = [
+      reservation('important', { importante: 'Sí', tipoActividad: 'Deporte' }),
+      reservation('normal', { importante: 'No' }), reservation('unmarked'),
+      reservation('cancelled', { importante: 'Sí', estado: 'Cancelada' }),
+      reservation('future', { importante: 'Sí', fecha: '2026-10-08' }),
+      reservation('unchecked', { importante: 'Sí' })
+    ];
+    expect(selectDispatchReservations(reservations, {
+      dates: ['2026-10-01', '2026-10-08'], referenceDate: '2026-10-01',
+      filterMode: 'solo_importantes', selectedActivityTypes: ['Taller'],
+      selectedActivityIds: reservations.filter(r => r.id !== 'unchecked').map(r => r.id)
+    }).map(r => r.id)).toEqual(['important']);
+  });
   it('uses the Santiago date at UTC midnight and a Monday-Sunday week across months', () => {
     expect(getSantiagoDateStr(new Date('2026-10-02T01:00:00Z'))).toBe('2026-10-01');
     expect(filterDatesToDispatchWeek(['2026-09-27', '2026-09-28', '2026-10-04', '2026-10-05', '2026-10-04'], '2026-10-01'))
