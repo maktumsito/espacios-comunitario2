@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GmailDispatchModal } from '../GmailDispatchModal';
 import { generateDailyPdfsForDates } from '../../utils/dailySchedulePdf';
-import { sendActivitiesViaGmail } from '../../services/gmailDispatchService';
+import { sendActivitiesViaGmail, saveGmailDispatchConfig, loadGmailDispatchConfig } from '../../services/gmailDispatchService';
 import type { Reservation } from '../../types';
 
 vi.mock('../../services/gmailDispatchService', async importOriginal => ({
@@ -13,6 +13,7 @@ vi.mock('../../services/gmailDispatchService', async importOriginal => ({
   getCurrentGoogleUser: () => null,
   subscribeGmailAuthState: () => () => {},
   loadGmailDispatchConfig: vi.fn().mockResolvedValue({ defaultRecipients: ['recipient@example.com'], selectedActivityTypes: ['ALL'] }),
+  saveGmailDispatchConfig: vi.fn().mockResolvedValue(true),
   sendActivitiesViaGmail: vi.fn().mockResolvedValue({ success: true, messageId: 'test-id' })
 }));
 vi.mock('../../services/auditLogService', () => ({ recordAuditEntry: vi.fn() }));
@@ -29,14 +30,14 @@ const booking = (id: string, fecha = '2026-10-01'): Reservation => ({
 });
 
 describe('Gmail explicit activity selection', () => {
-  it('limits a recurring multi-month configuration to selected days of the current week', async () => {
+  it('limits a manual week selection to the current week', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-01T15:00:00Z'));
     const reservations = [booking('THURSDAY'), booking('FRIDAY', '2026-10-02'), booking('FUTURE', '2026-10-08')];
     const view = render(<GmailDispatchModal isOpen onClose={() => {}} reservations={reservations} initialDate="2026-10-01" initialFilterMode="todas" />);
     await waitFor(() => expect(screen.getByText('1 de 1 seleccionadas')).toBeTruthy());
-    fireEvent.click(view.baseElement.querySelector('#modal-btn-mode-weekday-duration')!);
-    fireEvent.click(screen.getByText('Semana en Curso'));
+    fireEvent.click(screen.getByText('Esta Semana'));
+    expect(screen.queryByText('Programación Periódica (Recurrente)')).toBeNull();
     await waitFor(() => expect(view.baseElement.querySelector('#activity-item-FRIDAY')).toBeTruthy());
     expect(view.baseElement.querySelector('#activity-item-FUTURE')).toBeNull();
     fireEvent.click(view.baseElement.querySelector('#btn-select-all-activities')!);
@@ -45,6 +46,17 @@ describe('Gmail explicit activity selection', () => {
     await waitFor(() => expect(sendActivitiesViaGmail).toHaveBeenCalledOnce());
     expect(vi.mocked(generateDailyPdfsForDates).mock.calls[0][0]).toEqual(['2026-10-01', '2026-10-02']);
     expect(vi.mocked(sendActivitiesViaGmail).mock.calls[0][0].attachments).toHaveLength(2);
+  });
+
+  it('preserves a disabled automatic schedule and its time when saving manual preferences', async () => {
+    const schedule = { enabled: false, diasSemana: [5], horaEnvio: '17:45', fechaInicio: '', fechaFin: '', alcanceActividades: 'fin_de_semana' as const };
+    vi.mocked(loadGmailDispatchConfig).mockResolvedValueOnce({ defaultRecipients: ['recipient@example.com'], selectedActivityTypes: ['ALL'] } as any);
+    const view = render(<GmailDispatchModal isOpen onClose={() => {}} reservations={[booking('SELECTED')]} initialDate="2026-10-01" initialFilterMode="todas" />);
+    await waitFor(() => expect(screen.getByText('Guardar como Predeterminado')).toBeTruthy());
+    vi.mocked(loadGmailDispatchConfig).mockResolvedValueOnce({ schedule } as any);
+    fireEvent.click(screen.getByText('Guardar como Predeterminado'));
+    await waitFor(() => expect(saveGmailDispatchConfig).toHaveBeenCalledOnce());
+    expect(vi.mocked(saveGmailDispatchConfig).mock.calls[0][0].schedule).toEqual(schedule);
   });
 
   it('preserves deselection on live refresh and sends matching email content and daily PDFs', async () => {

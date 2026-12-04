@@ -1,3 +1,4 @@
+import { availableRecurringEditSlots } from '../utils/recurringAvailability';
 import type { AdditionalSpaceSlot } from '../types';
 import { toast } from 'sonner';
 import { MutableRefObject, useRef } from 'react';
@@ -501,6 +502,19 @@ export function useReservationSaveHandler({
       selectedIds:new Set(affectedReservations.map(r=>r.id)),
     });
     if (!plannedSlots.length) { abortWithFeedback('No hay sesiones dentro del alcance seleccionado.'); return; }
+    const skipOccupiedDates = isEditingRecurring && !isDuplicating && updateScope !== 'single';
+    const availability = skipOccupiedDates
+      ? availableRecurringEditSlots(plannedSlots, allReservations, excludeReservationIds, spaceBlocks)
+      : { slots: plannedSlots, omittedDates: [] as string[] };
+    const omittedDates = new Set(availability.omittedDates);
+    plannedSlots = availability.slots;
+    if (!plannedSlots.length) {
+      abortWithFeedback('No hay fechas disponibles dentro del rango seleccionado. Todas las sesiones se conservaron sin cambios.', 'warning');
+      return;
+    }
+    if (omittedDates.size) finalDates = finalDates.filter(date => !omittedDates.has(date));
+    const effectiveExcludedIds = excludeReservationIds.filter(id => !omittedDates.has(allReservations.find(row => row.id === id)?.fecha || ''));
+
     for (const slot of plannedSlots) {
       if (!slot.espacio) { abortWithFeedback(`Selecciona un espacio para el ${formatDateDDMMYYYY(slot.fecha)}.`); return; }
       const timing = validateTimeRange(slot.horaInicio,slot.horaFin,Boolean(slot.terminaDiaSiguiente));
@@ -530,14 +544,14 @@ export function useReservationSaveHandler({
       const birthdayViolations = findDailyBirthdayLimitViolations(
         changedScheduleCandidates,
         allReservations,
-        { excludeReservationIds: isEditingExisting && !isDuplicating ? excludeReservationIds : [] }
+        { excludeReservationIds: isEditingExisting && !isDuplicating ? effectiveExcludedIds : [] }
       );
       if (birthdayViolations.length > 0) {
         abortWithFeedback(formatBirthdayLimitMessage(birthdayViolations));
         return;
       }
     }
-    if (!forceConflictOverride && !allowConflictOverride && changedScheduleCandidates.length > 0 && findReservationConflicts(changedScheduleCandidates,[...allReservations, ...unchangedScheduleCandidates],{
+    if (!skipOccupiedDates && !forceConflictOverride && !allowConflictOverride && changedScheduleCandidates.length > 0 && findReservationConflicts(changedScheduleCandidates,[...allReservations, ...unchangedScheduleCandidates],{
       excludeReservationIds,excludeSeriesId,allowCandidateSelfConflicts:false,
     }).length) { setShowConflictDialog(true); return; }
 
@@ -768,7 +782,7 @@ export function useReservationSaveHandler({
           const deletedSet = getDeletedIds();
           const initialById = new Map((initialReservations || []).map(r=>[r.id,r]));
           const cleanAffected = (isConvertingToSeries ? [editingReservation] : affectedReservations.map(r=>initialById.get(r.id)||r)).filter(
-            (orig) => (isConvertingToSeries || inEditScope(orig.fecha)) && !deletedSet.has(orig.id) && orig.estado !== 'eliminada' && isReservationActiveForAvailability(orig)
+            (orig) => (isConvertingToSeries || inEditScope(orig.fecha)) && !omittedDates.has(orig.fecha) && !deletedSet.has(orig.id) && orig.estado !== 'eliminada' && isReservationActiveForAvailability(orig)
           );
 
           if (cleanAffected.length === 0 && (!finalDates || finalDates.length === 0)) {
@@ -1063,8 +1077,8 @@ export function useReservationSaveHandler({
               deletedIds: idsToDelete.length > 0 ? idsToDelete : undefined,
               description: isConvertingToSeries
                 ? `Convertida reserva individual a serie de ${updatedList.length} sesiones para '${effectiveFormData.tipoActividad || 'Actividad'}' (${effectiveFormData.responsable || 'Responsable'})`
-                : `Actualizadas ${updatedList.length} reservas (${scopeLabels[updateScope] || updateScope}) para '${effectiveFormData.tipoActividad || 'Actividad'}' (${effectiveFormData.responsable || 'Responsable'})`
-            }, forceConflictOverride || allowConflictOverride, Boolean(allowBirthdayLimitOverride && isManagerUser))
+                : `Actualizadas ${updatedList.length} reservas (${scopeLabels[updateScope] || updateScope}) para '${effectiveFormData.tipoActividad || 'Actividad'}' (${effectiveFormData.responsable || 'Responsable'}). Omitidas ${omittedDates.size} fechas con topes, conservadas sin cambios.`
+            }, skipOccupiedDates ? false : forceConflictOverride || allowConflictOverride, Boolean(allowBirthdayLimitOverride && isManagerUser))
           );
           if (batchResult === false) {
             return;
@@ -1128,6 +1142,7 @@ export function useReservationSaveHandler({
       })();
     }
 
+      if (omittedDates.size) toast.success(`Guardadas ${new Set(plannedSlots.map(slot => slot.fecha)).size} fechas. Omitidas ${omittedDates.size} fechas con topes; sus sesiones se conservaron sin cambios.`);
       clearDraft();
       onClose();
     } catch (err: any) {

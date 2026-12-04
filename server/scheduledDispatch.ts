@@ -8,6 +8,15 @@ export interface ScheduledDispatchResult {
   error?: string;
 }
 
+/** Complete each independent job, including when another job throws. */
+export async function checkIndependentDispatches(jobs: Array<() => Promise<ScheduledDispatchResult>>): Promise<ScheduledDispatchResult> {
+  const results = await Promise.allSettled(jobs.map(job => Promise.resolve().then(job)));
+  const failed = results.some(result => result.status === 'rejected' || (!result.value.success && !result.value.skipped));
+  const sent = results.some(result => result.status === 'fulfilled' && result.value.success);
+  return { success: !failed && sent, skipped: !failed && !sent,
+    message: failed ? 'Uno o más despachos fallaron; se reintentará la comprobación.' : sent ? 'Despachos programados completados.' : 'No hay despachos pendientes.' };
+}
+
 // Share one in-flight check between the external scheduler and the local timer.
 export function singleFlight<T>(execute: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | null = null;

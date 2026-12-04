@@ -25,6 +25,36 @@ describe('changing the main reservation space', () => {
     tipoActividad: 'TALLER CCD', actividadRecurrente: 'No', estado: 'activa', version: 3,
   };
 
+  it.each(['semanal', 'especificas'] as const)('renames only one date of a %s reservation through the name shortcut', async tipoRecurrencia => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const editing: Reservation = {
+      ...source, actividadRecurrente: 'Sí', serieRecurrente: 'rename-series', recurrenteId: 'rename-series',
+      tipoRecurrencia, diasSemana: 'mie', fechaInicioRecurrencia: source.fecha, fechaFinRecurrencia: '2026-10-21',
+      indiceEnSerie: 1, totalEnSerie: 2,
+    };
+    const later = { ...editing, id: 'later-rename', fecha: '2026-10-21', indiceEnSerie: 2, descripcion: 'Nombre de otra sesión' };
+    const before = structuredClone([editing, later]);
+    openForm({ editingReservation: editing, allReservations: [editing, later], onSave });
+    fireEvent.change(screen.getByLabelText(/Nombre de la Actividad/), { target: { value: 'Encuentro especial' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar nombre solo para esta fecha' }));
+    expect(document.getElementById('btn-scope-single')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByLabelText(/Nombre de la Actividad/));
+    expect(screen.getByText(/Las demás fechas conservarán su nombre/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' })); });
+    expect(onSave).toHaveBeenCalledOnce();
+    const batch = onSave.mock.calls[0][4];
+    expect(batch.scope).toBe('single');
+    expect(batch.affectedIds).toEqual([editing.id]);
+    expect(batch.updatedReservations).toHaveLength(1);
+    expect(batch.updatedReservations[0]).toMatchObject({
+      id: editing.id, fecha: editing.fecha, descripcion: 'Encuentro especial', version: editing.version,
+      espacio: editing.espacio, horaInicio: editing.horaInicio, horaFin: editing.horaFin,
+      serieRecurrente: editing.serieRecurrente, tipoRecurrencia, indiceEnSerie: 1, totalEnSerie: 2,
+    });
+    expect(batch.deletedIds).toBeUndefined();
+    expect([editing, later]).toEqual(before);
+  });
+
   it('loads a suggested date and room as a single recurring edit, without saving on open', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const original: Reservation = { ...source, actividadRecurrente: 'S\u00ed', serieRecurrente: 'suggested-series', tipoRecurrencia: 'especificas' };
@@ -123,7 +153,7 @@ describe('changing the main reservation space', () => {
     expect(batch.deletedIds).toBeUndefined();
   });
 
-  it('checks conflicts in the new primary room before confirming the change', async () => {
+  it('omits occupied dates when changing the primary room of a recurring series', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const editing: Reservation = { ...source, actividadRecurrente: 'Sí', serieRecurrente: 'space-series', tipoRecurrencia: 'especificas' };
     const later = { ...editing, id: 'later-room', fecha: '2026-10-21', horaInicio: '12:00', horaFin: '13:00' };
@@ -132,8 +162,13 @@ describe('changing the main reservation space', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Espacio Requerido' }), { target: { value: 'SALA 3' } });
     const button = screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' }) as HTMLButtonElement;
     await act(async () => { fireEvent.click(button); });
-    expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'Alerta de Topamiento Detectado' })).toBeTruthy();
+    expect(onSave).toHaveBeenCalledOnce();
+    const batch = onSave.mock.calls[0][4];
+    expect(batch.updatedReservations).toHaveLength(1);
+    expect(batch.updatedReservations[0]).toMatchObject({ id: later.id, espacio: 'SALA 3' });
+    expect(batch.affectedIds).not.toContain(editing.id);
+    expect(batch.deletedIds).toBeUndefined();
+    expect(screen.queryByRole('heading', { name: 'Alerta de Topamiento Detectado' })).toBeNull();
   });
 
   it('allows non-admin users with canEditReservations permission to edit reservations directly', async () => {

@@ -40,6 +40,30 @@ function add(count: number) {
   for (let index = 0; index < count; index++) fireEvent.click(screen.getByRole('button', { name: 'Agregar otro espacio para esta actividad' }));
 }
 
+it('previews omitted dates and saves the available dates of a recurring edit without resolving conflicts manually', async () => {
+  const rows: Reservation[] = ['2026-10-14', '2026-10-21'].map((fecha, index) => ({
+    id: `recurring-${index}`, fecha, espacio: 'SALA 2', horaInicio: '10:00', horaFin: '11:00',
+    tipoActividad: 'TALLER CCD', descripcion: 'Taller recurrente', responsable: 'Vecino', actividadRecurrente: 'Sí',
+    estado: 'activa', serieRecurrente: 'recurring', tipoRecurrencia: 'semanal', diasSemana: 'mie',
+    fechaInicioRecurrencia: '2026-10-14', fechaFinRecurrencia: '2026-10-21',
+  }));
+  const occupied = { ...rows[0], id: 'occupied', serieRecurrente: undefined, horaInicio: '14:00', horaFin: '15:00' };
+  const save = open({ editingReservation: rows[0], allReservations: [...rows, occupied] });
+  const customSchedules = document.getElementById('toggle-custom-schedules-days') as HTMLInputElement;
+  if (customSchedules?.checked) fireEvent.click(customSchedules);
+  fireEvent.change(screen.getByLabelText('Hora de término de la reserva'), { target: { value: '15:00' } });
+  fireEvent.change(screen.getByLabelText('Hora de inicio de la reserva'), { target: { value: '14:00' } });
+  expect(screen.getByText(/Se guardarán 1 fechas disponibles/)).toBeTruthy();
+  expect(screen.getByText('Fechas omitidas: 14-10-2026.')).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' })); });
+  expect(save).toHaveBeenCalledOnce();
+  const batch = save.mock.calls[0][4];
+  expect(batch.updatedReservations).toHaveLength(1);
+  expect(batch.updatedReservations[0]).toMatchObject({ id: rows[1].id, fecha: rows[1].fecha, horaInicio: '14:00' });
+  expect(batch.affectedIds).not.toContain(rows[0].id);
+  expect(batch.deletedIds).toBeUndefined();
+});
+
 it('reviews and saves four independent spaces and hours on one date', async () => {
   const save = open(); scheduleStep(); add(3);
   fireEvent.click(document.getElementById('wizard-step-tab-5')!);

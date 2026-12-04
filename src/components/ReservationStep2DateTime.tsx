@@ -373,7 +373,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
           />
           {isEditingRecurring && updateScope !== 'single' ? (
             <p className="text-[11px] text-indigo-700 font-medium">
-              Modificación por lote ({affectedReservations.length} reservas): Cada ocurrencia mantendrá su fecha en el calendario; los cambios de horario, espacio y datos se aplicarán a todas ellas.
+              Modificación por lote ({affectedReservations.length} reservas): Los cambios se aplicarán a las fechas disponibles del alcance seleccionado. Las fechas con topes se omitirán y sus sesiones se conservarán sin cambios.
             </p>
           ) : isEditingSingleOccurrence ? (
             <p className="text-[11px] text-indigo-700 font-medium">

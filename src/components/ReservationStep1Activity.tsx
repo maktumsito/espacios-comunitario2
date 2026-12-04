@@ -13,6 +13,7 @@ import { Reservation, ActivityTypeItem } from '../types';
 import { MAX_ACTIVITY_DESCRIPTION_LENGTH } from '../utils/validationUtils';
 import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
 import { normalizeActivityType } from '../utils/reservationVisuals';
+import { formatDateDDMMYYYY } from '../utils/dateUtils';
 
 interface ReservationStep1ActivityProps {
   isWizardMode: boolean;
@@ -21,6 +22,9 @@ interface ReservationStep1ActivityProps {
   descriptionValidation: { isValid: boolean; error?: string };
   effectiveActivityNames: string[];
   availableActivityTypes?: ActivityTypeItem[];
+  occurrenceDate?: string;
+  isEditingSingleOccurrence?: boolean;
+  onEditSingleOccurrence?: () => void;
 }
 
 export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> = React.memo(({
@@ -29,7 +33,10 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
   setFormData,
   descriptionValidation,
   effectiveActivityNames,
-  availableActivityTypes
+  availableActivityTypes,
+  occurrenceDate,
+  isEditingSingleOccurrence = false,
+  onEditSingleOccurrence
 }) => {
   const { getReservationTypeVisual } = useReservationVisuals();
   const typeVisual = getReservationTypeVisual({ tipoActividad: formData.tipoActividad || effectiveActivityNames[0] });
@@ -86,6 +93,23 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
           <p id="activity-name-error" role="alert" className="text-sm font-medium text-rose-700">
             {descriptionValidation.error}
           </p>
+        )}
+        {occurrenceDate && onEditSingleOccurrence && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900 space-y-2">
+            {isEditingSingleOccurrence ? (
+              <p role="status">El nombre y los demás cambios se guardarán solo para el {formatDateDDMMYYYY(occurrenceDate)}. Las demás fechas conservarán su nombre.</p>
+            ) : (
+              <>
+                <p>Para poner un nombre distinto al {formatDateDDMMYYYY(occurrenceDate)}, selecciona solo esta fecha antes de guardar.</p>
+                <button type="button" onClick={() => {
+                  onEditSingleOccurrence();
+                  document.getElementById('input-reserva-descripcion')?.focus();
+                }} className="font-semibold underline cursor-pointer hover:text-indigo-700">
+                  Cambiar nombre solo para esta fecha
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
 
