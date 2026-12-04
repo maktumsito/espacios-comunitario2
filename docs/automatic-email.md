@@ -1,19 +1,42 @@
 # Despacho sin la app abierta
 
-## Resumen automático de reservas importantes
+## Resumen automático del próximo fin de semana
 
-En Administración → Gmail, la sección **Correo de reservas importantes** tiene
-su propia configuración de destinatarios, días y hora de Santiago. Comienza
-desactivada, con lunes a viernes a las 08:30 y próximos 7 días incluyendo hoy.
-Agrega destinatarios, revisa la vista previa y guarda para activar.
+En Administración → Gmail, el resumen semanal queda preparado para enviarse
+cada viernes a las 08:30, hora de Santiago, con las actividades del sábado y
+domingo inmediatamente siguientes. Por ejemplo, el viernes 4 de diciembre de
+2026 incluye el 5 y el 6 de diciembre. Se pueden configurar la hora, los
+destinatarios y el filtro de actividades. Adjunta una planilla PDF por cada día
+que tenga actividades seleccionadas; si no hay actividades, omite el envío.
 
-El rango puede ser desde/hasta inclusivo o próximos N días. No está limitado a
-la semana actual. Un rango fijo se vuelve a consultar en cada día programado
-hasta cambiarlo o desactivar el envío. La selección y el orden de campos se
-aplican a cada ficha: se omiten los campos sin datos, los no seleccionados y
-participantes. El correo lleva HTML y texto equivalente, sin adjuntos. Si no
-hay reservas importantes se envía un aviso; si falla la lectura de reservas,
-se reintenta sin enviar un aviso vacío.
+La programación no caduca. Las configuraciones anteriores se normalizan a
+viernes y fin de semana, sin conservar fechas de término que puedan detenerla.
+Se mantienen la activación, la hora y el registro de entregas existentes. Una
+configuración nueva comienza desactivada: agrega destinatarios y activa el
+envío con una conexión persistente de Gmail disponible. No se envía ningún
+correo por abrir la configuración o consultar una vista previa.
+
+## Recordatorios de actividades importantes
+
+La sección **Correo de reservas importantes** tiene configuración independiente
+de destinatarios, hora de Santiago y anticipación personalizada en días. Con
+una anticipación de N días, cada actividad marcada como importante entra en
+los recordatorios N días antes de su fecha y se incluye una vez al día hasta
+el propio día del evento, inclusive. N puede ser cero: en ese caso solo se
+incluye el día del evento. La repetición es diaria, incluidos sábados y domingos.
+
+Por ejemplo, un evento del 10 de diciembre con anticipación de 3 días aparece
+en los correos del 7, 8, 9 y 10 de diciembre. El 11 deja de aparecer. El plazo
+se aplica respecto de la fecha de cada actividad; no está limitado a la semana
+actual. Si cambia la fecha del evento, las siguientes comprobaciones utilizan
+la nueva fecha. Las actividades pasadas dejan de enviarse automáticamente.
+
+El correo consolida las actividades que corresponden a ese día, en HTML y texto
+equivalente, sin adjuntos. Si no hay actividades importantes dentro del plazo,
+se omite el envío. Un fallo al consultar reservas tampoco genera un correo
+vacío. La selección y el orden de campos se aplican a cada ficha: se omiten los
+campos sin datos, los no seleccionados y participantes. Agrega destinatarios,
+revisa la vista previa y guarda para activar.
 
 Solo se incluyen reservas marcadas con `importante: 'Sí'`, excluyendo las
 canceladas, rechazadas y eliminadas. Administradores y coordinadores pueden
@@ -23,8 +46,12 @@ envía correos ni guarda cambios.
 La configuración se guarda en
 `configuracion_sistema/important_reservations_email_config` y el último envío
 en `configuracion_sistema/important_reservations_email_state`. Guardar
-preferencias no reinicia la protección de envío diario. No requiere migración;
-la ausencia de configuración equivale a desactivado.
+preferencias no reinicia la protección de envío diario. La ausencia de
+configuración equivale a desactivado. Al leer preferencias antiguas, un rango
+de próximos N días se convierte en N − 1 días de anticipación para conservar
+el alcance inclusivo. Los rangos de fechas fijas se convierten en 7 días de
+anticipación. La pantalla muestra un aviso para revisar estos valores y
+guardar el nuevo formato; se conservan los destinatarios, la hora y la activación.
 
 Reutiliza el temporizador y `/api/email/scheduled-check` descritos abajo;
 no necesita otra tarea de Cloud Scheduler. Los dos despachos se comprueban de
@@ -61,9 +88,10 @@ Configuración propuesta de Cloud Scheduler:
 - Tiempo límite: 300 segundos. Reintentos limitados; no usar el endpoint manual
   `trigger-scheduled`, que permite forzar un envío.
 
-Cada comprobación respeta la configuración guardada: habilitación, fechas,
-días, hora de Santiago, actividades seleccionadas de la semana en curso y PDF
-independiente por día. Puede enviar hasta cinco minutos después de la hora
+Cada comprobación respeta la habilitación y la hora de Santiago de cada flujo.
+El resumen semanal se envía los viernes con las actividades seleccionadas del
+fin de semana inmediato y un PDF por día. Los recordatorios de importantes se
+comprueban diariamente según su anticipación y la fecha vigente de cada evento. Puede enviar hasta cinco minutos después de la hora
 configurada, además del tiempo de generación y entrega. No requiere navegador
 abierto ni computador encendido. Gmail debe conservar una autorización válida.
 

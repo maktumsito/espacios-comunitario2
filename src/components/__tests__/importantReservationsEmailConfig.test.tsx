@@ -29,20 +29,28 @@ describe('important email configuration', () => {
     await screen.findByText('Configuración de importantes guardada.');
     expect(request).toHaveBeenLastCalledWith('important-reservations/config', expect.objectContaining({ enabled: true, recipients: ['ana@example.cl', 'otra@example.cl'], fields: ['fecha', 'horaInicio', 'horaFin', 'espacio', 'tipoActividad', 'telefonoContacto', 'descripcion'] }));
   });
-  it('previews fixed dates without saving and invalidates the preview on changes', async () => {
+  it('previews custom lead days without saving and invalidates the preview on changes', async () => {
     render(<ImportantReservationsEmailConfig />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Vista previa de importantes' }).closest('fieldset')!.disabled).toBe(false));
-    fireEvent.change(screen.getByLabelText('Rango de reservas'), { target: { value: 'fixed' } });
-    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-01' } });
-    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2027-01-01' } });
+    fireEvent.change(screen.getByLabelText('Días de anticipación'), { target: { value: '0' } });
     request.mockResolvedValueOnce({ total: 0, html: '<p>No hay reservas importantes</p>' });
     fireEvent.click(screen.getByRole('button', { name: 'Vista previa de importantes' }));
     const frame = await screen.findByTitle('Vista previa del correo de importantes');
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain('No hay reservas importantes');
-    expect(request).toHaveBeenLastCalledWith('important-reservations/preview', expect.objectContaining({ range: { mode: 'fixed', from: '2026-12-01', to: '2027-01-01' } }));
+    expect(request).toHaveBeenLastCalledWith('important-reservations/preview', expect.objectContaining({ leadDays: 0 }));
     fireEvent.click(screen.getByLabelText('Observaciones'));
     expect(screen.queryByTitle('Vista previa del correo de importantes')).toBeNull();
+  });
+  it('shows the migration notice until the new preferences are saved', async () => {
+    request.mockResolvedValueOnce({ config: defaultImportantEmailConfig(), state: {}, migrationNotice: 'La programación anterior ahora usa 7 días de anticipación.' });
+    render(<ImportantReservationsEmailConfig />);
+    await screen.findByText('La programación anterior ahora usa 7 días de anticipación.');
+    expect(screen.queryByLabelText('Rango de reservas')).toBeNull();
+    request.mockImplementationOnce(async (_path, body) => ({ config: body }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar programación de importantes' }));
+    await screen.findByText('Configuración de importantes guardada.');
+    expect(screen.queryByText('La programación anterior ahora usa 7 días de anticipación.')).toBeNull();
   });
   it('shows load errors and keeps saving disabled instead of overwriting existing preferences', async () => {
     request.mockRejectedValueOnce(new Error('Servidor no disponible'));

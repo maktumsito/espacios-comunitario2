@@ -3,7 +3,6 @@ import { gmailServerRequest } from '../services/gmailConnectionClient';
 import { IMPORTANT_EMAIL_FIELDS, defaultImportantEmailConfig, importantEmailConfigSchema, type ImportantEmailConfig, type ImportantEmailField, type ImportantEmailState, type buildImportantReservationsEmail } from '../utils/importantReservationsEmail';
 
 type Preview = ReturnType<typeof buildImportantReservationsEmail>;
-const weekdays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const inputClass = 'rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white w-full';
 const buttonClass = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
 
@@ -15,13 +14,15 @@ export function ImportantReservationsEmailConfig() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [migrationNotice, setMigrationNotice] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
 
   useEffect(() => {
     let active = true;
     gmailServerRequest('important-reservations/config').then(data => {
       if (!active) return;
-      setConfig(data.config); setRecipients(data.config.recipients.join(', ')); setState(data.state); setLoaded(true);
+      const parsed = importantEmailConfigSchema.parse(data.config);
+      setConfig(parsed); setRecipients(parsed.recipients.join(', ')); setState(data.state); setMigrationNotice(data.migrationNotice || ''); setLoaded(true);
     }).catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
   }, []);
@@ -44,7 +45,7 @@ export function ImportantReservationsEmailConfig() {
     try {
       const data = await gmailServerRequest(`important-reservations/${action}`, parsed.data);
       if (action === 'preview') setPreview(data);
-      else { setConfig(data.config); setRecipients(data.config.recipients.join(', ')); setNotice('Configuración de importantes guardada.'); }
+      else { setMigrationNotice(''); setConfig(data.config); setRecipients(data.config.recipients.join(', ')); setNotice('Configuración de importantes guardada.'); }
     } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo procesar la solicitud.'); }
     finally { setBusy(false); }
   }
@@ -52,25 +53,19 @@ export function ImportantReservationsEmailConfig() {
   return <section className="bg-white border border-amber-200 rounded-2xl p-5 space-y-4" aria-labelledby="important-email-title">
     <div>
       <h3 id="important-email-title" className="font-bold text-slate-900">Correo de reservas importantes</h3>
-      <p className="text-sm text-slate-600">Programación independiente. Cada reserva incluye solo los campos elegidos que tengan datos. Si no hay reservas, se envía un aviso.</p>
+      <p className="text-sm text-slate-600">Recordatorios diarios, incluidos sábados y domingos, desde el plazo elegido hasta la fecha del evento inclusive. Se omiten las actividades pasadas y no se envía correo si no hay actividades importantes vigentes.</p>
     </div>
     {!loaded && !error && <p role="status">Cargando configuración…</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {migrationNotice && <p role="status" className="text-sm text-amber-800">{migrationNotice}</p>}
     {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
     <form onSubmit={event => { event.preventDefault(); void submit('config'); }}>
       <fieldset disabled={!loaded || busy} className="space-y-4 disabled:opacity-60">
         <label className="flex items-center gap-2 font-semibold text-sm"><input type="checkbox" checked={config.enabled} onChange={event => change({ enabled: event.target.checked })} />Activar envío automático de importantes</label>
         <label className="block text-sm space-y-1"><span>Destinatarios (separados por coma)</span><input className={inputClass} value={recipients} onChange={event => { setRecipients(event.target.value); setPreview(null); setNotice(''); }} placeholder="nombre@ejemplo.cl" /></label>
-        <div className="flex flex-wrap gap-3" role="group" aria-label="Días de envío de importantes">
-          {[1, 2, 3, 4, 5, 6, 0].map(day => <label key={day} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={config.daysOfWeek.includes(day)} onChange={event => change({ daysOfWeek: event.target.checked ? [...config.daysOfWeek, day] : config.daysOfWeek.filter(value => value !== day) })} />{weekdays[day]}</label>)}
-        </div>
         <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío (Santiago)</span><input type="time" className={inputClass} value={config.sendTime} onChange={event => change({ sendTime: event.target.value })} /></label>
-        <label className="block text-sm max-w-sm space-y-1"><span>Rango de reservas</span><select className={inputClass} value={config.range.mode} onChange={event => change({ range: event.target.value === 'next_days' ? { mode: 'next_days', days: 7 } : { mode: 'fixed', from: '', to: '' } })}>
-          <option value="next_days">Próximos N días, incluyendo hoy</option><option value="fixed">Desde y hasta (inclusive)</option>
-        </select></label>
-        {config.range.mode === 'next_days'
-          ? <label className="block text-sm max-w-xs space-y-1"><span>Cantidad de días</span><input className={inputClass} type="number" min="1" step="1" value={Number.isNaN(config.range.days) ? '' : config.range.days} onChange={event => change({ range: { mode: 'next_days', days: event.target.valueAsNumber } })} /></label>
-          : <div className="flex flex-wrap gap-3">{(['from', 'to'] as const).map(key => <label className="text-sm space-y-1" key={key}><span>{key === 'from' ? 'Desde' : 'Hasta'}</span><input type="date" className={inputClass} value={config.range.mode === 'fixed' ? config.range[key] : ''} onChange={event => { if (config.range.mode === 'fixed') change({ range: { ...config.range, [key]: event.target.value } }); }} /></label>)}</div>}
+        <label className="block text-sm max-w-xs space-y-1"><span>Días de anticipación</span><input className={inputClass} type="number" min="0" step="1" value={Number.isNaN(config.leadDays) ? '' : config.leadDays} onChange={event => change({ leadDays: event.target.valueAsNumber })} /></label>
+        <p className="text-sm text-slate-600">Con 7 días de anticipación, un evento del día 20 se recuerda del 13 al 20. Con 0, solo el día del evento. El plazo se aplica a todas las actividades marcadas como importantes.</p>
         <div className="space-y-2">
           <p className="text-sm font-semibold">Campos y orden en cada ficha</p>
           <p className="text-xs text-slate-500">Los campos sin datos se omiten individualmente en cada reserva.</p>

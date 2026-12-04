@@ -1,6 +1,6 @@
 import type { Express, RequestHandler } from 'express';
 import type { Reservation } from '../src/types';
-import { buildImportantReservationsEmail, defaultImportantEmailConfig, importantEmailConfigSchema, importantEmailDue, resolveImportantEmailRange, type ImportantEmailConfig, type ImportantEmailState } from '../src/utils/importantReservationsEmail';
+import { buildImportantReservationsEmail, defaultImportantEmailConfig, importantEmailConfigSchema, importantEmailMigrationNotice, importantEmailDue, resolveImportantEmailRange, type ImportantEmailConfig, type ImportantEmailState } from '../src/utils/importantReservationsEmail';
 import { getSantiagoDateStr } from '../src/utils/activityDispatchSelection';
 import { singleFlight, type ScheduledDispatchResult } from './scheduledDispatch';
 
@@ -31,6 +31,7 @@ export function createImportantEmailService(deps: ImportantEmailDependencies) {
       }
       const today = getSantiagoDateStr(currentTime);
       const message = buildImportantReservationsEmail(saved, await deps.reservations(resolveImportantEmailRange(saved, today)), today);
+      if (message.total === 0) return { success: false, skipped: true, message: 'No hay actividades importantes vigentes para recordar.' };
       const sent = await deps.send({ to: saved.recipients, subject: message.subject, bodyText: message.text, html: message.html, purpose: 'automated_important_reservations' });
       if (sent.skipped) return { success: false, skipped: true, message: 'Correo de importantes ya reservado o pendiente de reconciliación.' };
       if (!sent.success) return { success: false, message: 'No se pudo enviar el correo de importantes.', error: sent.error };
@@ -43,7 +44,10 @@ export function createImportantEmailService(deps: ImportantEmailDependencies) {
   });
   return {
     check,
-    async load() { return { config: await config(), state: await deps.readState() }; },
+    async load() {
+      const raw = await deps.readConfig();
+      return { config: importantEmailConfigSchema.parse(raw ?? defaultImportantEmailConfig()), state: await deps.readState(), migrationNotice: importantEmailMigrationNotice(raw) };
+    },
     async save(value: unknown) {
       const parsed = importantEmailConfigSchema.parse(value);
       resolveImportantEmailRange(parsed, getSantiagoDateStr(now()));

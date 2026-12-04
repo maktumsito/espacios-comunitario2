@@ -1,3 +1,5 @@
+import { normalizeWeekendSchedule } from '../utils/weekendDispatch';
+export { normalizeWeekendSchedule } from '../utils/weekendDispatch';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { escapeHtml } from '../utils/attachmentSecurity';
 import { gmailServerRequest, waitForGmailPopup, type GmailServerStatus } from './gmailConnectionClient';
@@ -275,19 +277,10 @@ export interface ScheduledDispatchConfig {
   diasActividadesEspecificos?: number[]; // Si alcanceActividades === 'dias_especificos', qué días de la semana de actividades se envían cada vez (ej: [6, 0])
   attachDailyPdfs?: boolean; // Default true: envía una planilla PDF por cada día de actividades incluida para imprimir
   ultimoEnvio?: string; // ISO
+  ultimaFechaDespacho?: string; // Fecha local de Santiago
 }
 
-export const DEFAULT_SCHEDULED_CONFIG: ScheduledDispatchConfig = {
-  enabled: false,
-  diasSemana: [5], // Viernes por defecto (día habitual de envío semanal)
-  horaEnvio: '08:30',
-  fechaInicio: format(new Date(), 'yyyy-MM-dd'),
-  fechaFin: format(addMonths(new Date(), 3), 'yyyy-MM-dd'),
-  duracionMeses: 3,
-  alcanceActividades: 'fin_de_semana', // Por defecto envía el fin de semana siguiente
-  diasActividadesEspecificos: [6, 0], // Sábado y Domingo
-  attachDailyPdfs: true // Siempre adjuntar planillas PDF por cada día para imprimir
-};
+export const DEFAULT_SCHEDULED_CONFIG: ScheduledDispatchConfig = normalizeWeekendSchedule();
 
 /**
  * Calculates the dates of activities to be sent for a specific dispatch date.
@@ -515,7 +508,7 @@ export const DEFAULT_GMAIL_DISPATCH_CONFIG: GmailDispatchConfig = {
   senderEmail: DEFAULT_GMAIL_SENDER,
   defaultRecipients: ['cristianshute@gmail.com'],
   selectedActivityTypes: ['ALL'],
-  dispatchFilterMode: 'solo_prestamos', // El correo es solo para préstamos o actividades seleccionadas
+  dispatchFilterMode: 'todas', // Nuevas configuraciones incluyen todas las actividades válidas
   subjectTemplate: 'Actividades Comunitarias - {FECHAS}',
   customHeaderNote: 'Adjuntamos el detalle consolidado de actividades y uso de espacios programados.',
   includeObservations: true,
@@ -582,7 +575,7 @@ function normalizeGmailDispatchConfig(cfg: GmailDispatchConfig) {
     senderEmail: cfg.senderEmail || DEFAULT_GMAIL_SENDER,
     defaultRecipients: [...(cfg.defaultRecipients || [])],
     selectedActivityTypes: [...(cfg.selectedActivityTypes || [])],
-    dispatchFilterMode: cfg.dispatchFilterMode || 'solo_prestamos',
+    dispatchFilterMode: cfg.dispatchFilterMode || 'todas',
     subjectTemplate: cfg.subjectTemplate || '',
     customHeaderNote: cfg.customHeaderNote || '',
     includeObservations: Boolean(cfg.includeObservations),
@@ -614,6 +607,7 @@ export function hasGmailDispatchConfigMaterialChange(
  * Saves the dispatch configuration to Firestore and localStorage
  */
 export async function saveGmailDispatchConfig(config: GmailDispatchConfig, userIdentifier?: string): Promise<boolean> {
+  config = { ...config, schedule: normalizeWeekendSchedule(config.schedule) };
   let existing: GmailDispatchConfig | undefined = dispatchConfigCache?.value;
   if (!existing && typeof localStorage !== 'undefined') {
     try {

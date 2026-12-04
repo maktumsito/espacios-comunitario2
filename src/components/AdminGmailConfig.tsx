@@ -1,6 +1,6 @@
-import { CalendarDateInput } from './common/CalendarDateInput';
+import { getSantiagoDateStr } from '../utils/activityDispatchSelection';
 import React, { useState, useEffect, useMemo } from 'react';
-import { getAuthSessionToken, canManageMasterConfig } from '../services/authService';
+import { canManageMasterConfig } from '../services/authService';
 import { ImportantReservationsEmailConfig } from './ImportantReservationsEmailConfig';
 import {
   Mail,
@@ -14,13 +14,7 @@ import {
   Plus,
   X,
   Filter,
-  Calendar,
-  Clock,
-  Repeat,
-  CalendarDays,
   Check,
-  FileText,
-  Printer,
   Building2,
   BookmarkCheck,
   Tag
@@ -36,16 +30,11 @@ import {
   saveGmailDispatchConfig,
   GmailDispatchConfig,
   ScheduledDispatchConfig,
-  DEFAULT_SCHEDULED_CONFIG,
-  calculateScheduledDates,
-  WEEKDAY_LABELS,
-  AlcanceActividadesTipo,
+  normalizeWeekendSchedule,
   calculateActivityDatesForDispatchDate,
-  calculateAllScheduledActivityDates,
   EmailDispatchFilterMode
 } from '../services/gmailDispatchService';
 import { ActivityTypeItem, LoanType } from '../types';
-import { format, addMonths } from 'date-fns';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 
 interface AdminGmailConfigProps {
@@ -78,50 +67,11 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
   });
 
   const [isSaving, setIsSaving] = useState(false);
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [saveSuccessToast, setSaveSuccessToast] = useState(false);
   const [newRecipientInput, setNewRecipientInput] = useState('');
   const [recipientError, setRecipientError] = useState<string | null>(null);
-  const [isTriggeringAutomated, setIsTriggeringAutomated] = useState(false);
-  const [automatedTriggerResult, setAutomatedTriggerResult] = useState<{ success: boolean; message: string } | null>(null);
-
-  const handleTriggerAutomatedDispatch = async () => {
-    setIsTriggeringAutomated(true);
-    setAutomatedTriggerResult(null);
-    try {
-      const token = getAuthSessionToken();
-      if (!token) throw new Error('Selecciona tu usuario e inicia sesión nuevamente.');
-
-      const res = await fetch('/api/email/trigger-scheduled', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ force: true })
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        setAutomatedTriggerResult({
-          success: true,
-          message: data.message || `Despacho completado con éxito. Se enviaron ${data.attachments?.length || 0} planilla(s) PDF adjunta(s).`
-        });
-      } else {
-        setAutomatedTriggerResult({
-          success: false,
-          message: data.message || data.error || 'No se pudo completar el despacho automático.'
-        });
-      }
-    } catch (err: any) {
-      setAutomatedTriggerResult({
-        success: false,
-        message: err?.message || 'Error de conexión con el servidor.'
-      });
-    } finally {
-      setIsTriggeringAutomated(false);
-    }
-  };
-
   // Subscribe to auth state
   useEffect(() => {
     const unsub = subscribeGmailAuthState((_user, token, serverConnected, persistent) => {
@@ -136,11 +86,10 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
     let mounted = true;
     loadGmailDispatchConfig().then(saved => {
       if (mounted) {
-        setConfig(saved.schedule?.alcanceActividades === 'proxima_semana'
-          ? { ...saved, schedule: { ...saved.schedule, alcanceActividades: 'semana_en_curso' } }
-          : saved);
+        setConfig({ ...saved, schedule: normalizeWeekendSchedule(saved.schedule) });
+        setConfigLoaded(true);
       }
-    });
+    }).catch(() => { if (mounted) setSaveError('No se pudo cargar la configuración. Vuelve a abrir esta sección.'); });
     return () => {
       mounted = false;
     };
@@ -213,145 +162,44 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
     });
   };
 
-  // Schedule state helpers
-  const currentSchedule: ScheduledDispatchConfig = config.schedule || DEFAULT_SCHEDULED_CONFIG;
-
-  const handleToggleScheduleEnabled = (enabled: boolean) => {
-    setConfig(prev => ({
-      ...prev,
-      schedule: {
-        ...(prev.schedule || DEFAULT_SCHEDULED_CONFIG),
-        enabled
-      }
-    }));
+  const currentSchedule = normalizeWeekendSchedule(config.schedule);
+  const handleScheduleChange = (field: keyof ScheduledDispatchConfig, value: unknown) => {
+    setConfig(previous => ({ ...previous, schedule: normalizeWeekendSchedule({ ...normalizeWeekendSchedule(previous.schedule), [field]: value }) }));
   };
-
-  const handleToggleWeekday = (dayNum: number) => {
-    setConfig(prev => {
-      const sch = prev.schedule || DEFAULT_SCHEDULED_CONFIG;
-      const currentDays = sch.diasSemana || [1];
-      let nextDays: number[];
-      if (currentDays.includes(dayNum)) {
-        if (currentDays.length <= 1) return prev; // Mantener al menos 1 día
-        nextDays = currentDays.filter(d => d !== dayNum);
-      } else {
-        nextDays = [...currentDays, dayNum].sort((a, b) => {
-          const aNorm = a === 0 ? 7 : a;
-          const bNorm = b === 0 ? 7 : b;
-          return aNorm - bNorm;
-        });
-      }
-      return {
-        ...prev,
-        schedule: {
-          ...sch,
-          diasSemana: nextDays
-        }
-      };
-    });
-  };
-
-  const handleSetWeekdayPreset = (preset: 'lunes' | 'viernes' | 'sabado' | 'domingo' | 'fin_de_semana' | 'habiles' | 'todos') => {
-    let days: number[] = [1];
-    if (preset === 'lunes') days = [1];
-    else if (preset === 'viernes') days = [5];
-    else if (preset === 'sabado') days = [6];
-    else if (preset === 'domingo') days = [0];
-    else if (preset === 'fin_de_semana') days = [6, 0];
-    else if (preset === 'habiles') days = [1, 2, 3, 4, 5];
-    else if (preset === 'todos') days = [1, 2, 3, 4, 5, 6, 0];
-
-    setConfig(prev => ({
-      ...prev,
-      schedule: {
-        ...(prev.schedule || DEFAULT_SCHEDULED_CONFIG),
-        diasSemana: days
-      }
-    }));
-  };
-
-  const handleSetDurationPreset = (months: number | 'endOfYear') => {
-    const today = new Date();
-    let endDateStr: string;
-
-    if (months === 'endOfYear') {
-      endDateStr = `${today.getFullYear()}-12-31`;
-    } else {
-      endDateStr = format(addMonths(today, months), 'yyyy-MM-dd');
-    }
-
-    setConfig(prev => ({
-      ...prev,
-      schedule: {
-        ...(prev.schedule || DEFAULT_SCHEDULED_CONFIG),
-        fechaFin: endDateStr,
-        duracionMeses: typeof months === 'number' ? months : undefined
-      }
-    }));
-  };
-
-  const handleScheduleChange = (field: keyof ScheduledDispatchConfig, value: any) => {
-    setConfig(prev => ({
-      ...prev,
-      schedule: {
-        ...(prev.schedule || DEFAULT_SCHEDULED_CONFIG),
-        [field]: value
-      }
-    }));
-  };
-
-  const handleToggleSpecificActivityDay = (dayNum: number) => {
-    const current = currentSchedule.diasActividadesEspecificos || [6, 0];
-    const updated = current.includes(dayNum)
-      ? current.filter(d => d !== dayNum)
-      : [...current, dayNum];
-    handleScheduleChange('diasActividadesEspecificos', updated.length > 0 ? updated : [dayNum]);
-  };
-
-  // Projected scheduled dispatch dates (cuándo se envía el correo)
-  const scheduledDates = useMemo(() => {
-    if (!currentSchedule.diasSemana || !currentSchedule.fechaInicio || !currentSchedule.fechaFin) {
-      return [];
-    }
-    return calculateScheduledDates(
-      currentSchedule.diasSemana,
-      currentSchedule.fechaInicio,
-      currentSchedule.fechaFin
-    );
-  }, [currentSchedule.diasSemana, currentSchedule.fechaInicio, currentSchedule.fechaFin]);
-
-  // Projected activity dates (qué días de actividades se enviarán)
-  const projectedActivityDates = useMemo(() => {
-    if (!currentSchedule.diasSemana || !currentSchedule.fechaInicio || !currentSchedule.fechaFin) {
-      return [];
-    }
-    return calculateAllScheduledActivityDates(
-      currentSchedule.diasSemana,
-      currentSchedule.fechaInicio,
-      currentSchedule.fechaFin,
-      currentSchedule.alcanceActividades || 'fin_de_semana',
-      currentSchedule.diasActividadesEspecificos || [6, 0]
-    );
-  }, [
-    currentSchedule.diasSemana,
-    currentSchedule.fechaInicio,
-    currentSchedule.fechaFin,
-    currentSchedule.alcanceActividades,
-    currentSchedule.diasActividadesEspecificos
-  ]);
+  const nextDispatchDate = useMemo(() => {
+    const now = new Date();
+    const today = getSantiagoDateStr(now);
+    const date = new Date(today + 'T00:00:00Z');
+    let offset = (5 - date.getUTCDay() + 7) % 7;
+    const lastDate = currentSchedule.ultimaFechaDespacho || (currentSchedule.ultimoEnvio ? getSantiagoDateStr(new Date(currentSchedule.ultimoEnvio)) : undefined);
+    if (offset === 0 && lastDate === today) offset = 7;
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  }, [currentSchedule.ultimaFechaDespacho, currentSchedule.ultimoEnvio]);
+  const nextActivityDates = calculateActivityDatesForDispatchDate(nextDispatchDate, 'fin_de_semana');
 
   const handleSave = async () => {
+    if (!configLoaded) return;
+    setSaveError('');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(currentSchedule.horaEnvio)) {
+      setSaveError('Selecciona una hora de envío válida.'); return;
+    }
+    if (currentSchedule.enabled && (!config.defaultRecipients.length || config.defaultRecipients.some(email => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))) {
+      setSaveError('Agrega destinatarios válidos antes de activar el resumen.'); return;
+    }
     setIsSaving(true);
-    const ok = await saveGmailDispatchConfig(config, currentUser?.email || DEFAULT_GMAIL_SENDER);
+    const ok = await saveGmailDispatchConfig({ ...config, schedule: normalizeWeekendSchedule(config.schedule) }, currentUser?.email || DEFAULT_GMAIL_SENDER);
     setIsSaving(false);
     if (ok) {
       setSaveSuccessToast(true);
       setTimeout(() => setSaveSuccessToast(false), 3000);
-    }
+    } else { setSaveError('No se pudo guardar la configuración. Inténtalo nuevamente.'); }
   };
 
   return (
     <div className="space-y-6">
+      {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
+      {!configLoaded && !saveError && <p role="status">Cargando configuración de envíos…</p>}
       {canManageMasterConfig(currentUser) && <ImportantReservationsEmailConfig />}
       {/* Header & Main Dispatch Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -450,592 +298,23 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
         </div>
       )}
 
-      {/* Programación de Envío Periódico: Día de la semana y Duración */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-          <div className="flex items-start space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0 mt-0.5">
-              <Repeat className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h3 className="text-sm font-bold text-slate-900">
-                  Programación de Envío Periódico (Día de la semana y Duración)
-                </h3>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    currentSchedule.enabled
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {currentSchedule.enabled ? 'Activo' : 'Inactivo'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Elige qué día de la semana se despacha el resumen y por cuánto tiempo o hasta qué fecha debe repetirse.
-              </p>
-            </div>
-          </div>
-
-          <label className="flex items-center space-x-2.5 cursor-pointer select-none self-start sm:self-auto bg-slate-50 hover:bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200 transition">
-            <input
-              type="checkbox"
-              id="admin-schedule-enabled-toggle"
-              checked={currentSchedule.enabled}
-              onChange={e => handleToggleScheduleEnabled(e.target.checked)}
-              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
-            />
-            <span className="text-xs font-bold text-slate-800">
-              {currentSchedule.enabled ? 'Programación Habilitada' : 'Habilitar Envío Automático'}
-            </span>
-          </label>
+      <section aria-labelledby="weekend-email-title" className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4">
+        <h3 id="weekend-email-title" className="font-bold text-slate-900">Resumen del fin de semana</h3>
+        <p className="text-sm text-slate-600">Se envía todos los viernes con las actividades del sábado y domingo inmediatamente siguientes, sin fecha de término. Usa los destinatarios y filtros de actividades configurados abajo.</p>
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input id="admin-schedule-enabled-toggle" type="checkbox" checked={currentSchedule.enabled} onChange={event => handleScheduleChange('enabled', event.target.checked)} />
+          Activar resumen automático de los viernes
+        </label>
+        <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío del viernes (Santiago)</span>
+          <input id="admin-schedule-time" type="time" required value={currentSchedule.horaEnvio} onChange={event => { if (event.target.value) handleScheduleChange('horaEnvio', event.target.value); }} className="block w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </label>
+        <p className="text-sm text-slate-600">{currentSchedule.enabled ? 'Próximo envío previsto' : 'Al activar, próximo envío previsto'}: <strong>{formatDateDDMMYYYY(nextDispatchDate)}</strong> a las {currentSchedule.horaEnvio}. Actividades del <strong>{nextActivityDates.map(formatDateDDMMYYYY).join(' y ')}</strong>.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button id="admin-btn-save-schedule" type="button" disabled={isSaving || !configLoaded} onClick={handleSave} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? 'Guardando…' : 'Guardar programación de los viernes'}</button>
+          {onOpenGmailDispatch && <button type="button" onClick={() => onOpenGmailDispatch(nextActivityDates[0])} className="rounded-xl border border-slate-300 px-4 py-2 text-sm">Asistente de envío manual</button>}
+          {saveSuccessToast && <p role="status" className="text-sm text-emerald-700">Programación guardada.</p>}
         </div>
-
-        {/* 1. ¿Qué día de la semana se envía? */}
-        <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-              <Calendar className="w-4 h-4 text-blue-600" />
-              <span>1. ¿Qué día de la semana se envía?</span>
-            </label>
-            <div className="flex flex-wrap gap-1.5 text-xs">
-              <span className="text-slate-400 text-[11px] self-center mr-1">Atajos:</span>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('lunes')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Cada Lunes
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('viernes')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Cada Viernes
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('sabado')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Cada Sábado
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('domingo')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Cada Domingo
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('fin_de_semana')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Fin de Semana
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('habiles')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Lun a Vie
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetWeekdayPreset('todos')}
-                className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded-lg text-[11px] font-medium transition cursor-pointer"
-              >
-                Todos los días
-              </button>
-            </div>
-          </div>
-
-          <p className="text-xs text-slate-500">
-            Haz clic en los días en que deseas que se emita el correo con el consolidado:
-          </p>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-            {[1, 2, 3, 4, 5, 6, 0].map(dayNum => {
-              const info = WEEKDAY_LABELS[dayNum];
-              const isSelected = currentSchedule.diasSemana?.includes(dayNum);
-
-              return (
-                <button
-                  key={dayNum}
-                  type="button"
-                  id={`admin-btn-weekday-${dayNum}`}
-                  onClick={() => handleToggleWeekday(dayNum)}
-                  className={`flex flex-col items-center justify-center p-3 rounded-xl border text-center transition cursor-pointer ${
-                    isSelected
-                      ? 'bg-blue-50 border-blue-400 text-blue-800 shadow-2xs ring-1 ring-blue-300'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="text-xs font-bold">{info.name}</span>
-                  <span className="text-[10px] text-slate-400 mt-0.5">({info.short})</span>
-                  {isSelected ? (
-                    <span className="mt-1 inline-flex items-center text-[10px] font-bold text-blue-700">
-                      <Check className="w-3 h-3 mr-0.5" /> Seleccionado
-                    </span>
-                  ) : (
-                    <span className="mt-1 text-[10px] text-slate-300">Desactivado</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 2. Hora de Envío */}
-        <div className="space-y-2 pt-2 border-t border-slate-100">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-            <Clock className="w-4 h-4 text-blue-600" />
-            <span>2. Hora de Despacho</span>
-          </label>
-          <div className="flex items-center space-x-3">
-            <input
-              type="time"
-              id="admin-schedule-time"
-              value={currentSchedule.horaEnvio || '08:30'}
-              onChange={e => handleScheduleChange('horaEnvio', e.target.value)}
-              className="w-36 px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 shadow-2xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-            />
-            <span className="text-xs text-slate-500">
-              Hora local sugerida para preparar y emitir el resumen (ej: 08:30 hrs).
-            </span>
-          </div>
-        </div>
-
-        {/* 3. ¿Por cuánto tiempo se envía? (Duración y Fecha Término) */}
-        <div className="space-y-3 pt-2 border-t border-slate-100">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-              <CalendarDays className="w-4 h-4 text-blue-600" />
-              <span>3. ¿Por cuánto tiempo se envía? (Duración y Fecha Término)</span>
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              <span className="text-slate-400 text-[11px] self-center mr-1">Duración rápida:</span>
-              {[
-                { label: '1 Mes', val: 1 },
-                { label: '2 Meses', val: 2 },
-                { label: '3 Meses', val: 3 },
-                { label: '6 Meses', val: 6 },
-                { label: 'Fin de Año', val: 'endOfYear' as const }
-              ].map(preset => {
-                const isActive =
-                  preset.val === 'endOfYear'
-                    ? currentSchedule.fechaFin.endsWith('-12-31')
-                    : currentSchedule.duracionMeses === preset.val;
-
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => handleSetDurationPreset(preset.val)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      isActive
-                        ? 'bg-blue-600 text-white shadow-2xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <p className="text-xs text-slate-500">
-            Define el período durante el cual se mantendrá activa la programación de envíos:
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl">
-            <div>
-              <label className="text-xs font-medium text-slate-600 mb-1 block">
-                Fecha de Inicio del ciclo:
-              </label>
-              <CalendarDateInput
-                id="admin-schedule-start-date"
-                value={currentSchedule.fechaInicio}
-                onValueChange={dateValue => handleScheduleChange('fechaInicio', dateValue)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 shadow-2xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-600 mb-1 flex items-center justify-between">
-                <span className="font-bold text-blue-900">¿Hasta qué fecha se envía? (Término):</span>
-                <span className="text-[10px] text-blue-600 font-bold">Fecha Límite</span>
-              </label>
-              <CalendarDateInput
-                id="admin-schedule-end-date"
-                min={currentSchedule.fechaInicio}
-                value={currentSchedule.fechaFin}
-                onValueChange={dateValue => handleScheduleChange('fechaFin', dateValue)}
-                className="w-full px-3 py-2 bg-blue-50/50 border border-blue-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* 4. Alcance de actividades a incluir */}
-        <div className="space-y-3 pt-2 border-t border-slate-100">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-              <Filter className="w-4 h-4 text-blue-600" />
-              <span>4. ¿Qué días de actividades se envían en cada despacho?</span>
-            </label>
-            <span className="text-[11px] text-slate-500 font-medium">
-              Alcance de fechas por correo
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {[
-              {
-                id: 'fin_de_semana' as AlcanceActividadesTipo,
-                title: 'Fin de Semana (Sáb + Dom)',
-                tag: 'Recomendado para envíos en viernes',
-                desc: 'Envía las actividades del sábado y domingo siguientes. Ideal para despachar la cartelera de fin de semana.'
-              },
-              {
-                id: 'siguiente_sabado' as AlcanceActividadesTipo,
-                title: 'Sábado de esta semana',
-                tag: 'Solo sábado',
-                desc: 'Envía únicamente las actividades correspondientes al sábado de la semana en curso.'
-              },
-              {
-                id: 'siguiente_domingo' as AlcanceActividadesTipo,
-                title: 'Domingo de esta semana',
-                tag: 'Solo domingo',
-                desc: 'Envía únicamente las actividades correspondientes al domingo de la semana en curso.'
-              },
-              {
-                id: 'dia_del_envio' as AlcanceActividadesTipo,
-                title: 'Mismo Día del Envío',
-                tag: 'Día exacto',
-                desc: 'Actividades programadas exclusivamente para el mismo día en que sale el correo.'
-              },
-              {
-                id: 'semana_en_curso' as AlcanceActividadesTipo,
-                title: 'Semana en Curso (Lun a Dom)',
-                tag: 'Semana actual',
-                desc: 'Consolidado completo de lunes a domingo de la semana en ejecución.'
-              },
-              {
-                id: 'dias_especificos' as AlcanceActividadesTipo,
-                title: 'Días Específicos Personalizados',
-                tag: 'Tú eliges los días',
-                desc: 'Selecciona qué días de la semana de actividades se envían en cada oportunidad.'
-              }
-            ].map(item => {
-              const isSelected = (currentSchedule.alcanceActividades || 'fin_de_semana') === item.id;
-              return (
-                <label
-                  key={item.id}
-                  className={`p-3 rounded-xl border text-xs cursor-pointer transition flex flex-col justify-between ${
-                    isSelected
-                      ? 'bg-blue-50/90 border-blue-500 text-blue-950 ring-1 ring-blue-400 shadow-2xs'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <div className="flex items-center space-x-2">
-                        <input
-                          type="radio"
-                          name="alcanceActividades"
-                          value={item.id}
-                          checked={isSelected}
-                          onChange={() => handleScheduleChange('alcanceActividades', item.id)}
-                          className="text-blue-600 focus:ring-blue-500 border-slate-300"
-                        />
-                        <span className="font-bold text-slate-900">{item.title}</span>
-                      </div>
-                    </div>
-                    {item.tag && (
-                      <span className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md mb-1.5 ml-5 ${
-                        isSelected ? 'bg-blue-200/70 text-blue-900' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {item.tag}
-                      </span>
-                    )}
-                    <p className="text-[11px] text-slate-500 pl-5 leading-relaxed">{item.desc}</p>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-
-          {/* Selector de días de actividades específicos si está seleccionado 'dias_especificos' */}
-          {currentSchedule.alcanceActividades === 'dias_especificos' && (
-            <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2 mt-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                <span className="text-xs font-bold text-blue-950">
-                  Selecciona los días de la semana de actividades que se incluirán en cada correo:
-                </span>
-                <div className="flex flex-wrap gap-1 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => handleScheduleChange('diasActividadesEspecificos', [6, 0])}
-                    className="px-2 py-0.5 bg-white border border-slate-200 hover:bg-blue-100 text-blue-800 rounded-md font-semibold transition cursor-pointer"
-                  >
-                    Sábado y Domingo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleScheduleChange('diasActividadesEspecificos', [1, 2, 3, 4, 5])}
-                    className="px-2 py-0.5 bg-white border border-slate-200 hover:bg-blue-100 text-blue-800 rounded-md font-semibold transition cursor-pointer"
-                  >
-                    Lun a Vie
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleScheduleChange('diasActividadesEspecificos', [1, 2, 3, 4, 5, 6, 0])}
-                    className="px-2 py-0.5 bg-white border border-slate-200 hover:bg-blue-100 text-blue-800 rounded-md font-semibold transition cursor-pointer"
-                  >
-                    Todos
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 pt-1">
-                {[1, 2, 3, 4, 5, 6, 0].map(dayNum => {
-                  const info = WEEKDAY_LABELS[dayNum];
-                  const isChecked = (currentSchedule.diasActividadesEspecificos || [6, 0]).includes(dayNum);
-                  return (
-                    <button
-                      key={dayNum}
-                      type="button"
-                      onClick={() => handleToggleSpecificActivityDay(dayNum)}
-                      className={`p-2 rounded-xl border text-center transition cursor-pointer ${
-                        isChecked
-                          ? 'bg-blue-600 border-blue-600 text-white font-bold shadow-2xs'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 font-medium'
-                      }`}
-                    >
-                      <div className="text-xs">{info.short}</div>
-                      <div className={`text-[10px] mt-0.5 ${isChecked ? 'text-blue-100' : 'text-slate-400'}`}>
-                        {info.name.slice(0, 3)}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* 5. Proyección y Resumen Dinámico en Tiempo Real */}
-        <div className="bg-gradient-to-r from-blue-50/80 to-indigo-50/80 border border-blue-200 rounded-2xl p-4.5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-blue-600" />
-              <span className="text-xs font-bold text-blue-900">
-                Resumen Proyectado de la Programación
-              </span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <span className="text-xs font-bold bg-white text-blue-800 px-2.5 py-0.5 rounded-full border border-blue-200 shadow-2xs">
-                {scheduledDates.length} envíos programados
-              </span>
-              <span className="text-xs font-bold bg-blue-600 text-white px-2.5 py-0.5 rounded-full shadow-2xs">
-                {projectedActivityDates.length} fechas de actividades
-              </span>
-            </div>
-          </div>
-
-          <div className="text-xs text-slate-700 space-y-1.5">
-            <p>
-              <strong>📅 Día de Envío (Salida del Correo):</strong> Cada{' '}
-              <span className="text-blue-700 font-bold">
-                {(currentSchedule.diasSemana || [1])
-                  .map(d => WEEKDAY_LABELS[d]?.name || 'Lunes')
-                  .join(', ')}
-              </span>{' '}
-              a las <strong className="text-slate-900">{currentSchedule.horaEnvio || '08:30'} hrs</strong>.
-            </p>
-            <p>
-              <strong>📋 Qué Actividades se Envían:</strong>{' '}
-              <span className="font-semibold text-blue-900">
-                {currentSchedule.alcanceActividades === 'fin_de_semana'
-                  ? 'Fin de Semana (Sábado y Domingo siguientes)'
-                  : currentSchedule.alcanceActividades === 'siguiente_sabado'
-                  ? 'Sábado de esta semana'
-                  : currentSchedule.alcanceActividades === 'siguiente_domingo'
-                  ? 'Domingo de esta semana'
-                  : currentSchedule.alcanceActividades === 'dia_del_envio'
-                  ? 'Mismo Día del Envío'
-                  : currentSchedule.alcanceActividades === 'proxima_semana'
-                  ? 'Próxima Semana completa (Lun a Dom)'
-                  : currentSchedule.alcanceActividades === 'dias_especificos'
-                  ? `Días específicos de actividades: ${(currentSchedule.diasActividadesEspecificos || [6, 0])
-                      .map(d => WEEKDAY_LABELS[d]?.name || '')
-                      .join(', ')}`
-                  : 'Semana en Curso (Lun a Dom)'}
-              </span>
-            </p>
-            <p>
-              <strong>⏳ Período de Vigencia:</strong> Desde el{' '}
-              <span className="font-semibold">{formatDateDDMMYYYY(currentSchedule.fechaInicio)}</span> hasta el{' '}
-              <span className="font-bold text-blue-800 underline">
-                {formatDateDDMMYYYY(currentSchedule.fechaFin)}
-              </span>{' '}
-              ({scheduledDates.length} despachos en total).
-            </p>
-            <p>
-              <strong>📬 Destinatarios ({config.defaultRecipients.length}):</strong>{' '}
-              <span className="font-mono text-[11px] text-slate-600">
-                {config.defaultRecipients.join(', ') || 'Sin destinatarios'}
-              </span>
-            </p>
-
-            {/* Ejemplo en vivo del primer despacho */}
-            {scheduledDates.length > 0 && (
-              <div className="mt-2 p-2.5 bg-white/90 border border-blue-200 rounded-xl space-y-1">
-                <span className="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Ejemplo del primer envío:</span>
-                </span>
-                <p className="text-[11px] text-slate-700">
-                  El primer correo saldrá el <strong>{formatDateDDMMYYYY(scheduledDates[0])}</strong> e incluirá las actividades programadas para:{' '}
-                  <span className="font-bold text-blue-800">
-                    {calculateActivityDatesForDispatchDate(
-                      scheduledDates[0],
-                      currentSchedule.alcanceActividades || 'fin_de_semana',
-                      currentSchedule.diasActividadesEspecificos || [6, 0]
-                    )
-                      .map(formatDateDDMMYYYY)
-                      .join(', ') || 'Ninguna fecha encontrada'}
-                  </span>.
-                </p>
-              </div>
-            )}
-
-            {/* Callout de Planillas PDF Oficiales */}
-            <div className="mt-2 p-3 bg-blue-100/80 border border-blue-300 rounded-xl space-y-1.5 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-[11px] font-bold text-blue-950 flex items-center gap-1.5">
-                  <Printer className="w-3.5 h-3.5 text-blue-700" />
-                  <span>Adjuntos Oficiales para Impresión:</span>
-                </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-blue-300 text-[10px] font-bold text-blue-900 shadow-2xs">
-                  <FileText className="w-3 h-3 text-blue-600" />
-                  <span>Hoja: 8.5" × 13" (Oficio)</span>
-                </span>
-              </div>
-              <p className="text-[11px] text-blue-900 leading-relaxed">
-                Cada despacho incluirá solo las actividades seleccionadas de la semana en curso (lunes a domingo, hora de Chile), y generará y adjuntará <strong>una planilla PDF separada por cada día</strong> que se envíe, configurada y diagramada específicamente para imprimirse en <strong>hoja de 8.5 × 13 pulgadas (tamaño Oficio / Folio), horizontal</strong> en formato vectorizado de alta definición y contraste óptimo para imprimir directamente en portería y administración.
-              </p>
-            </div>
-          </div>
-
-          {/* Fechas de ejemplo */}
-          {scheduledDates.length > 0 && (
-            <div className="pt-2 border-t border-blue-100">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
-                Próximas fechas en que se enviará el correo:
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {scheduledDates.slice(0, 6).map(d => (
-                  <span
-                    key={d}
-                    className="inline-flex items-center space-x-1 px-2 py-0.5 bg-white border border-blue-200 rounded-lg text-xs font-medium text-blue-800 shadow-2xs"
-                  >
-                    <Calendar className="w-3 h-3 text-blue-500" />
-                    <span>{formatDateDDMMYYYY(d)}</span>
-                  </span>
-                ))}
-                {scheduledDates.length > 6 && (
-                  <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded-lg text-xs font-bold">
-                    +{scheduledDates.length - 6} fechas más
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Acciones de la Programación */}
-        <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              id="admin-btn-save-schedule"
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition cursor-pointer flex items-center space-x-1.5 disabled:opacity-50"
-            >
-              {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-              <span>Guardar Programación en Firestore</span>
-            </button>
-
-            <button
-              type="button"
-              id="admin-btn-trigger-automated-now"
-              onClick={handleTriggerAutomatedDispatch}
-              disabled={isTriggeringAutomated}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition cursor-pointer flex items-center space-x-1.5 disabled:opacity-50"
-              title="Dispara el proceso de despacho automático del servidor con las planillas PDF de cada día adjuntas"
-            >
-              {isTriggeringAutomated ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Printer className="w-3.5 h-3.5" />
-              )}
-              <span>Ejecutar Despacho Automático Ahora (con PDFs)</span>
-            </button>
-
-            {onOpenGmailDispatch && (
-              <button
-                type="button"
-                id="admin-btn-dispatch-test-schedule"
-                onClick={() => onOpenGmailDispatch(currentSchedule.fechaInicio)}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition cursor-pointer flex items-center space-x-1.5"
-              >
-                <Send className="w-3.5 h-3.5 text-blue-600" />
-                <span>Asistente Manual</span>
-              </button>
-            )}
-          </div>
-
-          <span className="text-[11px] text-slate-400">
-            Se sincroniza con el motor de despacho automático en segundo plano.
-          </span>
-        </div>
-
-        {/* Feedback del Despacho Automático Manual */}
-        {automatedTriggerResult && (
-          <div
-            className={`p-3.5 rounded-xl border text-xs flex items-start space-x-2.5 ${
-              automatedTriggerResult.success
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-red-50 border-red-200 text-red-900'
-            }`}
-          >
-            {automatedTriggerResult.success ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            )}
-            <div className="flex-1">
-              <strong className="block font-bold">
-                {automatedTriggerResult.success ? '¡Despacho Automático Ejecutado!' : 'Resultado del Despacho'}
-              </strong>
-              <p className="mt-0.5 leading-relaxed">{automatedTriggerResult.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAutomatedTriggerResult(null)}
-              className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-      </div>
+      </section>
 
       {/* Main Settings Card */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6">
@@ -1155,7 +434,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
               }
             ].map(item => {
               const Icon = item.icon;
-              const isSelected = (config.dispatchFilterMode || 'solo_prestamos') === item.id;
+              const isSelected = (config.dispatchFilterMode || 'todas') === item.id;
               return (
                 <button
                   key={item.id}
@@ -1195,7 +474,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
           </div>
 
           {/* Callout explicativo cuando está en modo Solo Préstamos */}
-          {(config.dispatchFilterMode || 'solo_prestamos') === 'solo_prestamos' && (
+          {(config.dispatchFilterMode || 'todas') === 'solo_prestamos' && (
             <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start space-x-2.5">
               <Building2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
@@ -1325,7 +604,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
               type="button"
               id="admin-btn-save-gmail-config"
               onClick={handleSave}
-              disabled={isSaving}
+              disabled={isSaving || !configLoaded}
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer flex items-center space-x-2 disabled:opacity-50"
             >
               {isSaving ? (

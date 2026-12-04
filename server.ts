@@ -1,3 +1,4 @@
+import { normalizeWeekendSchedule, isWeekendDispatchDue } from './src/utils/weekendDispatch';
 import { registerPublicFiles } from './server/publicFiles';
 import { registerBackupApi } from './server/backupApi';
 import { registerBackupMaintenanceApi } from './server/backupMaintenanceApi';
@@ -397,44 +398,10 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
       configRaw = await dispatchConfiguration.read();
     }
     const config = configRaw?.data || configRaw;
-    const schedule = config?.schedule;
+    const schedule = normalizeWeekendSchedule(config?.schedule);
 
-    if (!schedule) {
-      return { success: false, skipped: true, message: 'No hay programación configurada en el sistema.' };
-    }
-
-    if (!schedule.enabled && !force) {
-      return { success: false, skipped: true, message: 'El envío automático programado está deshabilitado.' };
-    }
-
-    if (!force) {
-      // 1. Date Range Check (fechaInicio <= today <= fechaFin)
-      if (schedule.fechaInicio && santiago.dateStr < schedule.fechaInicio) {
-        return { success: false, skipped: true, message: `Aún no inicia el período de programación (${schedule.fechaInicio}).` };
-      }
-      if (schedule.fechaFin && santiago.dateStr > schedule.fechaFin) {
-        return { success: false, skipped: true, message: `El ciclo de programación ya finalizó el ${schedule.fechaFin}.` };
-      }
-
-      // 2. Day of Week Check (0=Dom, 1=Lun, ..., 6=Sab)
-      const targetDays: number[] = Array.isArray(schedule.diasSemana) ? schedule.diasSemana : [5];
-      if (!targetDays.includes(santiago.dayOfWeek)) {
-        return { success: false, skipped: true, message: `Hoy (día ${santiago.dayOfWeek}) no está configurado para envíos.` };
-      }
-
-      // 3. Time Check (HH:mm)
-      const targetTime = schedule.horaEnvio || '08:30';
-      if (santiago.timeFormatted < targetTime) {
-        return { success: false, skipped: true, message: `Aún no es la hora de despacho (${targetTime} hrs, actual: ${santiago.timeFormatted}).` };
-      }
-
-      // 4. Duplicate Check for Today (prevent multiple dispatches on the same date)
-      const lastDispatchDate = schedule.ultimaFechaDespacho || (schedule.ultimoEnvio
-        ? new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(schedule.ultimoEnvio))
-        : null);
-      if (lastDispatchDate === santiago.dateStr) {
-        return { success: false, skipped: true, message: `El despacho de hoy (${santiago.dateStr}) ya fue ejecutado previamente.` };
-      }
+    if (!force && !isWeekendDispatchDue(schedule)) {
+      return { success: false, skipped: true, message: 'Resumen del fin de semana desactivado, fuera del viernes/hora configurada o ya enviado hoy.' };
     }
 
     // 5. Determine activity dates to include based on configured scope
@@ -448,7 +415,7 @@ async function executeScheduledDispatchInternal(force = false): Promise<{
 
     // 6. Fetch reservations from Firestore and filter according to configured dispatchFilterMode
     const allReservations = await fetchDispatchReservations(db, activityDates);
-    const filterMode = config?.dispatchFilterMode || 'solo_prestamos';
+    const filterMode = config?.dispatchFilterMode || 'todas';
     const emailReservations = selectDispatchReservations(allReservations, {
       dates: activityDates,
       referenceDate: santiago.dateStr,

@@ -1,4 +1,5 @@
 import express from 'express';
+import type { Reservation } from '../../src/types';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { createImportantEmailService, registerImportantEmailRoutes, type ImportantEmailDependencies } from '../importantReservationsEmail';
@@ -11,7 +12,7 @@ function setup() {
   const deps = {
     readConfig: vi.fn(async () => saved), writeConfig: vi.fn(async value => { saved = value; }),
     readState: vi.fn(async () => state), writeState: vi.fn(async value => { state = value; }),
-    reservations: vi.fn<ImportantEmailDependencies['reservations']>(async () => []),
+    reservations: vi.fn<ImportantEmailDependencies['reservations']>(async () => [{ id: 'event', fecha: '2026-12-04', horaInicio: '09:00', horaFin: '10:00', espacio: 'Sala', responsable: 'Ana', tipoActividad: 'Taller', descripcion: 'Actividad', importante: 'Sí', actividadRecurrente: 'No' } as Reservation]),
     send: vi.fn<ImportantEmailDependencies['send']>(async () => ({ success: true })),
     now: () => new Date('2026-12-04T11:30:00Z')
   };
@@ -19,17 +20,53 @@ function setup() {
 }
 
 describe('important reservations scheduler', () => {
-  it('sends the empty notice without attachments, deduplicates concurrent and daily checks', async () => {
+  it('sends eligible events without attachments and deduplicates concurrent and daily checks', async () => {
     const { deps, service } = setup();
     const first = service.check(), second = service.check();
     expect(first).toBe(second);
     expect((await first).success).toBe(true);
     expect((await service.check()).skipped).toBe(true);
     expect(deps.send).toHaveBeenCalledTimes(1);
-    expect(deps.send.mock.calls[0][0]).toEqual(expect.objectContaining({ purpose: 'automated_important_reservations', bodyText: expect.stringContaining('No hay reservas importantes') }));
+    expect(deps.send.mock.calls[0][0]).toEqual(expect.objectContaining({ purpose: 'automated_important_reservations', bodyText: expect.stringContaining('Actividad') }));
     expect(deps.send.mock.calls[0][0]).not.toHaveProperty('attachments');
-    expect(deps.reservations).toHaveBeenCalledWith({ from: '2026-12-04', to: '2026-12-10' });
+    expect(deps.reservations).toHaveBeenCalledWith({ from: '2026-12-04', to: '2026-12-11' });
     expect(deps.writeState).toHaveBeenCalledWith({ lastDispatchDate: '2026-12-04', lastSentAt: '2026-12-04T11:30:00.000Z' });
+  });
+  it('skips empty reminders without claiming delivery or marking the day sent', async () => {
+    const { deps, service } = setup();
+    deps.reservations.mockResolvedValueOnce([]);
+    expect((await service.check()).skipped).toBe(true);
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.writeState).not.toHaveBeenCalled();
+    expect((await service.check()).success).toBe(true);
+  });
+  it('repeats daily across the weekend through the event date and then stops', async () => {
+    const { deps, service, config } = setup();
+    const [event] = await deps.reservations({ from: '2026-12-04', to: '2026-12-06' });
+    deps.reservations.mockClear();
+    deps.reservations.mockResolvedValue([{ ...event, fecha: '2026-12-06' }]);
+    await service.save({ ...config, leadDays: 2 });
+    let current = new Date('2026-12-03T11:30:00Z');
+    deps.now = () => current;
+    expect((await service.check()).skipped).toBe(true);
+    for (const day of ['04', '05', '06']) {
+      current = new Date(`2026-12-${day}T11:30:00Z`);
+      expect((await service.check()).success).toBe(true);
+      expect((await service.check()).skipped).toBe(true);
+    }
+    current = new Date('2026-12-07T11:30:00Z');
+    expect((await service.check()).skipped).toBe(true);
+    expect(deps.send).toHaveBeenCalledTimes(3);
+    expect(deps.writeState).toHaveBeenCalledTimes(3);
+  });
+  it('migrates fixed saved settings and reports the new default explicitly', async () => {
+    const { deps, service, config } = setup();
+    const { leadDays, ...common } = config;
+    deps.readConfig.mockResolvedValueOnce({ ...common, daysOfWeek: [5], range: { mode: 'fixed', from: '2020-01-01', to: '2020-02-01' } } as any);
+    const loaded = await service.load();
+    expect(loaded.config).toEqual(config);
+    expect(loaded.migrationNotice).toContain('7 días');
+    expect(deps.writeConfig).not.toHaveBeenCalled();
   });
   it('retries failed delivery and never marks failures as sent', async () => {
     const { deps, service } = setup();
@@ -66,7 +103,7 @@ describe('important reservations scheduler', () => {
     await service.save({ ...config, fields: ['comentarios'] });
     expect(deps.writeState).toHaveBeenCalledTimes(1);
     expect((await service.load()).state.lastDispatchDate).toBe('2026-12-04');
-    expect((await service.preview(config)).total).toBe(0);
+    expect((await service.preview(config)).total).toBe(1);
     expect(deps.send).toHaveBeenCalledTimes(1);
     expect((await service.check()).skipped).toBe(true);
   });
@@ -114,7 +151,7 @@ describe('important email routes', () => {
       expect(deps.writeConfig).not.toHaveBeenCalled();
       expect((await fetch(`${base}/config`, { method: 'POST', headers, body: JSON.stringify(config) })).status).toBe(200);
       const preview = await fetch(`${base}/preview`, { method: 'POST', headers, body: JSON.stringify(config) });
-      expect((await preview.json()).text).toContain('No hay reservas importantes');
+      expect((await preview.json()).total).toBe(1);
       expect(deps.send).not.toHaveBeenCalled();
       expect(deps.writeState).not.toHaveBeenCalled();
     } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
