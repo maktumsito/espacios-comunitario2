@@ -1,3 +1,4 @@
+import { availableRecurringEditSlots } from '../utils/recurringAvailability';
 import type { SuggestedReservationSlot } from '../utils/conflictRecommender';
 import type { AdditionalSpaceSlot } from '../types';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
@@ -1068,7 +1069,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     handleAutoFixAllDatesWithConflicts,
     handleFindNextAvailableSlot,
     handleApplyRecommendation,
-    reviewSlots,
+    reviewSlots: proposedReviewSlots,
     candidateConflictDates
   } = useReservationConflictResolution({
     scheduleChanged: !initialFormBaseline || initialFormBaseline.schedule !== scheduleFingerprint,
@@ -1105,6 +1106,14 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     setSingleSecondSpace,
     setDateSchedules
   });
+  const skipOccupiedDates = isEditingRecurring && !isDuplicating && updateScope !== 'single';
+  const recurringAvailability = useMemo(() => skipOccupiedDates
+    ? availableRecurringEditSlots(proposedReviewSlots, allReservations, excludeReservationIds, spaceBlocks)
+    : { slots: proposedReviewSlots, omittedDates: [] as string[] },
+  [skipOccupiedDates, proposedReviewSlots, allReservations, excludeReservationIds, spaceBlocks]);
+  const reviewSlots = recurringAvailability.slots;
+  const blockingConflicts = skipOccupiedDates ? [] : conflicts;
+  const blockingConflictDates = skipOccupiedDates ? [] : candidateConflictDates;
 
   // Real-time validations and multi-step wizard state validation hook
   const {
@@ -1159,8 +1168,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     generatedDates,
     isSubmitting,
     editingReservation,
-    conflicts,
-    candidateConflictDates,
+    conflicts: blockingConflicts,
+    candidateConflictDates: blockingConflictDates,
     allowConflictOverride,
     singleDateHolidayInfo,
     isHolidayAuthorized: isHolidayAuthorized || Boolean(editingReservation && !isDuplicating && bookingMode === 'single' &&
@@ -1671,6 +1680,15 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             />
           )}
 
+          {skipOccupiedDates && recurringAvailability.omittedDates.length > 0 && (
+            <div role="status" className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-sm text-amber-950">
+              <p>Se guardarán {new Set(reviewSlots.map(slot => slot.fecha)).size} fechas disponibles. Se omitirán {recurringAvailability.omittedDates.length} fechas con topes; sus sesiones existentes se conservarán sin cambios.</p>
+              {reviewSlots.length > 0 && <p>Fechas disponibles: {[...new Set(reviewSlots.map(slot => slot.fecha))].sort().map(date => formatDateDDMMYYYY(date)).join(', ')}.</p>}
+              <p>Fechas omitidas: {recurringAvailability.omittedDates.map(date => formatDateDDMMYYYY(date)).join(', ')}.</p>
+              {reviewSlots.length === 0 && <p>No hay fechas disponibles dentro del rango seleccionado.</p>}
+            </div>
+          )}
+
           {isWizardMode && <>
               {hasStep1Conflict && wizardStep === 2 && (
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 text-[11px] font-medium">
@@ -1952,8 +1970,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               useCustomSchedulesPerDate={useCustomSchedulesPerDate}
               birthdayLimitViolations={birthdayLimitViolations}
               allowBirthdayLimitOverride={allowBirthdayLimitOverride}
-              conflicts={conflicts}
-              candidateConflictDates={candidateConflictDates}
+              conflicts={blockingConflicts}
+              candidateConflictDates={blockingConflictDates}
               onGoToStep={(step) => {
                 if (step === 4) setResourcesRequested(true);
                 goToWizardStep(step);
@@ -2023,8 +2041,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             onClose={() => { if (!isSubmittingRef.current) onClose(); }}
             isFormSubmitDisabled={isFormSubmitDisabled || isEditingLoading || (!availableSpaces.length && !isEditingExisting)}
             isEditingExisting={isEditingExisting}
-            conflicts={conflicts}
-            candidateConflictDates={candidateConflictDates}
+            conflicts={blockingConflicts}
+            candidateConflictDates={blockingConflictDates}
             allowConflictOverride={allowConflictOverride}
             hasBirthdayLimitBlock={hasBirthdayLimitBlock}
             requiresExtendedAuth={Boolean(loanScheduleCheck.requiresAuthorization && !isExtensionAuthorized)}

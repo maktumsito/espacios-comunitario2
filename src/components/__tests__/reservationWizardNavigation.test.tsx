@@ -123,7 +123,7 @@ describe('changing the main reservation space', () => {
     expect(batch.deletedIds).toBeUndefined();
   });
 
-  it('checks conflicts in the new primary room before confirming the change', async () => {
+  it('omits occupied dates when changing the primary room of a recurring series', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const editing: Reservation = { ...source, actividadRecurrente: 'Sí', serieRecurrente: 'space-series', tipoRecurrencia: 'especificas' };
     const later = { ...editing, id: 'later-room', fecha: '2026-10-21', horaInicio: '12:00', horaFin: '13:00' };
@@ -132,8 +132,13 @@ describe('changing the main reservation space', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Espacio Requerido' }), { target: { value: 'SALA 3' } });
     const button = screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' }) as HTMLButtonElement;
     await act(async () => { fireEvent.click(button); });
-    expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'Alerta de Topamiento Detectado' })).toBeTruthy();
+    expect(onSave).toHaveBeenCalledOnce();
+    const batch = onSave.mock.calls[0][4];
+    expect(batch.updatedReservations).toHaveLength(1);
+    expect(batch.updatedReservations[0]).toMatchObject({ id: later.id, espacio: 'SALA 3' });
+    expect(batch.affectedIds).not.toContain(editing.id);
+    expect(batch.deletedIds).toBeUndefined();
+    expect(screen.queryByRole('heading', { name: 'Alerta de Topamiento Detectado' })).toBeNull();
   });
 
   it('allows non-admin users with canEditReservations permission to edit reservations directly', async () => {
