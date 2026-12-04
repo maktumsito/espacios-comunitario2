@@ -1718,6 +1718,9 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               descriptionValidation={descriptionValidation}
               effectiveActivityNames={effectiveActivityNames}
               availableActivityTypes={availableActivityTypes}
+              occurrenceDate={isEditingRecurring ? editingReservation?.fecha : undefined}
+              isEditingSingleOccurrence={isEditingSingleOccurrence}
+              onEditSingleOccurrence={isEditingRecurring ? () => setUpdateScope('single') : undefined}
             />
           )}
 
