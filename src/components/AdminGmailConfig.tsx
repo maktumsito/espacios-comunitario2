@@ -1,6 +1,7 @@
 import { CalendarDateInput } from './common/CalendarDateInput';
 import React, { useState, useEffect, useMemo } from 'react';
-import { getAuthSessionToken } from '../services/authService';
+import { getAuthSessionToken, canManageMasterConfig } from '../services/authService';
+import { ImportantReservationsEmailConfig } from './ImportantReservationsEmailConfig';
 import {
   Mail,
   Send,
@@ -351,6 +352,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
 
   return (
     <div className="space-y-6">
+      {canManageMasterConfig(currentUser) && <ImportantReservationsEmailConfig />}
       {/* Header & Main Dispatch Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

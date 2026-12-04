@@ -14,7 +14,8 @@ import { AppSessions, requireReservationWriter } from './server/appSession';
 import { migrateAccountPassword } from './server/accountPasswordMigration';
 import { SharedServerDocument } from './server/sharedDocument';
 import { GmailConnection } from './server/gmailConnection';
-import { registerScheduledCheck, scheduledRetryGate } from './server/scheduledDispatch';
+import { registerScheduledCheck, scheduledRetryGate, singleFlight, checkIndependentDispatches } from './server/scheduledDispatch';
+import { createImportantEmailService, registerImportantEmailRoutes, IMPORTANT_EMAIL_CONFIG_DOC, IMPORTANT_EMAIL_STATE_DOC } from './server/importantReservationsEmail';
 import { dispatchCakeNotices } from './server/reservationCakes';
 import { selectDispatchReservations } from './src/utils/activityDispatchSelection';
 import { escapeHtml, sanitizeAttachmentFilename } from './src/utils/attachmentSecurity';
@@ -632,6 +633,52 @@ export function executeScheduledDispatchServer(force = false) {
   return force ? executeScheduledDispatchInternal(true) : checkScheduledDispatch();
 }
 
+let importantConfiguration: SharedServerDocument | undefined;
+let importantState: SharedServerDocument | undefined;
+const importantEmailService = createImportantEmailService({
+  async readConfig() {
+    const db = getServerDb();
+    if (!db) throw new Error('Firestore no disponible.');
+    importantConfiguration ??= new SharedServerDocument(doc(db, 'configuracion_sistema', IMPORTANT_EMAIL_CONFIG_DOC));
+    return (await importantConfiguration.read())?.data;
+  },
+  async writeConfig(config) {
+    await getServerDatabase().doc(`configuracion_sistema/${IMPORTANT_EMAIL_CONFIG_DOC}`).set({
+      id: IMPORTANT_EMAIL_CONFIG_DOC, data: config, updatedAt: new Date().toISOString()
+    });
+    importantConfiguration?.close(); importantConfiguration = undefined;
+  },
+  async readState() {
+    const db = getServerDb();
+    if (!db) throw new Error('Firestore no disponible.');
+    importantState ??= new SharedServerDocument(doc(db, 'configuracion_sistema', IMPORTANT_EMAIL_STATE_DOC));
+    return (await importantState.read())?.data || {};
+  },
+  async writeState(state) {
+    await getServerDatabase().doc(`configuracion_sistema/${IMPORTANT_EMAIL_STATE_DOC}`).set({
+      id: IMPORTANT_EMAIL_STATE_DOC, data: state, updatedAt: new Date().toISOString()
+    });
+    importantState?.close(); importantState = undefined;
+  },
+  async reservations(range) {
+    const snapshot = await getServerDatabase().collection('reservas')
+      .where('fecha', '>=', range.from).where('fecha', '<=', range.to).get();
+    return snapshot.docs.map(document => ({ ...document.data(), id: document.id } as import('./src/types').Reservation));
+  },
+  async send(message) {
+    const db = getServerDatabase();
+    const delivery = await claimDelivery(db, `important-reservations-${getSantiagoTime().dateStr}`, Date.now(), true);
+    if (!delivery) return { success: false, skipped: true };
+    const result = await sendEmailServer(message);
+    try { await finishDelivery(db, delivery, result.success, result.messageId, Boolean(result.safeToRetry)); }
+    catch { console.warn('[Scheduler] Correo de importantes pendiente de reconciliación.'); }
+    return result;
+  }
+});
+const checkAllScheduledDispatches = singleFlight(() => checkIndependentDispatches([
+  () => executeScheduledDispatchServer(false), importantEmailService.check
+]));
+
 let schedulerInterval: NodeJS.Timeout | null = null;
 let cakeDispatchInterval: NodeJS.Timeout | null = null;
 let slotCleanupInterval: NodeJS.Timeout | null = null;
@@ -689,7 +736,7 @@ function startBackgroundScheduler() {
 
   // Check immediately on startup (after 10 seconds warm-up to ensure Firestore connection is active)
   setTimeout(() => {
-    executeScheduledDispatchServer(false).catch(err => {
+    checkAllScheduledDispatches().catch(err => {
       console.warn('[Background Scheduler] Initial check notice:', err?.message || err);
     });
     purgeExpiredSlotsServer(30).catch(err => {
@@ -699,7 +746,7 @@ function startBackgroundScheduler() {
 
   // Periodic check every 60 seconds
   schedulerInterval = setInterval(() => {
-    executeScheduledDispatchServer(false).catch(err => {
+    checkAllScheduledDispatches().catch(err => {
       console.warn('[Background Scheduler] Periodic check notice:', err);
     });
   }, 60 * 1000);
@@ -904,9 +951,10 @@ async function startServer() {
   });
 
   // Trigger scheduled automated dispatch manually / on-demand
-  registerScheduledCheck(app, () => process.env.EMAIL_SCHEDULER_SECRET, async force => {
+  registerImportantEmailRoutes(app, requireAuth, importantEmailService);
+  registerScheduledCheck(app, () => process.env.EMAIL_SCHEDULER_SECRET, async () => {
     const [scheduled, cakes] = await Promise.allSettled([
-      executeScheduledDispatchServer(force),
+      checkAllScheduledDispatches(),
       dispatchCakeNotices(getServerDatabase(), email => sendEmailServer(email)),
     ]);
     if (cakes.status === 'rejected' || scheduled.status === 'rejected')
@@ -1142,6 +1190,8 @@ async function startServer() {
     clearInterval(rateLimitCleanup);
     stopDataApi?.();
     dispatchConfiguration?.close();
+    importantConfiguration?.close();
+    importantState?.close();
     server.close(() => process.exit(0));
   };
   process.once('SIGTERM', shutdown);
