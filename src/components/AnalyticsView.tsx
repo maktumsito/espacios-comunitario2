@@ -61,7 +61,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     <div className="max-w-7xl mx-auto p-4 space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-xl font-semibold text-slate-900">Informes de reservas</h1>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Informes de reservas</h1>
           <p className="text-sm text-slate-700">
             {hasActiveFilters ? 'Resultados con los filtros de reservas activos.' : 'Resultados de las reservas cargadas.'} {dateRangeLabel}
             {' '}El historial sin consultar queda fuera del informe.

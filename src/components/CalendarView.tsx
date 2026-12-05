@@ -931,7 +931,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   const handleSelectDay = useCallback((day: Date, shouldScroll = true) => {
     setSelectedDay(day);
     onSelectedDateChange?.(day);
-    if (shouldScroll && window.innerWidth < 1280) agendaRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    if (shouldScroll && window.innerWidth < 1280) agendaRef.current?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
   }, [onSelectedDateChange]);
 
   return (

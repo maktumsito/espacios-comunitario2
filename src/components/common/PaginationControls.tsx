@@ -111,7 +111,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
             aria-disabled={currentPage === 1}
             aria-label="Primera página"
             title="Primera página"
-            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 transition cursor-pointer"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 transition cursor-pointer"
           >
             <ChevronsLeft className="w-3.5 h-3.5" />
           </button>
@@ -150,7 +150,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
                 onClick={() => onPageChange(p)}
                 aria-current={isCurrent ? 'page' : undefined}
                 aria-label={`Ir a página ${p}`}
-                className={`min-w-[28px] h-7 px-2 flex items-center justify-center rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`min-w-11 min-h-11 px-2 flex items-center justify-center rounded-lg text-xs font-bold transition cursor-pointer ${
                   isCurrent
                     ? 'bg-blue-600 text-white shadow-xs border border-blue-600'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300'
@@ -185,7 +185,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
             aria-disabled={currentPage === totalPages}
             aria-label="Última página"
             title="Última página"
-            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 transition cursor-pointer"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 transition cursor-pointer"
           >
             <ChevronsRight className="w-3.5 h-3.5" />
           </button>

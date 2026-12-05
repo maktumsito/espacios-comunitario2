@@ -145,6 +145,7 @@ export const ReservationContextMenu: React.FC<ReservationContextMenuProps> = ({
   // Focus first item on mount and handle outside click, Escape, and arrow keys
   useEffect(() => {
     const menuEl = menuRef.current;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const firstBtn = menuEl?.querySelector<HTMLElement>('[role="menuitem"]');
     firstBtn?.focus({ preventScroll: true });
 
@@ -160,9 +161,11 @@ export const ReservationContextMenu: React.FC<ReservationContextMenuProps> = ({
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
+        previousFocus?.focus({ preventScroll: true });
         return;
       }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!menuRef.current?.contains(document.activeElement)) return;
         const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') || []);
         if (items.length === 0) return;
         e.preventDefault();

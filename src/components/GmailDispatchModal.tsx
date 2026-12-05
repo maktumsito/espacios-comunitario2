@@ -1317,10 +1317,9 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
                             {dateActs.map(act => {
                               const isChecked = selectedActivityIds.includes(act.id);
                               return (
-                                <div
+                                <label
                                   key={act.id}
                                   id={`activity-item-${act.id}`}
-                                  onClick={() => handleToggleActivity(act.id)}
                                   className={`p-3 transition cursor-pointer flex items-start space-x-3 select-none ${
                                     isChecked
                                       ? 'bg-blue-50/40 hover:bg-blue-50/70'
@@ -1331,8 +1330,9 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
                                     <input
                                       type="checkbox"
                                       checked={isChecked}
-                                      onChange={() => {}} // toggled by parent onClick
-                                      className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer pointer-events-none"
+                                      onChange={() => handleToggleActivity(act.id)}
+                                      aria-label={`${formatDisplayTitle(act.descripcion || act.tipoActividad)} · ${formatDisplayTitle(act.espacio)} · ${act.horaInicio} a ${act.horaFin}`}
+                                      className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                                     />
                                   </div>
                                   <div className="flex-1 min-w-0 space-y-1">
@@ -1377,7 +1377,7 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
                                       </div>
                                     )}
                                   </div>
-                                </div>
+                                </label>
                               );
                             })}
                           </div>

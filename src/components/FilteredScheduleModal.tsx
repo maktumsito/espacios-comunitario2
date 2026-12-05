@@ -390,11 +390,11 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-10 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="min-h-11 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
             >
               Cerrar
             </button>
@@ -402,7 +402,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
               type="button"
               onClick={handleDownloadCsv}
               disabled={!canExport}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-4 w-4 text-slate-600" />
               CSV
@@ -411,7 +411,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
               type="button"
               onClick={handleDownloadExcel}
               disabled={!canExport}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <FileSpreadsheet className="h-4 w-4" />
               Excel (.xls)
@@ -420,7 +420,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
               type="button"
               onClick={() => void handleExportPdf('download')}
               disabled={!canExport}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isExportingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
               PDF
@@ -429,7 +429,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
               type="button"
               onClick={() => void handleExportPdf('print')}
               disabled={!canExport}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
             >
               <Printer className="h-4 w-4" />
               Imprimir

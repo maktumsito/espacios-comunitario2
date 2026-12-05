@@ -79,7 +79,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
     <div className="max-w-7xl mx-auto p-4 space-y-6">
       <header className="space-y-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Conflictos de reservas</h1>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Conflictos de reservas</h1>
           <p className="mt-1 text-sm text-slate-700">Revisa las reservas activas cargadas que comparten espacio, coinciden con un bloqueo o superan el equipamiento disponible.</p>
         </div>
         {groups.length > 0 && (

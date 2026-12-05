@@ -688,14 +688,14 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
 
                 {/* Upload and restore JSON file */}
                 {canManageSync && (
-                  <label className="py-2.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs flex items-center justify-center space-x-1.5 cursor-pointer transition">
+                  <label className="py-2.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs flex items-center justify-center space-x-1.5 cursor-pointer transition focus-within:ring-2 focus-within:ring-blue-500">
                     <Upload className="w-4 h-4 text-blue-600" />
                     <span>Cargar Respaldo JSON</span>
                     <input
                       type="file"
                       accept=".json,application/json"
                       onChange={handleUploadBackupJson}
-                      className="hidden"
+                      className="sr-only"
                     />
                   </label>
                 )}
@@ -1008,14 +1008,14 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 <p className="text-xs text-slate-500">
                   Sube talleres en Excel o CSV para revisarlos y elegir sus espacios. También admite respaldos CSV con columnas de reservas.
                 </p>
-                <label className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-dashed border-slate-300 hover:border-blue-500 text-xs font-semibold text-slate-600 flex flex-col items-center justify-center cursor-pointer transition shadow-2xs">
+                <label className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-dashed border-slate-300 hover:border-blue-500 text-xs font-semibold text-slate-600 flex flex-col items-center justify-center cursor-pointer transition shadow-2xs focus-within:ring-2 focus-within:ring-blue-500">
                   <Upload className="w-5 h-5 text-slate-400 mb-1" />
                   <span>Seleccionar archivo Excel o CSV</span>
                   <input
                     type="file"
                     accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     onChange={handleFileUpload}
-                    className="hidden"
+                    className="sr-only"
                   />
                 </label>
                 {csvPreview && (

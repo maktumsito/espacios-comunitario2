@@ -198,7 +198,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     if (!dayStripRef.current) return;
     const selectedEl = dayStripRef.current.querySelector('[data-selected="true"]');
     if (selectedEl) {
-      selectedEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      selectedEl.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest', inline: 'center' });
     }
   }, [selectedDayIso]);
 

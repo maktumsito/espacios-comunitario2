@@ -32,7 +32,7 @@ import { isAgendaView, getAgendaPeriodCountFromIndex, getAgendaPeriodLabel } fro
 import { useReservationDateIndex } from './utils/reservationIndex';
 import { FilterBar } from './components/FilterBar';
 import { getInitialViewMode, isMobileDevice, persistViewPreference } from './utils/deviceUtils';
-import { RevalidationBanner, CalendarSkeleton, TimelineSkeleton, ModalLoadingFallback } from './components/common/LoadingSkeleton';
+import { RevalidationBanner, CalendarSkeleton, TimelineSkeleton, PageLoadingSkeleton, ModalLoadingFallback } from './components/common/LoadingSkeleton';
 
 // Custom Hooks for Modular Architecture
 import { useReservationsState } from './hooks/useReservationsState';
@@ -1322,7 +1322,7 @@ export default function App() {
           } : undefined}
         />}
         {isSpaceAvailabilityOpen && (
-          <Suspense fallback={<ModalLoadingFallback />}>
+          <Suspense fallback={<ModalLoadingFallback onClose={() => setIsSpaceAvailabilityOpen(false)} />}>
             <SpaceAvailabilityModal
               initialDate={format(selectedDailyDate, 'yyyy-MM-dd')}
               onClose={() => setIsSpaceAvailabilityOpen(false)}
@@ -1334,7 +1334,7 @@ export default function App() {
           </Suspense>
         )}
         {/* Filter and Search Bar - Kept hidden by default, toggled via Navbar or active filter ribbon */}
-        {currentView !== 'admin' && isFilterBarOpen && (
+        {(isAgendaView(currentView) || currentView === 'analytics') && isFilterBarOpen && (
           <FilterBar
             filters={filters}
             onFilterChange={setFilters}
@@ -1353,7 +1353,7 @@ export default function App() {
         )}
 
         {/* Subtle indicator banner when filters are active but panel is kept hidden */}
-        {currentView !== 'admin' && !isFilterBarOpen && (filters.fechaDesde && filters.fechaHasta && filters.fechaDesde > filters.fechaHasta) && (
+        {(isAgendaView(currentView) || currentView === 'analytics') && !isFilterBarOpen && (filters.fechaDesde && filters.fechaHasta && filters.fechaDesde > filters.fechaHasta) && (
           <div role="alert" className="mb-3 rounded-lg bg-rose-50 border border-rose-300 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2 animate-fadeIn shadow-2xs text-rose-900 font-semibold">
             <div className="flex items-center space-x-2">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1380,7 +1380,7 @@ export default function App() {
         )}
 
         {/* Subtle indicator banner when filters are active but panel is kept hidden */}
-        {currentView !== 'admin' && !isFilterBarOpen && hasActiveFilters && !(filters.fechaDesde && filters.fechaHasta && filters.fechaDesde > filters.fechaHasta) && (
+        {(isAgendaView(currentView) || currentView === 'analytics') && !isFilterBarOpen && hasActiveFilters && !(filters.fechaDesde && filters.fechaHasta && filters.fechaDesde > filters.fechaHasta) && (
           <ActiveFilterSummary
             filters={filters}
             onChange={setFilters}
@@ -1502,7 +1502,7 @@ export default function App() {
         )}
 
         {isDeleteDayModalOpen && userCanDeleteReservations(currentUser) && (
-          <Suspense fallback={<ModalLoadingFallback />}>
+          <Suspense fallback={<ModalLoadingFallback onClose={() => setIsDeleteDayModalOpen(false)} />}>
             <DeleteDayReservationsModal initialDate={format(selectedDailyDate, 'yyyy-MM-dd')}
               onClose={() => setIsDeleteDayModalOpen(false)} onConfirm={handleDeleteDay} />
           </Suspense>
@@ -1663,7 +1663,7 @@ export default function App() {
         )}
 
         {currentView === 'spaces' && (
-          <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Cargando panel de espacios...</div>}>
+          <Suspense fallback={<PageLoadingSkeleton label="Cargando panel de espacios…" />}>
             <SpaceDashboard
               currentUser={currentUser}
               onDistributionCommitted={rows => {
@@ -1709,7 +1709,7 @@ export default function App() {
         )}
 
         {currentView === 'analytics' && (
-          <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Cargando módulo de analíticas avanzadas...</div>}>
+          <Suspense fallback={<PageLoadingSkeleton label="Cargando informes…" />}>
             <AnalyticsView
               reservations={hasActiveFilters ? filteredReservations : reservations}
               spaces={spaces}
@@ -1730,7 +1730,7 @@ export default function App() {
         )}
 
         {currentView === 'ratings' && (
-          <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Cargando evaluaciones y satisfacción...</div>}>
+          <Suspense fallback={<PageLoadingSkeleton label="Cargando calificaciones…" />}>
             <RatingsDashboardView
               reservations={reservations}
               ratings={ratings}
@@ -1742,7 +1742,7 @@ export default function App() {
         )}
 
         {currentView === 'conflicts' && (
-          <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Analizando topamientos y conflictos...</div>}>
+          <Suspense fallback={<PageLoadingSkeleton label="Cargando conflictos…" />}>
             <ConflictsView
               reservations={reservations}
               spaces={spaces}
@@ -1760,7 +1760,7 @@ export default function App() {
         )}
 
         {(currentView === 'admin' || currentView === 'directory' || currentView === 'maintenance') && (
-          <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Cargando panel de administración...</div>}>
+          <Suspense fallback={<PageLoadingSkeleton label="Cargando administración…" />}>
             <AdminView
               spaces={spaces}
               loanTypes={loanTypes}
@@ -1999,7 +1999,7 @@ export default function App() {
         />
         </Suspense>
       )}
-      {pendingSeriesMove && <Suspense fallback={<ModalLoadingFallback />}>
+      {pendingSeriesMove && <Suspense fallback={<ModalLoadingFallback onClose={() => { pendingSeriesMove.resolve(false); setPendingSeriesMove(null); }} />}>
         <RecurringMoveScopeModal original={pendingSeriesMove.original} target={pendingSeriesMove.target}
           onCancel={() => { pendingSeriesMove.resolve(false); setPendingSeriesMove(null); }}
           onConfirm={async scope => {
@@ -2008,7 +2008,7 @@ export default function App() {
             return success;
           }} />
       </Suspense>}
-      {replacementReminder && <Suspense fallback={<ModalLoadingFallback />}>
+      {replacementReminder && <Suspense fallback={<ModalLoadingFallback onClose={() => acknowledgeReplacementReminder(replacementReminder)} />}>
         <ReplacementReminderModal key={replacementReminder.id} replacement={replacementReminder}
           original={reservations.find(r => r.id === replacementReminder.reemplazaReservaId)}
           pendingCount={replacementReminderCount}
@@ -2020,7 +2020,7 @@ export default function App() {
           }} />
       </Suspense>}
       {isReservationModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={() => setIsReservationModalOpen(false)} />}>
           <ReservationModal
             replacementSource={replacementSource}
             suggestedSlot={!isDuplicating && !replacementSource && editorSuggestion?.reservationId === editingReservation?.id
@@ -2075,7 +2075,7 @@ export default function App() {
       )}
 
       {isDetailModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={() => setIsDetailModalOpen(false)} />}>
           <ReservationDetailModal
             onSetReplacementActive={async (selected, active) => {
               if (!userCanEditReservations(currentUser)) return;
@@ -2219,7 +2219,7 @@ export default function App() {
 
       {/* Modal de Creación Rápida desde Texto / WhatsApp / Correo (IA + Detector Local) */}
       {isQuickRequestOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={() => setIsQuickRequestOpen(false)} />}>
           <QuickRequestCreatorModal
             isOpen={isQuickRequestOpen}
             onClose={() => setIsQuickRequestOpen(false)}
@@ -2369,7 +2369,7 @@ export default function App() {
 
       {/* Global Quick Search & Command Palette (Ctrl+K / Cmd+K / /) */}
       {isCommandPaletteOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={() => setIsCommandPaletteOpen(false)} />}>
           <GlobalCommandPalette
             isOpen={isCommandPaletteOpen}
             onClose={() => setIsCommandPaletteOpen(false)}

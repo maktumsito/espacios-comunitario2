@@ -756,13 +756,13 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {/* Primary: Direct Download PDF */}
             <button
               id="btn-download-pdf-direct"
               onClick={handleDownloadPdf}
               disabled={isGeneratingPdf}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition flex items-center space-x-2 cursor-pointer disabled:opacity-50"
+              className="min-h-11 px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isGeneratingPdf ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -777,7 +777,7 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
               id="btn-trigger-print-dialog"
               onClick={handlePrintDirect}
               disabled={isPrinting}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition flex items-center space-x-2 cursor-pointer disabled:opacity-50"
+              className="min-h-11 px-4 py-2 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isPrinting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -789,7 +789,7 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
 
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              className="min-h-11 min-w-11 ml-auto rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
               title="Cerrar"
             >
               <X className="w-5 h-5" />

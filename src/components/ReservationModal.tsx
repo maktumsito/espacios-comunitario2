@@ -403,7 +403,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     setFormFeedback({ message, type });
     const el = document.getElementById('modal-form-feedback-banner');
     if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      el.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' });
     }
     setTimeout(() => {
       setFormFeedback(prev => (prev?.message === message ? null : prev));

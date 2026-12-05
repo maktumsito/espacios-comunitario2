@@ -39,7 +39,7 @@ export function WorkshopImport({ spaces, spaceBlocks, reservations, onImportRese
   useEffect(() => {
     if (!source) return;
     setRows(source.rows); setRemovedRows([]); setEditor(null); setFilename(source.name); setAssignments({}); setActivityAssignments({}); setPeriod(DEFAULT_WORKSHOP_PERIOD); setDrafts({}); setPreview(null); setError(''); setMessage('');
-    section.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    section.current?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }, [source]);
   const enabledSpaces = getEnabledSpaces(spaces);
   const categories = activityTypes ?? DEFAULT_ACTIVITY_ITEMS;

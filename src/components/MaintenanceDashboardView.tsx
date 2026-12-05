@@ -107,7 +107,7 @@ export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> =
             <Hammer className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
               <span>Mantención y Bloqueos de Espacios</span>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold">
                 {blocks.length} registrados
@@ -159,10 +159,11 @@ export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> =
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"
+            aria-label="Buscar mantenciones por espacio, motivo, obra o encargado"
             placeholder="Buscar por espacio, motivo, obra o encargado..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
+            className="w-full min-h-11 pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
           />
         </div>
 
@@ -170,9 +171,10 @@ export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> =
           <div className="flex items-center space-x-1.5">
             <span className="text-xs font-semibold text-slate-500 shrink-0">Espacio:</span>
             <select
+              aria-label="Filtrar mantenciones por espacio"
               value={filterSpace}
               onChange={(e) => setFilterSpace(e.target.value)}
-              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
+              className="min-h-11 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
             >
               <option value="all">Todos los espacios</option>
               {spacesList.map((sp) => (
@@ -186,9 +188,10 @@ export const MaintenanceDashboardView: React.FC<MaintenanceDashboardViewProps> =
           <div className="flex items-center space-x-1.5">
             <span className="text-xs font-semibold text-slate-500 shrink-0">Motivo:</span>
             <select
+              aria-label="Filtrar mantenciones por motivo"
               value={filterMotivo}
               onChange={(e) => setFilterMotivo(e.target.value)}
-              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
+              className="min-h-11 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
             >
               <option value="all">Todos los motivos</option>
               <option value="Mantención">Mantención General</option>

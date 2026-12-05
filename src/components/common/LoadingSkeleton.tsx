@@ -1,4 +1,5 @@
 import React from 'react';
+import { ModalOverlay } from './ModalOverlay';
 
 export const CalendarSkeleton: React.FC = () => {
   return (
@@ -48,9 +49,20 @@ export const TimelineSkeleton: React.FC = () => {
   );
 };
 
-export const ModalLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Cargando ventana...' }) => {
+export const PageLoadingSkeleton: React.FC<{ label: string }> = ({ label }) => (
+  <div role="status" aria-live="polite" aria-busy="true" className="space-y-4 p-6">
+    <span className="sr-only">{label}</span>
+    <div className="h-7 w-56 max-w-full rounded-lg bg-slate-200 animate-pulse" />
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {[0, 1, 2].map(index => <div key={index} className="h-28 rounded-2xl border border-slate-200 bg-white p-4 animate-pulse"><div className="h-4 w-2/3 rounded bg-slate-100" /></div>)}
+    </div>
+  </div>
+);
+
+export const ModalLoadingFallback: React.FC<{ label?: string; onClose?: () => void }> = ({ label = 'Cargando ventana...', onClose = () => {} }) => {
   return (
-    <div
+    <ModalOverlay
+      onClose={onClose}
       role="status"
       aria-live="polite"
       className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4 animate-fadeIn"
@@ -59,7 +71,7 @@ export const ModalLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Ca
         <span className="h-4 w-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin shrink-0" />
         <span>{label}</span>
       </div>
-    </div>
+    </ModalOverlay>
   );
 };
 

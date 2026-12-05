@@ -186,9 +186,9 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-xl font-bold text-slate-900 tracking-tight">
                 Tablero de Espacios Comunitarios
-              </h2>
+              </h1>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                 {liveFreeCount} de {enabledSpaces.length} {isViewingToday ? 'libres ahora' : 'con tramos libres'}

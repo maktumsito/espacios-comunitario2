@@ -53,6 +53,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
     setActivityCategoryFilter('all');
   };
   const [selectedApplicant, setSelectedApplicant] = useState<ApplicantSummary | null>(null);
+  const [showMobileDetail, setShowMobileDetail] = useState(false);
 
   // Build aggregated summaries (only applicant activities: prestamos, ensayos, cumpleaños, otros)
   const allSummaries = useMemo(() => {
@@ -152,7 +153,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
               <span>Directorio y Registro de Solicitantes</span>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold">
                 {totalApplicants} solicitantes únicos
@@ -350,7 +351,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
       {/* Master-Detail Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Applicant Cards List (7 cols) */}
-        <div className="lg:col-span-7">
+        <div className={`${showMobileDetail ? 'hidden lg:block' : ''} lg:col-span-7`}>
           {filteredSummaries.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
               <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
@@ -391,7 +392,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                       <ApplicantSummaryCard
                         applicant={applicant}
                         isSelected={isSelected}
-                        onSelect={(app) => setSelectedApplicant(app)}
+                        onSelect={(app) => { setSelectedApplicant(app); setShowMobileDetail(true); }}
                       />
                     </div>
                   );
@@ -402,9 +403,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
         </div>
 
         {/* Right Column: Selected Applicant Detail Profile (5 cols) */}
-        <div className="lg:col-span-5">
+        <div className={`${showMobileDetail ? '' : 'hidden lg:block'} lg:col-span-5`}>
           {selectedApplicant ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs sticky top-24 space-y-4 max-h-[85vh] overflow-y-auto">
+              <button type="button" onClick={() => setShowMobileDetail(false)} className="lg:hidden min-h-11 text-sm font-semibold text-blue-700">Volver a solicitantes</button>
               <div className="flex items-start justify-between pb-3 border-b border-slate-200">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 block">
@@ -421,8 +423,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedApplicant(null)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  onClick={() => { setSelectedApplicant(null); setShowMobileDetail(false); }}
+                  aria-label="Cerrar ficha de solicitante"
+                  className="min-h-11 min-w-11 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                 >
                   <X className="w-4 h-4" />
                 </button>

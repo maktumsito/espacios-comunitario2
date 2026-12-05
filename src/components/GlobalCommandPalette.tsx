@@ -568,7 +568,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     if (!listRef.current) return;
     const activeEl = listRef.current.querySelector<HTMLElement>(`[data-index="${selectedIndex}"]`);
     if (activeEl) {
-      activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      activeEl.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     }
   }, [selectedIndex, flattenedItems.length, query]);
 
@@ -624,6 +624,9 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
         </div>
 
         {/* Results List */}
+        <span className="sr-only" role="status" aria-live="polite">
+          {flattenedItems.length > 0 ? `Resultado ${selectedIndex + 1} de ${flattenedItems.length}: ${flattenedItems[Math.min(selectedIndex, flattenedItems.length - 1)]?.title}` : 'Sin resultados'}
+        </span>
         <div
           ref={listRef}
           className="flex-1 overflow-y-auto p-2 divide-y divide-slate-100/60 space-y-2 overscroll-contain"

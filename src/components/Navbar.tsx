@@ -644,7 +644,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           type="button"
           onClick={() => onViewChange("spaces")}
           aria-current={currentView === "spaces" ? "page" : undefined}
-          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${currentView === "spaces" ? "bg-emerald-50 text-emerald-800" : "text-slate-600"}`}
+          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${currentView === "spaces" ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
         >
           <Building2 className="h-5 w-5" />
           Espacios
@@ -665,7 +665,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           type="button"
           onClick={() => setIsMobileDrawerOpen(true)}
           aria-haspopup="dialog"
-          className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold text-slate-600"
+          aria-current={!isAgenda && currentView !== 'spaces' ? 'page' : undefined}
+          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold ${!isAgenda && currentView !== 'spaces' ? 'bg-blue-50 text-blue-800' : 'text-slate-600'}`}
         >
           <MoreHorizontal className="h-5 w-5" />
           Más

@@ -683,7 +683,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
               ) : (
                 <ShieldCheck className="w-4 h-4" />
               )}
-              <span>Guardar Configuración en Firestore</span>
+              <span>Guardar configuración de correo</span>
             </button>
 
             {saveSuccessToast && (

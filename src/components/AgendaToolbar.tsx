@@ -46,7 +46,7 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
       className="agenda-controls soft-toolbar mb-3 px-3 py-3 sm:px-4"
     >
       <div className="mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+        <h1 className="text-xl font-bold tracking-tight text-slate-900">
           Agenda
         </h1>
         <p className="text-xs font-medium text-slate-500" aria-live="polite" aria-atomic="true">
