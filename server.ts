@@ -19,7 +19,7 @@ import { GmailConnection } from './server/gmailConnection';
 import { registerScheduledCheck, profileRetryGate, singleFlight, checkIndependentDispatches } from './server/scheduledDispatch';
 import { createImportantEmailService, registerImportantEmailRoutes, IMPORTANT_EMAIL_CONFIG_DOC, IMPORTANT_EMAIL_STATE_DOC } from './server/importantReservationsEmail';
 import { dispatchCakeNotices } from './server/reservationCakes';
-import { selectDispatchReservations } from './src/utils/activityDispatchSelection';
+import { selectDispatchReservations, importantReminderDates } from './src/utils/activityDispatchSelection';
 import { escapeHtml, sanitizeAttachmentFilename } from './src/utils/attachmentSecurity';
 import { SecurityAuditLogger, extractClientIp } from './server/securityAudit';
 import { requireAuthHeaderBeforeLargeBody, requireSameOriginForBrowserWrites, securityHeadersMiddleware } from './server/securityHeaders';
@@ -391,14 +391,19 @@ async function executeDispatchProfile(config: any, profileId: string, force = fa
   try {
     const schedule = normalizeWeekendSchedule(config?.schedule);
 
-    if (!force && !isWeekendDispatchDue(schedule)) {
+    const importantReminders = config?.dispatchFilterMode === 'solo_importantes';
+    const reminderDue = schedule.enabled && santiago.timeFormatted >= schedule.horaEnvio
+      && schedule.ultimaFechaDespacho !== santiago.dateStr;
+    if (!force && !(importantReminders ? reminderDue : isWeekendDispatchDue(schedule))) {
       return { success: false, skipped: true, message: 'Despacho desactivado, fuera de los días u hora configurados, o ya enviado hoy.' };
     }
 
     // 5. Determine activity dates to include based on configured scope
     const alcance = schedule.alcanceActividades || 'fin_de_semana';
     const specificDays = schedule.diasActividadesEspecificos || [6, 0];
-    let activityDates = calculateActivityDatesForDispatchDate(santiago.dateStr, alcance, specificDays);
+    let activityDates = importantReminders
+      ? importantReminderDates(santiago.dateStr)
+      : calculateActivityDatesForDispatchDate(santiago.dateStr, alcance, specificDays);
 
     if (activityDates.length === 0) {
       return { success: false, skipped: true, message: 'No hay fechas de actividades calculadas para despachar en este ciclo.' };
@@ -614,6 +619,15 @@ const importantEmailService = createImportantEmailService({
   },
   async send(message) {
     const db = getServerDatabase();
+    const profilesSnapshot = await db.doc('configuracion_sistema/gmail_dispatch_config').get();
+    const savedProfiles = profilesSnapshot.data()?.data || profilesSnapshot.data() || {};
+    const activeImportantProfiles = [savedProfiles, ...(savedProfiles.profiles || [])]
+      .filter((profile: any) => profile.dispatchFilterMode === 'solo_importantes' && profile.schedule?.enabled);
+    const profileRecipients = new Set<string>(activeImportantProfiles.flatMap((profile: any) =>
+      (profile.defaultRecipients || []).map((email: string) => email.trim().toLowerCase())));
+    const remainingRecipients = message.to.filter(email => !profileRecipients.has(email.trim().toLowerCase()));
+    if (remainingRecipients.length === 0) return { success: false, skipped: true };
+    message = { ...message, to: remainingRecipients };
     const delivery = await claimDelivery(db, `important-reservations-${getSantiagoTime().dateStr}`, Date.now(), true);
     if (!delivery) return { success: false, skipped: true };
     const result = await sendEmailServer(message);

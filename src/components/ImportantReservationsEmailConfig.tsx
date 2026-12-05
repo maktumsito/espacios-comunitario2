@@ -52,8 +52,8 @@ export function ImportantReservationsEmailConfig() {
   const allFields = [...config.fields, ...(Object.keys(IMPORTANT_EMAIL_FIELDS) as ImportantEmailField[]).filter(field => !config.fields.includes(field))];
   return <section className="bg-white border border-amber-200 rounded-2xl p-5 space-y-4" aria-labelledby="important-email-title">
     <div>
-      <h3 id="important-email-title" className="font-bold text-slate-900">Correo de reservas importantes</h3>
-      <p className="text-sm text-slate-600">Recordatorios diarios, incluidos sábados y domingos, desde el plazo elegido hasta la fecha del evento inclusive. Se omiten las actividades pasadas y no se envía correo si no hay actividades importantes vigentes.</p>
+      <h3 id="important-email-title" className="font-bold text-slate-900">Avisos de actividades importantes</h3>
+      <p className="text-sm text-slate-600">Envía avisos exactamente 3 días antes y 1 día antes de cada actividad importante, todos los días del año. Si no hay actividades para esas dos fechas, se omite el correo.</p>
     </div>
     {!loaded && !error && <p role="status">Cargando configuración…</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -64,8 +64,7 @@ export function ImportantReservationsEmailConfig() {
         <label className="flex items-center gap-2 font-semibold text-sm"><input type="checkbox" checked={config.enabled} onChange={event => change({ enabled: event.target.checked })} />Activar envío automático de importantes</label>
         <label className="block text-sm space-y-1"><span>Destinatarios (separados por coma)</span><input className={inputClass} value={recipients} onChange={event => { setRecipients(event.target.value); setPreview(null); setNotice(''); }} placeholder="nombre@ejemplo.cl" /></label>
         <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío (Santiago)</span><input type="time" className={inputClass} value={config.sendTime} onChange={event => change({ sendTime: event.target.value })} /></label>
-        <label className="block text-sm max-w-xs space-y-1"><span>Días de anticipación</span><input className={inputClass} type="number" min="0" step="1" value={Number.isNaN(config.leadDays) ? '' : config.leadDays} onChange={event => change({ leadDays: event.target.valueAsNumber })} /></label>
-        <p className="text-sm text-slate-600">Con 7 días de anticipación, un evento del día 20 se recuerda del 13 al 20. Con 0, solo el día del evento. El plazo se aplica a todas las actividades marcadas como importantes.</p>
+        <p className="text-sm font-medium text-blue-800">Programación permanente: 3 días antes y 1 día antes.</p>
         <div className="space-y-2">
           <p className="text-sm font-semibold">Campos y orden en cada ficha</p>
           <p className="text-xs text-slate-500">Los campos sin datos se omiten individualmente en cada reserva.</p>

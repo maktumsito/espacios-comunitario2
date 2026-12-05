@@ -10,6 +10,13 @@ export function getSantiagoDateStr(now = new Date()): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/** Calendar dates for the two exact reminders sent on a Santiago day. */
+export function importantReminderDates(dispatchDateStr: string): string[] {
+  const date = parseISO(dispatchDateStr);
+  if (Number.isNaN(date.getTime())) return [];
+  return [1, 3].map(days => format(addDays(date, days), 'yyyy-MM-dd'));
+}
+
 /** Monday through Sunday, using a calendar date rather than the host timezone. */
 export function filterDatesToDispatchWeek(dates: string[], referenceDate = getSantiagoDateStr()): string[] {
   const parsed = parseISO(referenceDate);

@@ -185,6 +185,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
   };
 
   const currentSchedule = normalizeWeekendSchedule(config.schedule);
+  const importantReminders = config.dispatchFilterMode === 'solo_importantes';
   const handleScheduleChange = (field: keyof ScheduledDispatchConfig, value: unknown) => {
     setConfig(previous => ({ ...previous, schedule: normalizeWeekendSchedule({ ...normalizeWeekendSchedule(previous.schedule), [field]: value }) }));
   };
@@ -192,13 +193,22 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
     const now = new Date();
     const today = getSantiagoDateStr(now);
     const date = new Date(today + 'T00:00:00Z');
-    let offset = (5 - date.getUTCDay() + 7) % 7;
+    let offset = importantReminders ? 0 : Math.min(...currentSchedule.diasSemana.map(day => (day - date.getUTCDay() + 7) % 7));
     const lastDate = currentSchedule.ultimaFechaDespacho || (currentSchedule.ultimoEnvio ? getSantiagoDateStr(new Date(currentSchedule.ultimoEnvio)) : undefined);
-    if (offset === 0 && lastDate === today) offset = 7;
+    const currentTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+    if (offset === 0 && (lastDate === today || currentTime > currentSchedule.horaEnvio)) {
+      offset = importantReminders ? 1 : 7;
+    }
     date.setUTCDate(date.getUTCDate() + offset);
     return date.toISOString().slice(0, 10);
-  }, [currentSchedule.ultimaFechaDespacho, currentSchedule.ultimoEnvio]);
-  const nextActivityDates = calculateActivityDatesForDispatchDate(nextDispatchDate, 'fin_de_semana');
+  }, [importantReminders, currentSchedule.diasSemana, currentSchedule.horaEnvio, currentSchedule.ultimaFechaDespacho, currentSchedule.ultimoEnvio]);
+  const nextActivityDates = importantReminders
+    ? [1, 3].map(days => {
+      const date = new Date(nextDispatchDate + 'T00:00:00Z');
+      date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    })
+    : calculateActivityDatesForDispatchDate(nextDispatchDate, currentSchedule.alcanceActividades, currentSchedule.diasActividadesEspecificos);
 
   const handleSave = async () => {
     if (!configLoaded) return;
@@ -338,8 +348,8 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
       )}
 
       <section aria-labelledby="weekend-email-title" className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4">
-        <h3 id="weekend-email-title" className="font-bold text-slate-900">Resumen del fin de semana</h3>
-        <p className="text-sm text-slate-600">Elige los días y el horario. De forma predeterminada, se envía los viernes con las actividades del sábado y domingo.</p>
+        <h3 id="weekend-email-title" className="font-bold text-slate-900">{importantReminders ? 'Avisos de actividades importantes' : 'Resumen del fin de semana'}</h3>
+        <p className="text-sm text-slate-600">{importantReminders ? 'Envía automáticamente un aviso 3 días antes y otro 1 día antes de cada actividad importante, durante todo el año.' : 'Elige los días y el horario. De forma predeterminada, se envía los viernes con las actividades del sábado y domingo.'}</p>
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input id="admin-schedule-enabled-toggle" type="checkbox" checked={currentSchedule.enabled} onChange={event => handleScheduleChange('enabled', event.target.checked)} />
           Activar envío automático
@@ -347,8 +357,8 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
         <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío (Santiago)</span>
           <input id="admin-schedule-time" type="time" required value={currentSchedule.horaEnvio} onChange={event => { if (event.target.value) handleScheduleChange('horaEnvio', event.target.value); }} className="block w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
-        <fieldset className="space-y-2"><legend className="text-sm font-semibold">Días de envío</legend><div className="flex flex-wrap gap-2">{[['Lun',1],['Mar',2],['Mié',3],['Jue',4],['Vie',5],['Sáb',6],['Dom',0]].map(([label, day]) => <label key={day} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="checkbox" checked={currentSchedule.diasSemana.includes(Number(day))} onChange={event => handleScheduleChange('diasSemana', event.target.checked ? [...currentSchedule.diasSemana, Number(day)] : currentSchedule.diasSemana.filter(value => value !== Number(day)))} />{label}</label>)}</div></fieldset>
-        <p className="text-sm text-slate-600">{currentSchedule.enabled ? 'Próximo envío previsto' : 'Al activar, próximo envío previsto'}: <strong>{formatDateDDMMYYYY(nextDispatchDate)}</strong> a las {currentSchedule.horaEnvio}. Actividades del <strong>{nextActivityDates.map(formatDateDDMMYYYY).join(' y ')}</strong>.</p>
+        {!importantReminders && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Días de envío</legend><div className="flex flex-wrap gap-2">{[['Lun',1],['Mar',2],['Mié',3],['Jue',4],['Vie',5],['Sáb',6],['Dom',0]].map(([label, day]) => <label key={day} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="checkbox" checked={currentSchedule.diasSemana.includes(Number(day))} onChange={event => handleScheduleChange('diasSemana', event.target.checked ? [...currentSchedule.diasSemana, Number(day)] : currentSchedule.diasSemana.filter(value => value !== Number(day)))} />{label}</label>)}</div></fieldset>}
+        <p className="text-sm text-slate-600">{currentSchedule.enabled ? 'Próximo envío previsto' : 'Al activar, próximo envío previsto'}: <strong>{formatDateDDMMYYYY(nextDispatchDate)}</strong> a las {currentSchedule.horaEnvio}. {importantReminders ? <>Se revisarán las actividades del <strong>{formatDateDDMMYYYY(nextActivityDates[0])}</strong> (mañana) y del <strong>{formatDateDDMMYYYY(nextActivityDates[1])}</strong> (en 3 días).</> : <>Actividades del <strong>{nextActivityDates.map(formatDateDDMMYYYY).join(' y ')}</strong>.</>}</p>
         <div className="flex flex-wrap items-center gap-3">
           <button id="admin-btn-save-schedule" type="button" disabled={isSaving || !configLoaded} onClick={handleSave} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? 'Guardando…' : 'Guardar programación'}</button>
           {onOpenGmailDispatch && <button type="button" onClick={() => onOpenGmailDispatch(nextActivityDates[0])} className="rounded-xl border border-slate-300 px-4 py-2 text-sm">Asistente de envío manual</button>}
