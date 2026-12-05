@@ -72,7 +72,21 @@ export function buildImportantReservationsEmail(config: ImportantEmailConfig, re
     return raw ? [{ label: IMPORTANT_EMAIL_FIELDS[field], value: field === 'fecha' ? displayDate(raw) : raw }] : [];
   }));
   const text = [subject, intro, ...cards.map((fields, index) => `${selected[index].fecha === range.from ? 'Mañana' : 'En 3 días'} · Reserva ${index + 1}\n${fields.map(f => `${f.label}: ${f.value}`).join('\n')}`)].join('\n\n');
-  const html = `<div lang="es" style="font-family:Arial,sans-serif;color:#1e293b;max-width:680px;margin:auto"><h1 style="font-size:20px">${escapeHtml(subject)}</h1><p>${intro}</p>${cards.map((fields, index) => `<section style="border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin:16px 0"><h2 style="font-size:16px;margin-top:0">${selected[index].fecha === range.from ? 'Mañana' : 'En 3 días'} · Reserva ${index + 1}</h2>${fields.map(f => `<p style="margin:6px 0;overflow-wrap:anywhere"><strong>${f.label}:</strong> ${escapeHtml(f.value).replace(/\r?\n/g, '<br>')}</p>`).join('')}</section>`).join('')}</div>`;
+  const html = `<div lang="es" style="font-family:Arial,sans-serif;color:#1e293b;max-width:680px;margin:auto;background:#fff">
+    <div style="background:#183c68;color:#fff;padding:26px 28px">
+      <p style="margin:0 0 9px;font-size:12px;font-weight:bold;letter-spacing:.04em">CENTRO COMUNITARIO DIAGUITAS</p>
+      <h1 style="margin:0;font-size:24px;line-height:1.3">Actividades importantes</h1>
+      <p style="margin:9px 0 0;color:#d6e6fb">Avisos para coordinación · ${displayDate(today)}</p>
+    </div>
+    <div style="padding:24px 28px"><p style="font-size:14px">${intro}</p>
+      ${cards.map((fields, index) => `<section style="margin:22px 0">
+        <h2 style="font-size:13px;color:#8b5a0c;margin:0 0 10px">${selected[index].fecha === range.from ? 'MAÑANA' : 'EN 3 DÍAS'} · ${displayDate(selected[index].fecha)}</h2>
+        <div style="border:1px solid #e0e7f0;border-radius:12px;padding:17px">
+          <h3 style="font-size:18px;margin:0 0 10px">${escapeHtml(selected[index].tipoActividad || 'Actividad')}</h3>
+          ${fields.filter(f => f.label !== 'Actividad').map(f => `<p style="margin:6px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere"><strong>${f.label}:</strong> ${escapeHtml(f.value).replace(/\r?\n/g, '<br>')}</p>`).join('')}
+        </div></section>`).join('')}
+    </div><div style="background:#f5f7fb;color:#627086;padding:16px 28px;font-size:12px">Sistema de Gestión de Espacios Comunitarios</div>
+  </div>`;
   return { subject, text, html, range, total: selected.length };
 }
 

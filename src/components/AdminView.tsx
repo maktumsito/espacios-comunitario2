@@ -2250,6 +2250,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <AdminGmailConfig
             activityTypes={activityTypes}
             loanTypes={loanTypes}
+            reservations={reservations}
             onOpenGmailDispatch={onOpenGmailDispatch}
             currentUser={currentUser}
           />

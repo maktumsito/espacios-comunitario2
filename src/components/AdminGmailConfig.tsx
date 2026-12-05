@@ -1,4 +1,4 @@
-import { getSantiagoDateStr } from '../utils/activityDispatchSelection';
+import { getSantiagoDateStr, selectDispatchReservations } from '../utils/activityDispatchSelection';
 import React, { useState, useEffect, useMemo } from 'react';
 import { canManageMasterConfig } from '../services/authService';
 import { ImportantReservationsEmailConfig } from './ImportantReservationsEmailConfig';
@@ -35,12 +35,13 @@ import {
   calculateActivityDatesForDispatchDate,
   EmailDispatchFilterMode
 } from '../services/gmailDispatchService';
-import { ActivityTypeItem, LoanType } from '../types';
+import { ActivityTypeItem, LoanType, Reservation } from '../types';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 
 interface AdminGmailConfigProps {
   activityTypes: ActivityTypeItem[];
   loanTypes: LoanType[];
+  reservations?: Reservation[];
   onOpenGmailDispatch?: (date?: string) => void;
   currentUser?: any;
 }
@@ -48,6 +49,7 @@ interface AdminGmailConfigProps {
 export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
   activityTypes,
   loanTypes,
+  reservations = [],
   onOpenGmailDispatch,
   currentUser
 }) => {
@@ -209,6 +211,11 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
       return date.toISOString().slice(0, 10);
     })
     : calculateActivityDatesForDispatchDate(nextDispatchDate, currentSchedule.alcanceActividades, currentSchedule.diasActividadesEspecificos);
+  const previewReservations = importantReminders ? selectDispatchReservations(reservations, {
+    dates: nextActivityDates,
+    filterMode: 'solo_importantes',
+    selectedActivityTypes: config.selectedActivityTypes,
+  }) : [];
 
   const handleSave = async () => {
     if (!configLoaded) return;
@@ -347,7 +354,9 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
         </div>
       )}
 
-      <section aria-labelledby="weekend-email-title" className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4">
+      <section aria-labelledby="weekend-email-title" className="bg-white border border-blue-200 rounded-2xl p-6">
+        <div className={importantReminders ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,1fr)]' : 'space-y-4'}>
+        <div className="space-y-4">
         <h3 id="weekend-email-title" className="font-bold text-slate-900">{importantReminders ? 'Avisos de actividades importantes' : 'Resumen del fin de semana'}</h3>
         <p className="text-sm text-slate-600">{importantReminders ? 'Envía automáticamente un aviso 3 días antes y otro 1 día antes de cada actividad importante, durante todo el año.' : 'Elige los días y el horario. De forma predeterminada, se envía los viernes con las actividades del sábado y domingo.'}</p>
         <label className="flex items-center gap-2 text-sm font-semibold">
@@ -363,6 +372,20 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
           <button id="admin-btn-save-schedule" type="button" disabled={isSaving || !configLoaded} onClick={handleSave} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? 'Guardando…' : 'Guardar programación'}</button>
           {onOpenGmailDispatch && <button type="button" onClick={() => onOpenGmailDispatch(nextActivityDates[0])} className="rounded-xl border border-slate-300 px-4 py-2 text-sm">Asistente de envío manual</button>}
           {saveSuccessToast && <p role="status" className="text-sm text-emerald-700">Programación guardada.</p>}
+        </div>
+        </div>
+        {importantReminders && <aside aria-label="Vista previa de la configuración de importantes" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold text-slate-900">Vista previa del envío</h4><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${currentSchedule.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>{currentSchedule.enabled ? 'Activo' : 'Pausado'}</span></div>
+          <div className="rounded-xl bg-white border border-slate-200 overflow-hidden">
+            <div className="bg-slate-800 p-4 text-white"><p className="text-xs font-semibold tracking-wide text-blue-200">CENTRO COMUNITARIO DIAGUITAS</p><p className="mt-1 font-bold">Actividades importantes</p><p className="text-xs text-slate-200">Avisos para coordinación · {formatDateDDMMYYYY(nextDispatchDate)}</p></div>
+            <div className="p-4 space-y-3 text-sm">
+              {nextActivityDates.map((date, index) => <div key={date} className={index ? 'border-t border-slate-100 pt-3' : ''}><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">{index ? 'EN 3 DÍAS' : 'MAÑANA'}</span><p className="mt-2 font-medium">{formatDateDDMMYYYY(date)}</p>{previewReservations.filter(reservation => reservation.fecha === date).map(reservation => <div key={reservation.id} className="mt-2 rounded-lg border border-slate-200 p-3"><strong>{reservation.tipoActividad}</strong><p>{reservation.horaInicio}–{reservation.horaFin} · {reservation.espacio}</p><p>Responsable: {reservation.responsable}</p>{reservation.descripcion && <p>{reservation.descripcion}</p>}</div>)}{!previewReservations.some(reservation => reservation.fecha === date) && <p className="text-xs text-slate-500">Sin actividades seleccionadas.</p>}</div>)}
+              <p className="border-t border-slate-100 pt-3 text-xs text-slate-600">Se adjuntará una planilla PDF por fecha con actividades.</p>
+            </div>
+          </div>
+          <div className="space-y-1 text-sm"><p><strong>Destinatarios:</strong> {config.defaultRecipients.length ? config.defaultRecipients.join(', ') : 'Agrega al menos un correo'}</p><p><strong>Hora:</strong> {currentSchedule.horaEnvio} (Santiago)</p><p><strong>Tipos:</strong> {config.selectedActivityTypes.includes('ALL') ? 'Todos los tipos importantes' : config.selectedActivityTypes.length ? config.selectedActivityTypes.join(', ') : 'Ningún tipo seleccionado'}</p></div>
+          <p className="text-xs text-slate-500">Vista con las actividades actuales. El envío volverá a consultar las reservas al ejecutarse.</p>
+        </aside>}
         </div>
       </section>
 
