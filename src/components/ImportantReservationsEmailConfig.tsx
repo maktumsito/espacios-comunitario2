@@ -53,7 +53,7 @@ export function ImportantReservationsEmailConfig() {
   return <section className="bg-white border border-amber-200 rounded-2xl p-5 space-y-4" aria-labelledby="important-email-title">
     <div>
       <h3 id="important-email-title" className="font-bold text-slate-900">Avisos de actividades importantes</h3>
-      <p className="text-sm text-slate-600">Envía avisos exactamente 3 días antes y 1 día antes de cada actividad importante, todos los días del año. Si no hay actividades para esas dos fechas, se omite el correo.</p>
+      <p className="text-sm text-slate-600">Envía avisos 3 días y 1 día antes, de lunes a viernes durante todo el año. Si un aviso cae sábado o domingo, se adelanta al viernes anterior. Los avisos que coinciden se agrupan en un solo correo.</p>
     </div>
     {!loaded && !error && <p role="status">Cargando configuración…</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -64,7 +64,7 @@ export function ImportantReservationsEmailConfig() {
         <label className="flex items-center gap-2 font-semibold text-sm"><input type="checkbox" checked={config.enabled} onChange={event => change({ enabled: event.target.checked })} />Activar envío automático de importantes</label>
         <label className="block text-sm space-y-1"><span>Destinatarios (separados por coma)</span><input className={inputClass} value={recipients} onChange={event => { setRecipients(event.target.value); setPreview(null); setNotice(''); }} placeholder="nombre@ejemplo.cl" /></label>
         <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío (Santiago)</span><input type="time" className={inputClass} value={config.sendTime} onChange={event => change({ sendTime: event.target.value })} /></label>
-        <p className="text-sm font-medium text-blue-800">Programación permanente: 3 días antes y 1 día antes.</p>
+        <p className="text-sm font-medium text-blue-800">Programación permanente de lunes a viernes. Los avisos de fin de semana se adelantan al viernes.</p>
         <div className="space-y-2">
           <p className="text-sm font-semibold">Campos y orden en cada ficha</p>
           <p className="text-xs text-slate-500">Los campos sin datos se omiten individualmente en cada reserva.</p>

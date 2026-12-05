@@ -10,11 +10,32 @@ export function getSantiagoDateStr(now = new Date()): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-/** Calendar dates for the two exact reminders sent on a Santiago day. */
+/** Weekend reminders are advanced to Friday, collapsing coincident notices. */
 export function importantReminderDates(dispatchDateStr: string): string[] {
-  const date = parseISO(dispatchDateStr);
+  const date = new Date(`${dispatchDateStr}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return [];
-  return [1, 3].map(days => format(addDays(date, days), 'yyyy-MM-dd'));
+  const weekday = date.getUTCDay();
+  if (weekday === 0 || weekday === 6) return [];
+  const offsets = weekday === 5 ? [1, 2, 3, 4, 5] : [1, 3];
+  return offsets.map(days => {
+    const activityDate = new Date(date);
+    activityDate.setUTCDate(activityDate.getUTCDate() + days);
+    return activityDate.toISOString().slice(0, 10);
+  });
+}
+
+export function nextImportantDispatchDate(dateStr: string): string {
+  const date = new Date(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return '';
+  const weekday = date.getUTCDay();
+  if (weekday === 6) date.setUTCDate(date.getUTCDate() + 2);
+  if (weekday === 0) date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+export function importantReminderLabel(date: string, referenceDate: string): string {
+  const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${referenceDate}T00:00:00Z`)) / 86400000);
+  return days === 1 ? 'Mañana' : `En ${days} días`;
 }
 
 /** Monday through Sunday, using a calendar date rather than the host timezone. */

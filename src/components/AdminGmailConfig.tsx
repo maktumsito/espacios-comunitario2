@@ -1,4 +1,4 @@
-import { getSantiagoDateStr, selectDispatchReservations } from '../utils/activityDispatchSelection';
+import { getSantiagoDateStr, importantReminderDates, importantReminderLabel, nextImportantDispatchDate, selectDispatchReservations } from '../utils/activityDispatchSelection';
 import React, { useState, useEffect, useMemo } from 'react';
 import { canManageMasterConfig } from '../services/authService';
 import { ImportantReservationsEmailConfig } from './ImportantReservationsEmailConfig';
@@ -202,14 +202,11 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
       offset = importantReminders ? 1 : 7;
     }
     date.setUTCDate(date.getUTCDate() + offset);
-    return date.toISOString().slice(0, 10);
+    const candidate = date.toISOString().slice(0, 10);
+    return importantReminders ? nextImportantDispatchDate(candidate) : candidate;
   }, [importantReminders, currentSchedule.diasSemana, currentSchedule.horaEnvio, currentSchedule.ultimaFechaDespacho, currentSchedule.ultimoEnvio]);
   const nextActivityDates = importantReminders
-    ? [1, 3].map(days => {
-      const date = new Date(nextDispatchDate + 'T00:00:00Z');
-      date.setUTCDate(date.getUTCDate() + days);
-      return date.toISOString().slice(0, 10);
-    })
+    ? importantReminderDates(nextDispatchDate)
     : calculateActivityDatesForDispatchDate(nextDispatchDate, currentSchedule.alcanceActividades, currentSchedule.diasActividadesEspecificos);
   const previewReservations = importantReminders ? selectDispatchReservations(reservations, {
     dates: nextActivityDates,
@@ -358,7 +355,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
         <div className={importantReminders ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,1fr)]' : 'space-y-4'}>
         <div className="space-y-4">
         <h3 id="weekend-email-title" className="font-bold text-slate-900">{importantReminders ? 'Avisos de actividades importantes' : 'Resumen del fin de semana'}</h3>
-        <p className="text-sm text-slate-600">{importantReminders ? 'Envía automáticamente un aviso 3 días antes y otro 1 día antes de cada actividad importante, durante todo el año.' : 'Elige los días y el horario. De forma predeterminada, se envía los viernes con las actividades del sábado y domingo.'}</p>
+        <p className="text-sm text-slate-600">{importantReminders ? 'Envía avisos 3 días y 1 día antes, de lunes a viernes durante todo el año. Si un aviso cae en fin de semana, se adelanta al viernes anterior. Los avisos que coinciden se agrupan.' : 'Elige los días y el horario. De forma predeterminada, se envía los viernes con las actividades del sábado y domingo.'}</p>
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input id="admin-schedule-enabled-toggle" type="checkbox" checked={currentSchedule.enabled} onChange={event => handleScheduleChange('enabled', event.target.checked)} />
           Activar envío automático
@@ -367,7 +364,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
           <input id="admin-schedule-time" type="time" required value={currentSchedule.horaEnvio} onChange={event => { if (event.target.value) handleScheduleChange('horaEnvio', event.target.value); }} className="block w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         {!importantReminders && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Días de envío</legend><div className="flex flex-wrap gap-2">{[['Lun',1],['Mar',2],['Mié',3],['Jue',4],['Vie',5],['Sáb',6],['Dom',0]].map(([label, day]) => <label key={day} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="checkbox" checked={currentSchedule.diasSemana.includes(Number(day))} onChange={event => handleScheduleChange('diasSemana', event.target.checked ? [...currentSchedule.diasSemana, Number(day)] : currentSchedule.diasSemana.filter(value => value !== Number(day)))} />{label}</label>)}</div></fieldset>}
-        <p className="text-sm text-slate-600">{currentSchedule.enabled ? 'Próximo envío previsto' : 'Al activar, próximo envío previsto'}: <strong>{formatDateDDMMYYYY(nextDispatchDate)}</strong> a las {currentSchedule.horaEnvio}. {importantReminders ? <>Se revisarán las actividades del <strong>{formatDateDDMMYYYY(nextActivityDates[0])}</strong> (mañana) y del <strong>{formatDateDDMMYYYY(nextActivityDates[1])}</strong> (en 3 días).</> : <>Actividades del <strong>{nextActivityDates.map(formatDateDDMMYYYY).join(' y ')}</strong>.</>}</p>
+        <p className="text-sm text-slate-600">{currentSchedule.enabled ? 'Próximo envío previsto' : 'Al activar, próximo envío previsto'}: <strong>{formatDateDDMMYYYY(nextDispatchDate)}</strong> a las {currentSchedule.horaEnvio}. Actividades del <strong>{nextActivityDates.map(formatDateDDMMYYYY).join(', ')}</strong>.</p>
         <div className="flex flex-wrap items-center gap-3">
           <button id="admin-btn-save-schedule" type="button" disabled={isSaving || !configLoaded} onClick={handleSave} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? 'Guardando…' : 'Guardar programación'}</button>
           {onOpenGmailDispatch && <button type="button" onClick={() => onOpenGmailDispatch(nextActivityDates[0])} className="rounded-xl border border-slate-300 px-4 py-2 text-sm">Asistente de envío manual</button>}
@@ -379,7 +376,7 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
           <div className="rounded-xl bg-white border border-slate-200 overflow-hidden">
             <div className="bg-slate-800 p-4 text-white"><p className="text-xs font-semibold tracking-wide text-blue-200">CENTRO COMUNITARIO DIAGUITAS</p><p className="mt-1 font-bold">Actividades importantes</p><p className="text-xs text-slate-200">Avisos para coordinación · {formatDateDDMMYYYY(nextDispatchDate)}</p></div>
             <div className="p-4 space-y-3 text-sm">
-              {nextActivityDates.map((date, index) => <div key={date} className={index ? 'border-t border-slate-100 pt-3' : ''}><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">{index ? 'EN 3 DÍAS' : 'MAÑANA'}</span><p className="mt-2 font-medium">{formatDateDDMMYYYY(date)}</p>{previewReservations.filter(reservation => reservation.fecha === date).map(reservation => <div key={reservation.id} className="mt-2 rounded-lg border border-slate-200 p-3"><strong>{reservation.tipoActividad}</strong><p>{reservation.horaInicio}–{reservation.horaFin} · {reservation.espacio}</p><p>Responsable: {reservation.responsable}</p>{reservation.descripcion && <p>{reservation.descripcion}</p>}</div>)}{!previewReservations.some(reservation => reservation.fecha === date) && <p className="text-xs text-slate-500">Sin actividades seleccionadas.</p>}</div>)}
+              {nextActivityDates.map((date, index) => <div key={date} className={index ? 'border-t border-slate-100 pt-3' : ''}><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">{importantReminderLabel(date, nextDispatchDate).toUpperCase()}</span><p className="mt-2 font-medium">{formatDateDDMMYYYY(date)}</p>{previewReservations.filter(reservation => reservation.fecha === date).map(reservation => <div key={reservation.id} className="mt-2 rounded-lg border border-slate-200 p-3"><strong>{reservation.tipoActividad}</strong><p>{reservation.horaInicio}–{reservation.horaFin} · {reservation.espacio}</p><p>Responsable: {reservation.responsable}</p>{reservation.descripcion && <p>{reservation.descripcion}</p>}</div>)}{!previewReservations.some(reservation => reservation.fecha === date) && <p className="text-xs text-slate-500">Sin actividades seleccionadas.</p>}</div>)}
               <p className="border-t border-slate-100 pt-3 text-xs text-slate-600">Se adjuntará una planilla PDF por fecha con actividades.</p>
             </div>
           </div>

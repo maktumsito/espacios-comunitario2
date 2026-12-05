@@ -1,7 +1,7 @@
 import type { Express, RequestHandler } from 'express';
 import type { Reservation } from '../src/types';
 import { buildImportantReservationsEmail, defaultImportantEmailConfig, importantEmailConfigSchema, importantEmailMigrationNotice, importantEmailDue, resolveImportantEmailRange, type ImportantEmailConfig, type ImportantEmailState } from '../src/utils/importantReservationsEmail';
-import { getSantiagoDateStr } from '../src/utils/activityDispatchSelection';
+import { getSantiagoDateStr, nextImportantDispatchDate } from '../src/utils/activityDispatchSelection';
 import { singleFlight, type ScheduledDispatchResult } from './scheduledDispatch';
 
 export const IMPORTANT_EMAIL_CONFIG_DOC = 'important_reservations_email_config';
@@ -56,7 +56,7 @@ export function createImportantEmailService(deps: ImportantEmailDependencies) {
     },
     async preview(value: unknown) {
       const parsed = importantEmailConfigSchema.parse(value);
-      const today = getSantiagoDateStr(now());
+      const today = nextImportantDispatchDate(getSantiagoDateStr(now()));
       return buildImportantReservationsEmail(parsed, await deps.reservations(resolveImportantEmailRange(parsed, today)), today);
     }
   };

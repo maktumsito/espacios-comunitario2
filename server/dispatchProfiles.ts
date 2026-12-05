@@ -2,7 +2,7 @@ import type { GmailDispatchConfig } from '../src/services/gmailDispatchService';
 import { generateActivitiesEmailContent, type ActivityEmailItem } from '../src/services/gmailDispatchService';
 import { formatDateDDMMYYYY } from '../src/utils/dateUtils';
 import { escapeHtml } from '../src/utils/attachmentSecurity';
-import { getSantiagoDateStr } from '../src/utils/activityDispatchSelection';
+import { getSantiagoDateStr, importantReminderLabel } from '../src/utils/activityDispatchSelection';
 
 /** Preserve the original cycle key for the primary configuration. */
 export function dispatchProfileCycle(profileId: string, date: string, manualAt?: number): string {
@@ -74,8 +74,7 @@ function buildImportantProfileEmail(
   const today = getSantiagoDateStr();
   const groups = sortedDates.map(date => ({
     date,
-    heading: (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000 === 1
-      ? 'Mañana' : 'En 3 días',
+    heading: importantReminderLabel(date, today),
     items: activities.filter(activity => activity.fecha === date)
       .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio)),
   }));

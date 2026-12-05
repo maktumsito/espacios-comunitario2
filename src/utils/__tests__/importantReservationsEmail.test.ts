@@ -3,14 +3,14 @@ import type { Reservation } from '../../types';
 import { buildImportantReservationsEmail, defaultImportantEmailConfig, importantEmailConfigSchema, importantEmailDue, resolveImportantEmailRange } from '../importantReservationsEmail';
 
 const config = () => ({ ...defaultImportantEmailConfig(), enabled: true, recipients: ['ana@example.cl'] });
-const booking = (id: string, patch: Partial<Reservation> = {}): Reservation => ({ id, fecha: '2026-12-04', horaInicio: '09:00', horaFin: '10:00', espacio: 'Sala', responsable: 'Ana', tipoActividad: 'Taller', descripcion: 'Actividad', importante: 'Sí', actividadRecurrente: 'No', ...patch });
+const booking = (id: string, patch: Partial<Reservation> = {}): Reservation => ({ id, fecha: '2026-12-05', horaInicio: '09:00', horaFin: '10:00', espacio: 'Sala', responsable: 'Ana', tipoActividad: 'Taller', descripcion: 'Actividad', importante: 'Sí', actividadRecurrente: 'No', ...patch });
 
 describe('important reservations email', () => {
   it('resolves inclusive ranges across weeks, years and leap days', () => {
-    expect(resolveImportantEmailRange(config(), '2026-12-29')).toEqual({ from: '2026-12-29', to: '2027-01-05' });
-    expect(resolveImportantEmailRange({ ...config(), leadDays: 2 }, '2028-02-28').to).toBe('2028-03-01');
-    expect(resolveImportantEmailRange({ ...config(), leadDays: 0 }, '2026-12-04').to).toBe('2026-12-04');
-    expect(() => resolveImportantEmailRange({ ...config(), leadDays: Number.MAX_SAFE_INTEGER }, '2026-12-04')).toThrow(RangeError);
+    expect(resolveImportantEmailRange(config(), '2026-12-29')).toEqual({ from: '2026-12-30', to: '2027-01-01' });
+    expect(resolveImportantEmailRange({ ...config(), leadDays: 2 }, '2028-02-28').to).toBe('2028-03-02');
+    expect(resolveImportantEmailRange({ ...config(), leadDays: 0 }, '2026-12-04').to).toBe('2026-12-09');
+    expect(resolveImportantEmailRange(config(), '2026-12-05')).toEqual({ from: '2026-12-05', to: '2026-12-05' });
   });
 
   it('validates recipient, day, time, date and field selections', () => {
@@ -24,7 +24,7 @@ describe('important reservations email', () => {
   it('selects only valid important bookings across weeks and sorts by date, time and ID', () => {
     const report = buildImportantReservationsEmail({ ...config(), leadDays: 10, fields: ['descripcion'] }, [
       booking('b', { descripcion: 'SECOND' }), booking('a', { descripcion: 'FIRST' }),
-      booking('later', { fecha: '2026-12-14', descripcion: 'LAST' }),
+      booking('later', { fecha: '2026-12-09', descripcion: 'LAST' }),
       ...['cancelada', 'rechazada', 'eliminada', ' CANCELADA '].map(estado => booking(estado, { estado })),
       booking('past', { fecha: '2026-12-03' }), booking('normal', { importante: 'No' }), booking('outside', { fecha: '2026-12-15' })
     ], '2026-12-04');
@@ -51,9 +51,9 @@ describe('important reservations email', () => {
   it('produces an empty-range notice instead of an empty table', () => {
     const report = buildImportantReservationsEmail(config(), [], '2026-12-04');
     expect(report.total).toBe(0);
-    expect(report.text).toContain('No hay reservas importantes');
+    expect(report.text).toContain('No hay actividades importantes');
     expect(report.html).not.toContain('<section');
-    expect(report.subject).toContain('04/12/2026 al 11/12/2026');
+    expect(report.subject).toContain('04/12/2026');
   });
 
   it('uses Santiago day and time in summer and winter and prevents same-day delivery', () => {
@@ -62,17 +62,15 @@ describe('important reservations email', () => {
     expect(importantEmailDue(config(), {}, new Date('2026-12-04T11:29:00Z'))).toBe(false);
     expect(importantEmailDue(config(), { lastDispatchDate: '2026-12-04' }, summer)).toBe(false);
     expect(importantEmailDue({ ...config(), enabled: false }, {}, summer)).toBe(false);
-    expect(importantEmailDue(config(), {}, new Date('2026-12-05T12:00:00Z'))).toBe(true);
+    expect(importantEmailDue(config(), {}, new Date('2026-12-05T12:00:00Z'))).toBe(false);
     expect(importantEmailDue(config(), {}, new Date('2026-07-03T12:30:00Z'))).toBe(true);
     expect(importantEmailDue(config(), {}, new Date('2026-12-05T01:00:00Z'))).toBe(true); // Still Friday
   });
-  it('starts at the exact lead day, repeats through the event day and stops afterward', () => {
+  it('advances weekend reminders to Friday and never sends on weekends', () => {
     const event = booking('event', { fecha: '2026-12-20' });
-    for (const [today, total] of [['2026-12-12', 0], ['2026-12-13', 1], ['2026-12-19', 1], ['2026-12-20', 1], ['2026-12-21', 0]] as const) {
+    for (const [today, total] of [['2026-12-16', 0], ['2026-12-17', 1], ['2026-12-18', 1], ['2026-12-19', 0], ['2026-12-20', 0]] as const) {
       expect(buildImportantReservationsEmail(config(), [event], today).total).toBe(total);
     }
-    expect(buildImportantReservationsEmail({ ...config(), leadDays: 0 }, [event], '2026-12-19').total).toBe(0);
-    expect(buildImportantReservationsEmail({ ...config(), leadDays: 0 }, [event], '2026-12-20').total).toBe(1);
   });
   it('migrates saved ranges while preserving recipients, enablement, time and selected fields', () => {
     const { leadDays, ...common } = config();

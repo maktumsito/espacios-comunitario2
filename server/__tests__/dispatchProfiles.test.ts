@@ -11,6 +11,19 @@ const makeConfig = (): GmailDispatchConfig => ({
 });
 
 describe('independent Gmail dispatch profiles', () => {
+  it('labels Friday reminders using their real lead time', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+    try {
+      const message = buildDispatchProfileEmail(
+        { ...makeConfig(), dispatchFilterMode: 'solo_importantes' },
+        ['2026-12-06', '2026-12-09'], [], [], 'Avisos',
+      );
+      expect(message.html).toContain('EN 2 DÍAS');
+      expect(message.html).toContain('EN 5 DÍAS');
+      expect(message.text).toContain('EN 5 DÍAS');
+    } finally { vi.useRealTimers(); }
+  });
   it('backs off a failed profile without blocking a different due profile', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

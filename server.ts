@@ -392,7 +392,7 @@ async function executeDispatchProfile(config: any, profileId: string, force = fa
     const schedule = normalizeWeekendSchedule(config?.schedule);
 
     const importantReminders = config?.dispatchFilterMode === 'solo_importantes';
-    const reminderDue = schedule.enabled && santiago.timeFormatted >= schedule.horaEnvio
+    const reminderDue = schedule.enabled && importantReminderDates(santiago.dateStr).length > 0 && santiago.timeFormatted >= schedule.horaEnvio
       && schedule.ultimaFechaDespacho !== santiago.dateStr;
     if (!force && !(importantReminders ? reminderDue : isWeekendDispatchDue(schedule))) {
       return { success: false, skipped: true, message: 'Despacho desactivado, fuera de los días u hora configurados, o ya enviado hoy.' };

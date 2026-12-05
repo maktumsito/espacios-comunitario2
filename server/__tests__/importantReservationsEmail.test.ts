@@ -12,7 +12,7 @@ function setup() {
   const deps = {
     readConfig: vi.fn(async () => saved), writeConfig: vi.fn(async value => { saved = value; }),
     readState: vi.fn(async () => state), writeState: vi.fn(async value => { state = value; }),
-    reservations: vi.fn<ImportantEmailDependencies['reservations']>(async () => [{ id: 'event', fecha: '2026-12-04', horaInicio: '09:00', horaFin: '10:00', espacio: 'Sala', responsable: 'Ana', tipoActividad: 'Taller', descripcion: 'Actividad', importante: 'Sí', actividadRecurrente: 'No' } as Reservation]),
+    reservations: vi.fn<ImportantEmailDependencies['reservations']>(async () => [{ id: 'event', fecha: '2026-12-05', horaInicio: '09:00', horaFin: '10:00', espacio: 'Sala', responsable: 'Ana', tipoActividad: 'Taller', descripcion: 'Actividad', importante: 'Sí', actividadRecurrente: 'No' } as Reservation]),
     send: vi.fn<ImportantEmailDependencies['send']>(async () => ({ success: true })),
     now: () => new Date('2026-12-04T11:30:00Z')
   };
@@ -29,7 +29,7 @@ describe('important reservations scheduler', () => {
     expect(deps.send).toHaveBeenCalledTimes(1);
     expect(deps.send.mock.calls[0][0]).toEqual(expect.objectContaining({ purpose: 'automated_important_reservations', bodyText: expect.stringContaining('Actividad') }));
     expect(deps.send.mock.calls[0][0]).not.toHaveProperty('attachments');
-    expect(deps.reservations).toHaveBeenCalledWith({ from: '2026-12-04', to: '2026-12-11' });
+    expect(deps.reservations).toHaveBeenCalledWith({ from: '2026-12-05', to: '2026-12-09' });
     expect(deps.writeState).toHaveBeenCalledWith({ lastDispatchDate: '2026-12-04', lastSentAt: '2026-12-04T11:30:00.000Z' });
   });
   it('skips empty reminders without claiming delivery or marking the day sent', async () => {
@@ -40,24 +40,26 @@ describe('important reservations scheduler', () => {
     expect(deps.writeState).not.toHaveBeenCalled();
     expect((await service.check()).success).toBe(true);
   });
-  it('repeats daily across the weekend through the event date and then stops', async () => {
+  it('sends Thursday and Friday for a Sunday event and skips the weekend', async () => {
     const { deps, service, config } = setup();
     const [event] = await deps.reservations({ from: '2026-12-04', to: '2026-12-06' });
     deps.reservations.mockClear();
     deps.reservations.mockResolvedValue([{ ...event, fecha: '2026-12-06' }]);
     await service.save({ ...config, leadDays: 2 });
-    let current = new Date('2026-12-03T11:30:00Z');
+    let current = new Date('2026-12-02T11:30:00Z');
     deps.now = () => current;
     expect((await service.check()).skipped).toBe(true);
-    for (const day of ['04', '05', '06']) {
+    for (const day of ['03', '04']) {
       current = new Date(`2026-12-${day}T11:30:00Z`);
       expect((await service.check()).success).toBe(true);
       expect((await service.check()).skipped).toBe(true);
     }
-    current = new Date('2026-12-07T11:30:00Z');
-    expect((await service.check()).skipped).toBe(true);
-    expect(deps.send).toHaveBeenCalledTimes(3);
-    expect(deps.writeState).toHaveBeenCalledTimes(3);
+    for (const day of ['05', '06', '07']) {
+      current = new Date(`2026-12-${day}T11:30:00Z`);
+      expect((await service.check()).skipped).toBe(true);
+    }
+    expect(deps.send).toHaveBeenCalledTimes(2);
+    expect(deps.writeState).toHaveBeenCalledTimes(2);
   });
   it('migrates fixed saved settings and reports the new default explicitly', async () => {
     const { deps, service, config } = setup();
@@ -65,7 +67,7 @@ describe('important reservations scheduler', () => {
     deps.readConfig.mockResolvedValueOnce({ ...common, daysOfWeek: [5], range: { mode: 'fixed', from: '2020-01-01', to: '2020-02-01' } } as any);
     const loaded = await service.load();
     expect(loaded.config).toEqual(config);
-    expect(loaded.migrationNotice).toContain('7 días');
+    expect(loaded.migrationNotice).toContain('viernes');
     expect(deps.writeConfig).not.toHaveBeenCalled();
   });
   it('retries failed delivery and never marks failures as sent', async () => {
