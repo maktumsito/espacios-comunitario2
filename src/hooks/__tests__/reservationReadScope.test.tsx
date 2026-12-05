@@ -78,3 +78,16 @@ it('keeps local write events inside the reader scope and removes reservations mo
   })));
   expect(result.current.reservations).toEqual([]);
 });
+
+it('revokes coverage on cache or error until the current scope confirms again', () => {
+  const { result } = renderHook(() => useReservationsState({ dateRange: october }));
+  act(() => mock.listeners[0].next([], true, false));
+  expect(result.current.isReadScopeReady).toBe(true);
+  act(() => mock.listeners[0].next([], false, true));
+  expect(result.current.isReadScopeReady).toBe(false);
+  act(() => mock.listeners[0].next([], true, false));
+  act(() => mock.listeners[0].error(new Error('offline')));
+  expect(result.current.isReadScopeReady).toBe(false);
+  act(() => mock.listeners[0].next([], true, false));
+  expect(result.current.isReadScopeReady).toBe(true);
+});

@@ -36,6 +36,16 @@ export function getPrevDayIsoString(dateStr: string): string | null {
   return shiftIsoDay(dateStr, -1, prevDayCache);
 }
 
+export function buildReservationIdIndex(
+  reservations: readonly Reservation[]
+): ReadonlyMap<string, Reservation> {
+  const index = new Map<string, Reservation>();
+  for (const reservation of reservations) {
+    if (reservation?.id) index.set(reservation.id, reservation);
+  }
+  return index;
+}
+
 /**
  * Builds an in-memory hash map index grouping reservations by date string (YYYY-MM-DD),
  * with each day's reservations pre-sorted chronologically by start time.

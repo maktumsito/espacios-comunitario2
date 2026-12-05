@@ -54,6 +54,7 @@ import { dataRequest } from '../firebase/gateway';
 import { isReservationActiveForAvailability } from '../utils/conflictDetector';
 
 import type { SeriesItemSlot } from '../hooks/useReservationSaveHandler';
+import type { ReservationDateRange } from '../utils/reservationReadScope';
 
 interface ReservationModalProps {
   draftMode?: boolean;
@@ -76,6 +77,8 @@ interface ReservationModalProps {
   isDuplicating?: boolean;
   onDuplicateReservation?: (reserva: Reservation) => void;
   allReservations: Reservation[];
+  confirmedAgendaRange?: ReservationDateRange | null;
+  areSpaceBlocksReady?: boolean;
   availableSpaces?: SpaceInfo[];
   availableLoanTypes?: LoanType[];
   availableActivityTypes?: ActivityTypeItem[];
@@ -106,6 +109,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   isDuplicating = false,
   onDuplicateReservation,
   allReservations,
+  confirmedAgendaRange,
+  areSpaceBlocksReady = true,
   availableSpaces: spaceCatalog = SPACES_LIST,
   availableLoanTypes = DEFAULT_LOAN_TYPES,
   availableActivityTypes,
@@ -1091,6 +1096,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     handleAutoFixAllDatesWithConflicts,
     handleFindNextAvailableSlot,
     handleApplyRecommendation,
+    reservationsById,
+    availability,
     reviewSlots: proposedReviewSlots,
     candidateConflictDates
   } = useReservationConflictResolution({
@@ -1100,6 +1107,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     conflictReviewFrom: isEditingRecurring ? getSeriesEditStartDate(updateScope, editingReservation!.fecha, editToday) : undefined,
     formData,
     allReservations,
+    confirmedAgendaRange: isOpen ? confirmedAgendaRange : undefined,
     excludeReservationIds,
     excludeSeriesId,
     availableSpaces,
@@ -1128,11 +1136,15 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     setSingleSecondSpace,
     setDateSchedules
   });
+  const availabilityReady = availability.isReady && areSpaceBlocksReady;
+  const availabilityMessage = availability.hasError
+    ? 'No se pudo confirmar la disponibilidad para las fechas propuestas.'
+    : 'Confirmando disponibilidad para las fechas propuestas…';
   const skipOccupiedDates = isEditingRecurring && !isDuplicating && updateScope !== 'single';
-  const recurringAvailability = useMemo(() => skipOccupiedDates
-    ? availableRecurringEditSlots(proposedReviewSlots, allReservations, excludeReservationIds, spaceBlocks)
+  const recurringAvailability = useMemo(() => skipOccupiedDates && availabilityReady
+    ? availableRecurringEditSlots(proposedReviewSlots, availability.reservations, excludeReservationIds, spaceBlocks, reservationsById)
     : { slots: proposedReviewSlots, omittedDates: [] as string[] },
-  [skipOccupiedDates, proposedReviewSlots, allReservations, excludeReservationIds, spaceBlocks]);
+  [skipOccupiedDates, availabilityReady, proposedReviewSlots, availability.reservations, excludeReservationIds, spaceBlocks, reservationsById]);
   const reviewSlots = recurringAvailability.slots;
   const blockingConflicts = skipOccupiedDates ? [] : conflicts;
   const blockingConflictDates = skipOccupiedDates ? [] : candidateConflictDates;
@@ -1166,7 +1178,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   } = useReservationModalValidation({
     preserveExistingSchedule: isEditingRecurring && updateScope !== 'single' && Boolean(initialFormBaseline && initialFormBaseline.schedule === scheduleFingerprint),
     reviewSlots,
-    allReservations,
+    allReservations: availability.reservations,
+    reservationsById,
     equipmentList: effectiveEquipment,
     allowBirthdayLimitOverride,
     isManagerUser,
@@ -1240,6 +1253,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   }, [formData, enableSingleSecondSpace, singleSecondSpace, singleSecondStartTime, singleSecondEndTime]);
 
   const handleConfirmSaveFromConflictModal = (overrideAllowed: boolean, payload?: ConflictSavePayload) => {
+    if (!availabilityReady) return;
     if (overrideAllowed) {
       setAllowConflictOverride(true);
     }
@@ -1343,7 +1357,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     daySchedules,
     spaceBlocks,
     availableSpaces,
-    allReservations,
+    allReservations: availability.reservations,
+    reservationsById,
     excludeReservationIds,
     excludeSeriesId,
     allowConflictOverride,
@@ -1481,6 +1496,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   };
 
   const advanceWizard = () => {
+    if (wizardStep === 2 && !availabilityReady) return;
     const validators = [validateStep1WithFocus, validateStep2WithFocus, validateStep3WithFocus, validateStep4WithFocus];
     if (!validators[wizardStep - 1]?.(true)) return;
     if (wizardStep === 3 && !showResourcesStep) {
@@ -1500,6 +1516,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       advanceWizard();
       return;
     }
+    if (!availabilityReady) return;
     if (replacementSource) {
       if (!formData.motivoReemplazo?.trim()) {
         showFormFeedback('Indica el motivo del reemplazo.');
@@ -1790,7 +1807,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             formData={formData}
             setFormData={setFormData}
             availableSpaces={availableSpaces}
-            allReservations={allReservations}
+            allReservations={availability.reservations}
+            availabilityReady={availabilityReady}
             spaceBlocks={spaceBlocks}
             editingReservation={editingReservation}
             isDuplicating={isDuplicating}
@@ -1907,7 +1925,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
           />
 
           {/* Paso 4: Recursos y Documentación */}
-          <ReservationStep4ResourcesDocs
+          {availabilityReady && <ReservationStep4ResourcesDocs
             cakes={municipal && cakeDates.length > 0 && (
               <ReservationCakePicker
                 dates={cakeDates}
@@ -1926,14 +1944,14 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             formData={formData}
             setFormData={setFormData}
             effectiveEquipment={effectiveEquipment}
-            allReservations={allReservations}
+            allReservations={availability.reservations}
             editingReservation={editingReservation}
             descargarCartaAlCrear={descargarCartaAlCrear}
             setDescargarCartaAlCrear={setDescargarCartaAlCrear}
             setShowCommitmentLetterModal={setShowCommitmentLetterModal}
             effectiveFormDataForLetter={effectiveFormDataForLetter}
             effectiveSeriesSlotsForLetter={effectiveSeriesSlotsForLetter}
-          />
+          />}
 
           {/* Paso 5: Resumen y Confirmación */}
           {(!isWizardMode || wizardStep === 5) && (requestedCakes > 0 || previousCakes > 0) && (
@@ -2013,6 +2031,12 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
           </div>
           <div className="shrink-0 space-y-3 border-t border-slate-200 bg-slate-50/70 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-7">
+          {!availabilityReady && (
+            <div role="status" className="flex items-center gap-3 text-sm text-slate-700">
+              <span>{availabilityMessage}</span>
+              {availability.hasError && <button type="button" className="font-semibold underline" onClick={availability.retry}>Reintentar</button>}
+            </div>
+          )}
           {/* Non-blocking Form Feedback Banner (D4 & D9) */}
           {formFeedback && (
             <div
@@ -2057,7 +2081,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             isAutosaving={isAutosaving}
             autosaveLastSavedAt={autosaveLastSavedAt}
             hasUnsavedChanges={hasUnsavedChanges}
-            disabledSubmitReason={disabledSubmitReason}
+            disabledSubmitReason={availabilityReady ? disabledSubmitReason : availabilityMessage}
             formData={formData}
             setFormData={setFormData}
             setDescargarCartaAlCrear={setDescargarCartaAlCrear}
@@ -2069,7 +2093,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             onPreviousStep={() => goToWizardStep(wizardStep === 5 && !showResourcesStep
               ? 3 : ([1, 1, 2, 3, 4] as const)[wizardStep - 1])}
             onClose={() => { if (!isSubmittingRef.current) onClose(); }}
-            isFormSubmitDisabled={isFormSubmitDisabled || isEditingLoading || (!availableSpaces.length && !isEditingExisting)}
+            isFormSubmitDisabled={isFormSubmitDisabled || isEditingLoading || !availabilityReady || (!availableSpaces.length && !isEditingExisting)}
             isEditingExisting={isEditingExisting}
             conflicts={blockingConflicts}
             candidateConflictDates={blockingConflictDates}
@@ -2096,7 +2120,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
       {/* Sub-modals & Overlays (Conflict resolution, Commitment letter, Deletion confirmation) */}
       <ReservationModalDialogs
-        showConflictDialog={showConflictDialog && !replacementSource}
+        showConflictDialog={showConflictDialog && !replacementSource && availabilityReady}
         setShowConflictDialog={setShowConflictDialog}
         handleConfirmSaveFromConflictModal={handleConfirmSaveFromConflictModal}
         bookingMode={bookingMode}
@@ -2114,7 +2138,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
         daySchedules={daySchedules}
         useCustomSchedulesPerDay={useCustomSchedulesPerDay}
         availableSpaces={availableSpaces}
-        allReservations={allReservations}
+        allReservations={availability.reservations}
         excludeReservationIds={excludeReservationIds}
         excludeSeriesId={excludeSeriesId}
         allowConflictOverride={allowConflictOverride}

@@ -422,8 +422,8 @@ export const onSnapshot = ((ref: any, ...args: any[]) => {
 }) as any;
 
 let dataViewPoller: DataViewPoller | undefined;
-export function retryDataViews() {
-  return dataViewPoller?.forceRetry('reservas') ?? false;
+export function retryDataViews(path = 'reservas') {
+  return dataViewPoller?.forceRetry(path) ?? false;
 }
 function getDataViewPoller() {
   if (dataViewPoller) return dataViewPoller;

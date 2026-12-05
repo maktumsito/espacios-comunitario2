@@ -1235,6 +1235,31 @@ export async function queryReservationsByDateRange(
   return results.sort(compareReservationsByDate);
 }
 
+/** Confirm only the dates needed to check a proposed booking or series. */
+export async function queryReservationsByDates(dates: readonly string[]): Promise<Reservation[]> {
+  const uniqueDates = [...new Set(dates)];
+  if (!uniqueDates.length) return [];
+  const reservations = collection(getDb(), COLLECTION_NAME);
+  const batches = [];
+  for (let index = 0; index < uniqueDates.length; index += 30) {
+    batches.push(getDocs(query(reservations, where('fecha', 'in', uniqueDates.slice(index, index + 30)))));
+  }
+  const snapshots = await Promise.all(batches);
+  const rows: Reservation[] = [];
+  for (const snapshot of snapshots) {
+    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+      throw new Error('No se pudo confirmar la disponibilidad para las fechas propuestas.');
+    }
+    snapshot.forEach(docSnap => {
+      const data = docSnap.data();
+      if (isServerRestoration(data)) unrecordDeletedId(docSnap.id);
+      if (isReservationExplicitlyDeleted(data, getDeletedIds())) return;
+      rows.push(normalizeReservationFromFirestore(docSnap.id, data));
+    });
+  }
+  return rows.sort(compareReservationsByDate);
+}
+
 /**
  * Queries all occurrences of a recurring series by its canonical series ID.
  * Optionally filters for occurrences on or after a given date ("esta y las siguientes").
@@ -1250,6 +1275,9 @@ export async function queryReservationsBySeries(
     getDocs(query(reservasCol, where('serieRecurrente', '==', seriesId))),
     getDocs(query(reservasCol, where('recurrenteId', '==', seriesId)))
   ]);
+  if (snapshots.some(snapshot => snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) {
+    throw new Error('No se pudieron confirmar todas las sesiones de la serie.');
+  }
   const results: Reservation[] = [];
   const seen = new Set<string>();
   snapshots.forEach(snapshot => snapshot.forEach(docSnap => {

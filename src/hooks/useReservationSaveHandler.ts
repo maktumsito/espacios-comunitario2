@@ -1,4 +1,5 @@
 import { availableRecurringEditSlots } from '../utils/recurringAvailability';
+import { buildReservationIdIndex } from '../utils/reservationIndex';
 import type { AdditionalSpaceSlot } from '../types';
 import { toast } from 'sonner';
 import { MutableRefObject, useRef } from 'react';
@@ -110,6 +111,7 @@ interface UseReservationSaveHandlerProps {
   spaceBlocks: readonly SpaceBlock[] | SpaceBlock[];
   availableSpaces: SpaceInfo[];
   allReservations: Reservation[];
+  reservationsById?: ReadonlyMap<string, Reservation>;
   excludeReservationIds: string[];
   excludeSeriesId?: string;
   allowConflictOverride: boolean;
@@ -196,6 +198,7 @@ export function useReservationSaveHandler({
   spaceBlocks,
   availableSpaces,
   allReservations,
+  reservationsById,
   excludeReservationIds,
   excludeSeriesId,
   allowConflictOverride,
@@ -503,8 +506,9 @@ export function useReservationSaveHandler({
     });
     if (!plannedSlots.length) { abortWithFeedback('No hay sesiones dentro del alcance seleccionado.'); return; }
     const skipOccupiedDates = isEditingRecurring && !isDuplicating && updateScope !== 'single';
+    const currentById = reservationsById ?? buildReservationIdIndex(allReservations);
     const availability = skipOccupiedDates
-      ? availableRecurringEditSlots(plannedSlots, allReservations, excludeReservationIds, spaceBlocks)
+      ? availableRecurringEditSlots(plannedSlots, allReservations, excludeReservationIds, spaceBlocks, currentById)
       : { slots: plannedSlots, omittedDates: [] as string[] };
     const omittedDates = new Set(availability.omittedDates);
     plannedSlots = availability.slots;
@@ -513,13 +517,13 @@ export function useReservationSaveHandler({
       return;
     }
     if (omittedDates.size) finalDates = finalDates.filter(date => !omittedDates.has(date));
-    const effectiveExcludedIds = excludeReservationIds.filter(id => !omittedDates.has(allReservations.find(row => row.id === id)?.fecha || ''));
+    const effectiveExcludedIds = excludeReservationIds.filter(id => !omittedDates.has(currentById.get(id)?.fecha || ''));
 
     for (const slot of plannedSlots) {
       if (!slot.espacio) { abortWithFeedback(`Selecciona un espacio para el ${formatDateDDMMYYYY(slot.fecha)}.`); return; }
       const timing = validateTimeRange(slot.horaInicio,slot.horaFin,Boolean(slot.terminaDiaSiguiente));
       if (!timing.isValid) { abortWithFeedback(`Horario inválido el ${formatDateDDMMYYYY(slot.fecha)}: ${timing.error}`); return; }
-      const original = allReservations.find(r=>r.id===slot.sourceId);
+      const original = slot.sourceId ? currentById.get(slot.sourceId) : undefined;
       const sameAuthorizedHours = original &&
         original.horaInicio === slot.horaInicio &&
         original.horaFin === slot.horaFin &&
@@ -533,10 +537,11 @@ export function useReservationSaveHandler({
     const changedScheduleCandidates = validationCandidates.filter((candidate, index) => {
       if (isDuplicating || !editingReservation) return true;
       const sourceId = plannedSlots[index]?.sourceId;
-      const original = sourceId ? allReservations.find(r => r.id === sourceId) : undefined;
+      const original = sourceId ? currentById.get(sourceId) : undefined;
       return !original || !isReservationActiveForAvailability(original) || !sameScheduleSlot(original, candidate);
     });
-    const unchangedScheduleCandidates = validationCandidates.filter(c => !changedScheduleCandidates.includes(c));
+    const changedCandidates = new Set(changedScheduleCandidates);
+    const unchangedScheduleCandidates = validationCandidates.filter(candidate => !changedCandidates.has(candidate));
     const blocks = findMaintenanceBlockConflicts(changedScheduleCandidates,spaceBlocks);
     if (blocks.length) { abortWithFeedback(formatBlockConflictMessage(blocks[0])); return; }
 
@@ -789,6 +794,7 @@ export function useReservationSaveHandler({
             abortWithFeedback('No se encontraron reservas activas para actualizar en la serie seleccionada.');
             return;
           }
+          const affectedById = buildReservationIdIndex(cleanAffected);
 
           const seriesId =
             editingReservation.serieRecurrente ||
@@ -857,14 +863,14 @@ export function useReservationSaveHandler({
           for (let sIdx = 0; sIdx < targetSlots.length; sIdx++) {
             const slot = targetSlots[sIdx];
             const key = `${slot.fecha}_${slot.espacio.trim().toUpperCase()}`;
-            let match = slot.sourceId ? cleanAffected.find(r=>r.id===slot.sourceId) : undefined;
+            let match = slot.sourceId ? affectedById.get(slot.sourceId) : undefined;
             if (!match) match = existingByDateAndSpace.get(key)?.find((r) => !usedExistingIds.has(r.id) && r.horaInicio===slot.horaInicio && r.horaFin===slot.horaFin);
             if (!match) match = existingByDateAndSpace.get(key)?.find((r) => !usedExistingIds.has(r.id));
             if (!match) {
               match = existingByDateOnly.get(slot.fecha)?.find((r) => !usedExistingIds.has(r.id));
             }
             if (!match && isConvertingToSeries && !originalDateRetained && !usedExistingIds.has(editingReservation.id)) {
-              match = cleanAffected.find(reservation => reservation.id === editingReservation.id);
+              match = affectedById.get(editingReservation.id);
             }
 
             const slotEquip = effectiveFormData.equipamientoSolicitado
@@ -1016,18 +1022,17 @@ export function useReservationSaveHandler({
 
           const knownSeries = allReservations.filter(r=>(r.serieRecurrente||r.recurrenteId)===seriesId && r.estado!=='eliminada');
           const removedIds = new Set(idsToDelete);
-          const oldIndices = new Map(cleanAffected.map(r=>[r.id,r.indiceEnSerie]));
           let nextIndex = Math.max(0,...knownSeries.map(r=>r.indiceEnSerie||0));
           const totalSeriesCount = new Set([...knownSeries.filter(r=>!removedIds.has(r.id)).map(r=>r.id),...updatedList.map(r=>r.id)]).size;
-          const seriesMembershipUnchanged = !isConvertingToSeries && idsToDelete.length === 0 && updatedList.length === cleanAffected.length && updatedList.every(item => cleanAffected.some(old => old.id === item.id));
+          const seriesMembershipUnchanged = !isConvertingToSeries && idsToDelete.length === 0 && updatedList.length === cleanAffected.length && updatedList.every(item => affectedById.has(item.id));
           updatedList.forEach(r=>{
             if (draftMode) {
               r.cartaCompromisoAdjunta = effectiveFormData.cartaCompromisoAdjunta;
               r.descargarCartaAlCrear = finalReserva.descargarCartaAlCrear;
             }
-            r.indiceEnSerie = oldIndices.get(r.id) || ++nextIndex;
+            const existing = affectedById.get(r.id);
+            r.indiceEnSerie = existing?.indiceEnSerie || ++nextIndex;
             r.totalEnSerie = totalSeriesCount || updatedList.length;
-            const existing=cleanAffected.find(old=>old.id===r.id);
             if (existing && initialFormData && !draftMode) {
               const changed=applyChangedSeriesFields(existing,effectiveFormData,initialFormData);
               for (const field of ['tipoActividad','unidadMunicipal','descripcion','responsable','telefonoContacto','emailContacto','tipoPrestamo','cantidadParticipantes','equipamientoSolicitado','montaje','importante','comentarios','rut','domicilio','requiereCartaCompromiso','cartaCompromisoAdjunta','realizada'] as const) (r as any)[field]=changed[field];
@@ -1049,7 +1054,7 @@ export function useReservationSaveHandler({
             }
           });
           for (const row of updatedList) {
-            const old = cleanAffected.find(item => item.id === row.id);
+            const old = affectedById.get(row.id);
             row.cantidadTortas = cakeQuantity(row.tipoActividad, row.fecha, old?.cantidadTortas);
           }
           for (const [date, quantity] of Object.entries(cakeOverrides)) {
@@ -1072,7 +1077,7 @@ export function useReservationSaveHandler({
               sourceReservationId: editingReservation.id,
               updatedReservations: updatedList,
               affectedIds: cleanAffected.map((r) => r.id),
-              addedIds: updatedList.filter(r=>!cleanAffected.some(old=>old.id===r.id)).map(r=>r.id),
+              addedIds: updatedList.filter(r=>!affectedById.has(r.id)).map(r=>r.id),
               expectedVersions: Object.fromEntries([...cleanAffected,editingReservation].map(r=>[r.id,r.version||0])),
               deletedIds: idsToDelete.length > 0 ? idsToDelete : undefined,
               description: isConvertingToSeries

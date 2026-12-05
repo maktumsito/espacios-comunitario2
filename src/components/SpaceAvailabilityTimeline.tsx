@@ -3,8 +3,9 @@ import React, { useMemo } from 'react';
 import { Clock, CheckCircle2, AlertTriangle, Sparkles, Hammer } from 'lucide-react';
 import { Reservation, SpaceBlock } from '../types';
 import { normalizeSpaceName } from '../data/spacesData';
-import { timeToMinutes, formatMinutesToTime } from '../utils/conflictDetector';
+import { checkSingleConflict, doSpacesConflict, findMaintenanceBlockConflicts, formatMinutesToTime, getTimeIntervalsForReservation, isReservationActiveForAvailability, timeToMinutes } from '../utils/conflictDetector';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { getPrevDayIsoString } from '../utils/reservationIndex';
 
 interface SpaceAvailabilityTimelineProps {
   space: string;
@@ -58,31 +59,22 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
   const dayReservations = useMemo<OccupiedSlot[]>(() => {
     if (!space || !date) return [];
     const targetNorm = normalizeSpaceName(space);
+    const previousDate = getPrevDayIsoString(date);
 
     const normalReservations: OccupiedSlot[] = allReservations
-      .filter((r) => {
-        if (excludeReservationId && r.id === excludeReservationId) return false;
-        if (r.fecha !== date) return false;
-        if (r.estado === 'cancelada' || r.estado === 'rechazada' || (r as any).eliminada === true) return false;
-        const rParts = (r.espacio || '').split(/[+/]/).map((s) => normalizeSpaceName(s.trim())).filter(Boolean);
-        const tParts = (space || '').split(/[+/]/).map((s) => normalizeSpaceName(s.trim())).filter(Boolean);
-        const overlapsSpace = rParts.length > 0 && tParts.length > 0
-          ? rParts.some((rp) => tParts.includes(rp))
-          : normalizeSpaceName(r.espacio) === targetNorm;
-        if (!overlapsSpace) return false;
-        return true;
-      })
-      .map((r) => ({
+      .filter(r => (r.fecha === date || r.fecha === previousDate) && r.id !== excludeReservationId &&
+        isReservationActiveForAvailability(r) && doSpacesConflict(r.espacio, space))
+      .flatMap(r => getTimeIntervalsForReservation(r).filter(interval => interval.date === date).map(interval => ({
         id: r.id,
-        horaInicio: r.horaInicio,
-        horaFin: r.horaFin,
-        startMin: timeToMinutes(r.horaInicio),
-        endMin: timeToMinutes(r.horaFin),
+        horaInicio: formatMinutesToTime(interval.startMin),
+        horaFin: formatMinutesToTime(interval.endMin),
+        startMin: interval.startMin,
+        endMin: interval.endMin,
         descripcion: r.descripcion,
         tipoActividad: r.tipoActividad,
         responsable: r.responsable,
         isBlock: false
-      }));
+      })));
 
     // Add maintenance space blocks that overlap this date and space
     const blockSlots: OccupiedSlot[] = spaceBlocks
@@ -123,11 +115,13 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
   // Determine if there is an active conflict with the selected range
   const activeConflict = useMemo(() => {
     if (selEndMin <= selStartMin) return null;
-    return dayReservations.find((res) => {
-      // Overlap condition: start < res.end && end > res.start
-      return selStartMin < res.endMin && selEndMin > res.startMin;
-    });
-  }, [dayReservations, selStartMin, selEndMin]);
+    const candidate = { fecha: date, espacio: space, horaInicio: currentStartTime, horaFin: currentEndTime, terminaDiaSiguiente };
+    const block = findMaintenanceBlockConflicts([candidate], spaceBlocks)[0]?.block;
+    if (block) return { isBlock: true, horaInicio: block.horaInicio || '08:00', horaFin: block.horaFin || '22:30', descripcion: block.descripcion || block.motivo };
+    const reservation = checkSingleConflict(candidate, allReservations, excludeReservationId)[0];
+    if (reservation) return { isBlock: false, horaInicio: reservation.horaInicio, horaFin: reservation.horaFin, tipoActividad: reservation.tipoActividad };
+    return null;
+  }, [allReservations, currentEndTime, currentStartTime, date, excludeReservationId, selEndMin, selStartMin, space, spaceBlocks, terminaDiaSiguiente]);
 
   // Calculate free gap intervals during operational hours (sugerencias desde las 08:30 horario regular)
   const freeSlots = useMemo<FreeSlot[]>(() => {

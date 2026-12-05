@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CalendarView } from '../CalendarView';
+import type { Reservation, SpaceBlock } from '../../types';
+import * as holidayUtils from '../../utils/holidayUtils';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 it('reports month navigation to the subscription owner and preserves historical loading for editors', () => {
   const onMonth = vi.fn(), onHistory = vi.fn().mockResolvedValue([]);
   render(<CalendarView reservations={[]} selectedDate={new Date(2025, 9, 7)}
@@ -29,4 +35,58 @@ it('shares the selected day with other agenda presentations without navigating a
   expect(selected.mock.calls[0][0]).toEqual(new Date(2026, 9, 19));
   expect(navigate).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Día 19 octubre 2026: 0 actividades' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('reuses the loaded month when selection changes and includes both edges of a maintenance block', () => {
+  const holidayLookup = vi.spyOn(holidayUtils, 'getChileanHolidayInfo');
+  const onHistory = vi.fn().mockResolvedValue([]);
+  const reservations: Reservation[] = [];
+  const onSelectReservation = vi.fn();
+  const onNewReservationForDate = vi.fn();
+  const block: SpaceBlock = {
+    id: 'maintenance',
+    espacio: 'AUDITORIO',
+    fechaInicio: '2025-09-30',
+    fechaFin: '2025-11-01',
+    todoElDia: true,
+    motivo: 'Mantención',
+    descripcion: '',
+    activo: true,
+    createdAt: '2025-09-01T00:00:00Z',
+  };
+  const blockTitle = 'Bloqueado por Mantención: AUDITORIO (Todo el día)';
+
+  function ControlledCalendar({ blocks }: { blocks: SpaceBlock[] }) {
+    const [date, setDate] = useState(() => new Date(2025, 9, 10));
+    return <CalendarView reservations={reservations} selectedDate={date} spaceBlocks={blocks}
+      onSelectedDateChange={setDate} onVisibleMonthChange={setDate} onLoadHistoricalMonth={onHistory}
+      onSelectReservation={onSelectReservation} onNewReservationForDate={onNewReservationForDate} />;
+  }
+
+  const { rerender } = render(<ControlledCalendar blocks={[block]} />);
+  expect(holidayLookup).toHaveBeenCalledWith('2025-10-05');
+  holidayLookup.mockClear();
+
+  fireEvent.click(screen.getByRole('button', { name: /^Día 11 octubre 2025:/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Día 13 octubre 2025:/ }));
+
+  expect(holidayLookup).not.toHaveBeenCalledWith('2025-10-05');
+  expect(onHistory).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: /^Día 10 octubre 2025:/ }).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByRole('button', { name: /^Día 13 octubre 2025:/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText(/Programación del lunes, 13 de octubre 2025/i)).toBeTruthy();
+
+  const blockedDates = screen.getAllByTitle(blockTitle).map(element =>
+    element.closest('[role="gridcell"]')?.getAttribute('data-calendar-date')
+  );
+  expect(blockedDates).toHaveLength(33);
+  expect(blockedDates[0]).toBe('2025-09-30');
+  expect(blockedDates.at(-1)).toBe('2025-11-01');
+
+  rerender(<ControlledCalendar blocks={[{ ...block, activo: false }]} />);
+  expect(screen.queryAllByTitle(blockTitle)).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Mes siguiente' }));
+  expect(screen.getByRole('button', { name: /^Día 13 noviembre 2025:/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(onHistory).toHaveBeenLastCalledWith(2025, 11);
 });

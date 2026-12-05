@@ -16,9 +16,11 @@ it('bounds the reader calendar to visible weeks and includes the preceding overn
   });
 });
 
-it('uses actual write permissions, including create-only and delete-only accounts', () => {
+it('applies the same calendar scope to create-only, edit-only, and delete-only accounts', () => {
   for (const flag of ['canCreateReservations', 'canEditReservations', 'canDeleteReservations']) {
-    expect(getReservationReadScope({ ...reader, [flag]: true }, 'calendar', date, INITIAL_FILTERS)).toBeUndefined();
+    expect(getReservationReadScope({ ...reader, [flag]: true }, 'calendar', date, INITIAL_FILTERS)).toEqual({
+      startDate: '2026-09-27', endDate: '2026-11-01',
+    });
   }
   expect(getReservationReadScope({ ...reader, isMasterAdmin: true }, 'daily', date, INITIAL_FILTERS)).toEqual({startDate:'2026-10-06',endDate:'2026-10-07'});
 });
@@ -41,5 +43,5 @@ it('keeps general views, exports, unbounded filters and global search complete',
 it('includes an explicitly requested range beyond the visible month', () => {
   expect(getReservationReadScope(reader, 'daily', date, {
     ...INITIAL_FILTERS, fechaDesde: '2026-01-01', fechaHasta: '2026-12-31', search: 'taller',
-  })).toEqual({ startDate: '2026-01-01', endDate: '2026-12-31' });
+  })).toEqual({ startDate: '2025-12-31', endDate: '2026-12-31' });
 });

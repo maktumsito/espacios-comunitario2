@@ -3,6 +3,7 @@ import { getChileLocalDateString } from './dateUtils';
 import { isReservationActiveForAvailability } from './conflictDetector';
 
 export const REPLACEMENT_REMINDER_DAYS = 3;
+export const MAX_REPLACEMENT_REMINDER_DAYS = 30;
 
 export function replacementReminderKey(r: Reservation): string {
   return JSON.stringify([r.id, r.reemplazaReservaId, r.fecha, r.horaInicio, r.horaFin, r.espacio, r.descripcion, r.motivoReemplazo, r.diasAvisoReemplazo ?? REPLACEMENT_REMINDER_DAYS]);
@@ -22,7 +23,7 @@ export function getDueReplacementReminders(reservations: Reservation[], today = 
   return reservations.filter(r => {
     if (!r.reemplazaReservaId || !isReservationActiveForAvailability(r) || r.fecha < today) return false;
     const daysAhead = typeof r.diasAvisoReemplazo === 'number' && Number.isFinite(r.diasAvisoReemplazo)
-      ? Math.max(1, Math.min(30, Math.round(r.diasAvisoReemplazo)))
+      ? Math.max(1, Math.min(MAX_REPLACEMENT_REMINDER_DAYS, Math.round(r.diasAvisoReemplazo)))
       : REPLACEMENT_REMINDER_DAYS;
     const end = new Date(start + daysAhead * 86400000).toISOString().slice(0, 10);
     if (r.fecha > end) return false;

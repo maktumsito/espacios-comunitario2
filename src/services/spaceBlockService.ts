@@ -57,16 +57,17 @@ export function setLocalCachedBlocks(blocks: SpaceBlock[]): void {
  * Subscribe to all space blocks in real time from Firestore
  */
 export function subscribeToSpaceBlocks(
-  onUpdate: (blocks: SpaceBlock[]) => void,
+  onUpdate: (blocks: SpaceBlock[], serverConfirmed: boolean) => void,
   onError?: (err: any) => void,
   startDate?: string,
 ): Unsubscribe {
   // Emit initial local cache immediately
   const initial = getLocalCachedBlocks().filter(block => !startDate || block.fechaFin >= startDate);
-  onUpdate(initial);
+  onUpdate(initial, false);
 
   const db = getDb();
   if (!db) {
+    onError?.(new Error('No hay conexión para confirmar los bloqueos de espacios.'));
     return () => { };
   }
 
@@ -76,6 +77,10 @@ export function subscribeToSpaceBlocks(
   return onSnapshot(
     collRef,
     (snapshot) => {
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+        onUpdate(getLocalCachedBlocks().filter(block => !startDate || block.fechaFin >= startDate), false);
+        return;
+      }
       const list: SpaceBlock[] = [];
       snapshot.forEach((d) => {
         const data = d.data() as SpaceBlock;
@@ -92,7 +97,7 @@ export function subscribeToSpaceBlocks(
       } else {
         setLocalCachedBlocks(list);
       }
-      onUpdate(list);
+      onUpdate(list, true);
     },
     (err) => {
       console.warn('Error en subscripción a bloqueos_espacios:', err);

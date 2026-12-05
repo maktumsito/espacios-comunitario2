@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useReservationSaveHandler } from '../useReservationSaveHandler';
 import { conversionBase as base, conversionProps } from '../../test/reservationConversionFixture';
+import { buildReservationIdIndex } from '../../utils/reservationIndex';
 beforeEach(()=>{localStorage.clear();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-06T15:00:00Z'));});afterEach(()=>{cleanup();vi.useRealTimers();});
 
 it('saves a duplicate on a different day as new even when the form retains the source version', async () => {
@@ -107,6 +108,54 @@ it('restricts this-and-following editing to dates on or after the selected occur
   const {result}=renderHook(()=>useReservationSaveHandler(p));await act(()=>result.current.executeSave());
   expect(save.mock.calls[0][4].updatedReservations.map((r:any)=>r.fecha)).toEqual(['2026-10-13','2026-10-20']);
 });
+
+it('preserves reviewed versions and session-specific details when editing the future of a long series', async () => {
+  const save = vi.fn<Parameters<typeof useReservationSaveHandler>[0]['onSave']>().mockResolvedValue(true);
+  const props = conversionProps(save);
+  const series = Array.from({ length: 40 }, (_, index) => ({
+    ...base,
+    id: `weekly-${index}`,
+    fecha: new Date(Date.UTC(2026, 9, 6 + index * 7)).toISOString().slice(0, 10),
+    actividadRecurrente: 'Sí' as const,
+    serieRecurrente: 'weekly',
+    indiceEnSerie: index + 1,
+    totalEnSerie: 40,
+    responsable: `Responsable ${index}`,
+    version: index + 1,
+  }));
+  const selected = series[10];
+  const future = series.slice(10);
+  const latest = series.map(row => ({ ...row, version: (row.version ?? 0) + 1 }));
+  Object.assign(props, {
+    editingReservation: selected,
+    initialFormData: selected,
+    initialReservations: series,
+    formData: { ...selected, descripcion: 'Descripción actualizada' },
+    scheduleChanged: false,
+    isEditingRecurring: true,
+    updateScope: 'future',
+    affectedReservations: latest.slice(10),
+    allReservations: latest,
+    reservationsById: buildReservationIdIndex(latest),
+    excludeReservationIds: future.map(row => row.id),
+  });
+  const { result } = renderHook(() => useReservationSaveHandler(props));
+  await act(() => result.current.executeSave());
+
+  expect(save).toHaveBeenCalledOnce();
+  const batch = save.mock.calls[0][4];
+  expect(batch?.updatedReservations.map(row => row.id)).toEqual(future.map(row => row.id));
+  expect(batch?.updatedReservations.at(-1)).toMatchObject({
+    descripcion: 'Descripción actualizada',
+    responsable: series[39].responsable,
+    indiceEnSerie: 40,
+    totalEnSerie: 40,
+  });
+  expect(batch?.expectedVersions).toEqual(Object.fromEntries(future.map(row => [row.id, row.version])));
+  expect(batch?.addedIds).toEqual([]);
+  expect(batch?.deletedIds).toBeUndefined();
+});
+
 it('changes only the description without rebuilding irregular dates or copying per-session resources',async()=>{
   const save=vi.fn().mockResolvedValue(true),p=conversionProps(save);
   const source={...base,fecha:'2026-10-13',actividadRecurrente:'Sí',serieRecurrente:'existing',indiceEnSerie:5,totalEnSerie:20,googleEventId:'google-source',cantidadParticipantes:4};

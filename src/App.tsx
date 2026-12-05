@@ -10,6 +10,7 @@ import {
   saveReservationsBatch,
   purgeExpiredScheduleSlots,
   getLocalCache,
+  getActiveWindowStartDate,
   compareReservationsByDate
 } from './services/reservationService';
 import { fetchReservationById } from './services/reservationService';
@@ -21,6 +22,7 @@ import { checkSingleConflict, findMaintenanceBlockConflicts, formatBlockConflict
 import { canReplaceOccurrence, setReplacementActive } from './utils/reservationReplacement';
 import { useReplacementReminders } from './hooks/useReplacementReminders';
 import { getDueReplacementReminders } from './utils/replacementReminders';
+import { useReservationAlerts } from './hooks/useReservationAlerts';
 import { isRecurringSeriesReservation } from './utils/recurringEdits';
 import { PendingReservationOperations } from './components/PendingReservationOperations';
 import type { CalendarContextTarget } from './components/common/ReservationContextMenu';
@@ -169,6 +171,9 @@ import { getActiveDraftSummary, removeStoredDraft, ActiveDraftSummary } from './
 
 export default function App() {
   const editorLoadRequest = useRef(0);
+  const [editorSeriesRows, setEditorSeriesRows] = useState<Reservation[]>([]);
+  const [isEditorSeriesLoading, setIsEditorSeriesLoading] = useState(false);
+  const [isEditorReadyToMount, setIsEditorReadyToMount] = useState(false);
   const closingSession = useRef(false);
   const [pendingSeriesMove, setPendingSeriesMove] = useState<{ original: Reservation; target: Reservation; resolve: (result: boolean) => void } | null>(null);
   const [editorSuggestion, setEditorSuggestion] = useState<{
@@ -309,11 +314,19 @@ export default function App() {
   } = useReservationsState({
     enabled: Boolean(currentUser), dateRange: reservationReadScope, allowMaintenance: canWrite,
   });
+  const reservationEditorRows = useMemo(() => {
+    if (editorSeriesRows.length === 0) return reservations;
+    const seriesRows = !reservationReadScope && isReadScopeReady
+      ? editorSeriesRows.filter(row => row.fecha < getActiveWindowStartDate())
+      : editorSeriesRows;
+    return [...new Map([...seriesRows, ...reservations].map(row => [row.id, row])).values()]
+      .sort(compareReservationsByDate);
+  }, [reservations, editorSeriesRows, reservationReadScope, isReadScopeReady]);
   const [isReadErrorDismissed, setIsReadErrorDismissed] = useState(false);
   useEffect(() => {
     if (readError) setIsReadErrorDismissed(false);
   }, [readError]);
-  const generalDataPending = !canWrite && !reservationReadScope && !isReadScopeReady;
+  const generalDataPending = !reservationReadScope && !isReadScopeReady;
 
   // 4. Admin Configuration Hook
   const {
@@ -379,10 +392,22 @@ export default function App() {
   // 7. Space Maintenance Blocks State & Synchronization Hook
   const {
     spaceBlocks,
+    isBlocksReadReady,
+    blocksReadError,
+    retryBlocksRead,
     handleSaveBlock,
     handleSaveBlocksBatch,
     handleDeleteBlock
   } = useSpaceBlocks({ triggerSyncToast, enabled: Boolean(currentUser), startDate: reservationReadScope?.startDate });
+  const agendaDataPending = Boolean(reservationReadScope) && (!isReadScopeReady || !isBlocksReadReady);
+  const dataReadError = readError || blocksReadError;
+  useEffect(() => {
+    if (!isReservationModalOpen) {
+      setIsEditorReadyToMount(false);
+    } else if (!generalDataPending && !isEditorSeriesLoading && isBlocksReadReady) {
+      setIsEditorReadyToMount(true);
+    }
+  }, [isReservationModalOpen, generalDataPending, isEditorSeriesLoading, isBlocksReadReady]);
 
   // Real-time synchronization of currentUser permissions when userAccounts updates in Firestore
   useEffect(() => {
@@ -495,7 +520,7 @@ export default function App() {
   }, [filters]);
 
   const dailyAvailabilityHint = useMemo(() => {
-    if (!isAgendaView(currentView) || enabledSpaces.length === 0) return undefined;
+    if (!isAgendaView(currentView) || enabledSpaces.length === 0 || agendaDataPending || dataReadError) return undefined;
     const dateStr = format(selectedDailyDate || new Date(), 'yyyy-MM-dd');
     const dayReservations = rawDateIndex.get(dateStr) || [];
     const summaries = computeAllRoomsDaySummary(enabledSpaces, dateStr, dayReservations, spaceBlocks, { minSlotMinutes: 30 });
@@ -504,7 +529,7 @@ export default function App() {
       if ((summaries.get(sp.name)?.slots.length ?? 0) > 0) roomsWithFreeSlots++;
     }
     return `${roomsWithFreeSlots}/${enabledSpaces.length} salas con tramos libres`;
-  }, [currentView, enabledSpaces, selectedDailyDate, rawDateIndex, spaceBlocks]);
+  }, [currentView, enabledSpaces, selectedDailyDate, rawDateIndex, spaceBlocks, agendaDataPending, dataReadError]);
 
   const handleClearGlobalFilters = useCallback(() => {
     setFilters({
@@ -706,8 +731,6 @@ export default function App() {
     const executeScheduledBackupCheck = async () => {
       if (!isCoordinatorOrAdmin(currentUser) || !isFirebaseConnected || !isReadScopeReady) return;
       try {
-        const currentResList = reservationsRef.current;
-        if (!currentResList || currentResList.length === 0) return;
         const check = await checkAndRunScheduledBackup();
         if (isMounted && check.triggered && check.backup) {
           console.log(`[Copia Automática 15 Días] Ejecutada con éxito: ${check.backup.id} (${check.backup.totalReservas} reservas)`);
@@ -823,26 +846,29 @@ export default function App() {
     };
   }, [currentUser]);
 
+  const { today: alertsToday, importantReservations, replacementReservations, pendingReservations, pendingReservationsReady } = useReservationAlerts(
+    reservations,
+    { username: currentUser?.username, scoped: canWrite && Boolean(reservationReadScope), canReviewDeletions: isCoordinatorOrAdmin(currentUser) },
+  );
   const todayImportantSignature = useMemo(() => {
-    if (!currentUser || reservations.length === 0) return '';
-    const todayStr = getChileLocalDateString();
+    if (!currentUser || importantReservations.length === 0) return '';
     const parts: string[] = [];
-    for (let i = 0; i < reservations.length; i++) {
-      const r = reservations[i];
-      if (r.fecha === todayStr && r.importante === 'Sí' && r.estado !== 'cancelada') {
+    for (let i = 0; i < importantReservations.length; i++) {
+      const r = importantReservations[i];
+      if (r.fecha === alertsToday && r.importante === 'Sí' && r.estado !== 'cancelada') {
         parts.push(`${r.id}:${r.horaInicio}:${r.horaFin}:${r.espacio}`);
       }
     }
     return parts.join('|');
-  }, [reservations, currentUser]);
+  }, [importantReservations, currentUser, alertsToday]);
 
   useEffect(() => {
     if (todayImportantSignature) {
-      checkTodayImportantActivities(reservationsRef.current);
+      checkTodayImportantActivities(importantReservations);
     }
-  }, [todayImportantSignature]);
+  }, [todayImportantSignature, importantReservations]);
 
-  const dueReplacements = useMemo(() => getDueReplacementReminders(reservations), [reservations]);
+  const dueReplacements = useMemo(() => getDueReplacementReminders(replacementReservations, alertsToday), [replacementReservations, alertsToday]);
   const upcomingReplacementSignature = useMemo(() => {
     if (!currentUser || dueReplacements.length === 0) return '';
     return dueReplacements.map(r => `${r.id}:${r.fecha}:${r.horaInicio}:${r.diasAvisoReemplazo ?? 3}`).join('|');
@@ -850,9 +876,9 @@ export default function App() {
 
   useEffect(() => {
     if (upcomingReplacementSignature) {
-      checkUpcomingReplacementActivities(reservationsRef.current);
+      checkUpcomingReplacementActivities(replacementReservations, alertsToday);
     }
-  }, [upcomingReplacementSignature]);
+  }, [upcomingReplacementSignature, replacementReservations, alertsToday]);
 
   // Initialize Gmail Workspace OAuth Auth State Listener only when Gmail UI is active
   const gmailUiActive = Boolean(currentUser) && (
@@ -877,9 +903,6 @@ export default function App() {
   }, [notificationHistory]);
 
   // Pending Deletions waiting for Authorization
-  const pendingReservations = useMemo(() => {
-    return reservations.filter((r) => Boolean(r.solicitudEliminacion));
-  }, [reservations]);
 
   const handleAuthSuccess = (user: AuthUser) => {
     closingSession.current = false;
@@ -969,6 +992,8 @@ export default function App() {
     if (closingSession.current) return;
     closingSession.current = true;
     editorLoadRequest.current++;
+    setEditorSeriesRows([]);
+    setIsEditorSeriesLoading(false);
     void logoutServerSession();
     setCurrentUser(null);
     setPendingAuthAction(null);
@@ -1010,6 +1035,13 @@ export default function App() {
     setIsDetailModalOpen(true);
   }, [setSelectedReservation, setIsDetailModalOpen]);
 
+  const handleCalendarNavigateToDay = useCallback((day: Date) => {
+    setSelectedDailyDate(day);
+    startTransition(() => {
+      setCurrentView(isMobileDevice() ? 'mobile' : 'daily');
+    });
+  }, []);
+
   const handleStartReplacement = useCallback((r: Reservation) => {
     requireAuth(() => {
       if (!userCanCreateReservations(currentUser) || !userCanEditReservations(currentUser) || !canReplaceOccurrence(r)) {
@@ -1035,6 +1067,9 @@ export default function App() {
     if (!userCanEditReservations(currentUser)) { triggerSyncToast('No tienes permiso para editar reservas.','error'); return; }
     const request=++editorLoadRequest.current;
     const initialCurrent = reservationsRef.current.find(r => r.id === reservation.id) || reservation;
+    const recurring = isRecurringSeriesReservation(initialCurrent);
+    setEditorSeriesRows([]);
+    setIsEditorSeriesLoading(recurring);
     setEditorSuggestion(slot ? { reservationId: initialCurrent.id, slot } : null);
     setReplacementSource(null);
     setIsDetailModalOpen(false);
@@ -1046,24 +1081,23 @@ export default function App() {
     setPrefillEndTime(initialCurrent.horaFin);
     setIsReservationModalOpen(true);
 
-    if (isRecurringSeriesReservation(initialCurrent)) {
+    if (recurring) {
       try {
         const rows = await queryReservationsBySeries(
-          initialCurrent.serieRecurrente || initialCurrent.recurrenteId || '',
-          getChileLocalDateString()
+          initialCurrent.serieRecurrente || initialCurrent.recurrenteId || ''
         );
         if (request !== editorLoadRequest.current) return;
-        if (rows.length > 0) {
-          setReservations(previous =>
-            [...new Map([...previous, ...rows].map(r => [r.id, r])).values()].sort(compareReservationsByDate)
-          );
-          const refreshed = rows.find(r => r.id === initialCurrent.id);
-          if (refreshed) {
-            setEditingReservation(refreshed);
-          }
+        if (rows.length === 0) {
+          throw new Error('No se encontraron las sesiones de la serie. Reintenta la edición.');
         }
+        setEditorSeriesRows(rows);
+        setEditingReservation(rows.find(r => r.id === initialCurrent.id) || initialCurrent);
       } catch (error: any) {
-        console.warn('No se pudieron sincronizar sesiones remotas de la serie, usando caché local:', error);
+        if (request !== editorLoadRequest.current) return;
+        triggerSyncToast(error?.message || 'No se pudieron cargar las sesiones de la serie.', 'error');
+        setIsReservationModalOpen(false);
+      } finally {
+        if (request === editorLoadRequest.current) setIsEditorSeriesLoading(false);
       }
     }
   };
@@ -1087,7 +1121,7 @@ export default function App() {
   }, [requireAuth, currentUser, enabledSpaces, filters.espacio, openCreateModal, triggerSyncToast]);
 
   const { reminder: replacementReminder, pendingCount: replacementReminderCount, acknowledge: acknowledgeReplacementReminder } = useReplacementReminders(
-    reservations, currentUser?.username,
+    replacementReservations, currentUser?.username,
     !isInitialLoading && !isReservationModalOpen && !isDetailModalOpen && !isDeleteModalOpen &&
     !isImportExportModalOpen && !isAuditLogOpen && !isPendingDeletionsModalOpen && !isChangePasswordOpen &&
     !isPasswordPromptOpen && !isRatingModalOpen && !isGlobalPrintModalOpen && !isFilteredScheduleModalOpen && !isGmailDispatchModalOpen &&
@@ -1222,23 +1256,25 @@ export default function App() {
 
       {/* Revalidation Banner for cloud synchronization feedback */}
       <RevalidationBanner isRevalidating={isFirebaseSyncing} />
-      {(generalDataPending || (readError && !isReadErrorDismissed)) && (
+      {(generalDataPending || agendaDataPending || (dataReadError && !isReadErrorDismissed)) && (
         <div
-          role={readError ? 'alert' : 'status'}
+          role={dataReadError ? 'alert' : 'status'}
           className={`mx-auto w-full max-w-[1680px] px-3 sm:px-6 pt-2`}
         >
           <div
             className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm shadow-sm ${
-              readError
+              dataReadError
                 ? 'bg-amber-50/95 border-amber-200/90 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800/70 dark:text-amber-200'
                 : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-300'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-medium leading-snug">
-                {readError
+                {dataReadError
                   ? !isOnline
                     ? 'Sin conexión a Internet. Comprueba tu red para actualizar las reservas.'
+                    : blocksReadError && !readError
+                      ? 'No se pudieron confirmar los bloqueos de espacios. Reintenta la carga.'
                     : !!readErrorCode
                       ? (RESERVATION_READ_MESSAGES[readErrorCode] || 'No se pudo conectar con el servidor de reservas. Volveremos a intentar.')
                       : 'No se pudieron actualizar las reservas desde el servidor. Comprueba tu conexión.'
@@ -1251,20 +1287,21 @@ export default function App() {
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {readError && (
+              {dataReadError && (
                 <button
                   type="button"
                   disabled={isRetryingRead}
                   onClick={() => {
                     setIsReadErrorDismissed(false);
-                    retryRead();
+                    if (readError) retryRead();
+                    if (blocksReadError) retryBlocksRead();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
                 >
                   {isRetryingRead ? 'Reintentando...' : 'Reintentar'}
                 </button>
               )}
-              {readError && reservations.length > 0 && !generalDataPending && (
+              {dataReadError && reservations.length > 0 && !generalDataPending && !agendaDataPending && (
                 <button
                   type="button"
                   onClick={() => setIsReadErrorDismissed(true)}
@@ -1300,7 +1337,7 @@ export default function App() {
             : `${isSidebarHidden ? 'max-w-none' : 'max-w-[1680px]'} px-3 sm:px-6 py-4`)
           : 'max-w-[1680px] px-3 sm:px-4 md:px-6 py-4'
       }`}>
-        {isAgendaView(currentView) && <AgendaToolbar
+        {isAgendaView(currentView) && !agendaDataPending && <AgendaToolbar
           view={currentView}
           onViewChange={view => { persistViewPreference(view); setCurrentView(view); }}
           summary={`${visiblePeriodCounts.filtered} ${visiblePeriodCounts.filtered === 1 ? 'reserva' : 'reservas'} en ${visiblePeriodLabel}`}
@@ -1390,7 +1427,7 @@ export default function App() {
           />
         )}
 
-        {!generalDataPending && <>
+        {!generalDataPending && !agendaDataPending && <>
         <PendingReservationOperations user={currentUser} />
         {/* Banner de Recuperación de Borrador de Reserva tras Recarga Accidental */}
         {activeDraft && draftNotice.visible && (
@@ -1522,16 +1559,7 @@ export default function App() {
                 onSelectedDateChange={setSelectedDailyDate}
                 onLoadHistoricalMonth={reservationReadScope ? undefined : loadHistoricalMonth}
                 isHistoricalLoading={isHistoricalLoading}
-                onNavigateToDay={(day) => {
-                  setSelectedDailyDate(day);
-                  startTransition(() => {
-                    if (isMobileDevice()) {
-                      setCurrentView('mobile');
-                    } else {
-                      setCurrentView('daily');
-                    }
-                  });
-                }}
+                onNavigateToDay={handleCalendarNavigateToDay}
                 onSelectReservation={handleCalendarSelectReservation}
                 onEditReservation={
                   !currentUser || userCanEditReservations(currentUser)
@@ -2010,7 +2038,7 @@ export default function App() {
       </Suspense>}
       {replacementReminder && <Suspense fallback={<ModalLoadingFallback onClose={() => acknowledgeReplacementReminder(replacementReminder)} />}>
         <ReplacementReminderModal key={replacementReminder.id} replacement={replacementReminder}
-          original={reservations.find(r => r.id === replacementReminder.reemplazaReservaId)}
+          original={replacementReservations.find(r => r.id === replacementReminder.reemplazaReservaId)}
           pendingCount={replacementReminderCount}
           onAcknowledge={() => acknowledgeReplacementReminder(replacementReminder)}
           onViewActivity={() => {
@@ -2019,7 +2047,7 @@ export default function App() {
             setIsDetailModalOpen(true);
           }} />
       </Suspense>}
-      {isReservationModalOpen && (
+      {isReservationModalOpen && isEditorReadyToMount && (
         <Suspense fallback={<ModalLoadingFallback onClose={() => setIsReservationModalOpen(false)} />}>
           <ReservationModal
             replacementSource={replacementSource}
@@ -2030,6 +2058,7 @@ export default function App() {
               setIsReservationModalOpen(false);
               setReplacementSource(null);
               setEditorSuggestion(null);
+              setEditorSeriesRows([]);
               setContextMenuState(null);
               setEditingReservation(null);
               setIsDuplicating(false);
@@ -2048,13 +2077,17 @@ export default function App() {
             editingReservation={
               editingReservation
                 ? (!isDuplicating
-                    ? (reservations.find(r => r.id === editingReservation.id) || editingReservation)
+                    ? (reservationEditorRows.find(r => r.id === editingReservation.id) || editingReservation)
                     : editingReservation)
                 : null
             }
             isDuplicating={isDuplicating}
             onDuplicateReservation={handleDuplicateReservation}
-            allReservations={replacementSource ? reservations.filter(r => r.id !== replacementSource.id) : reservations}
+            allReservations={replacementSource ? reservationEditorRows.filter(r => r.id !== replacementSource.id) : reservationEditorRows}
+            confirmedAgendaRange={isReadScopeReady && !reservationReadScope && !readError
+              ? { startDate: getActiveWindowStartDate(), endDate: '9999-12-31' }
+              : null}
+            areSpaceBlocksReady={isBlocksReadReady}
             availableSpaces={spaces}
             availableLoanTypes={loanTypes}
             availableActivityTypes={activityTypes}
@@ -2283,7 +2316,7 @@ export default function App() {
         onSubmitDeleteRequest={handleSubmitDeleteRequest}
         onAuthorizeDelete={handleAuthorizeDelete}
         onRejectDeleteRequest={handleRejectDeleteRequest}
-        isPendingDeletionsModalOpen={isPendingDeletionsModalOpen}
+        isPendingDeletionsModalOpen={isPendingDeletionsModalOpen && pendingReservationsReady && !generalDataPending}
         pendingReservations={pendingReservations}
         onClosePendingDeletionsModal={() => setIsPendingDeletionsModalOpen(false)}
         onSelectPendingReservation={(res) => {

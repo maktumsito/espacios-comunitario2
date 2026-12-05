@@ -131,3 +131,17 @@ it('reads canonical and legacy series IDs, deduplicates and includes the startin
   expect(sdk.read).toHaveBeenCalledTimes(2);
   expect(results.map(r => r.id)).toEqual(['anchor', 'last']);
 });
+
+it('rejects a series if either identifier query returns cached rows', async () => {
+  sdk.read.mockResolvedValueOnce(snapshot([])).mockResolvedValueOnce(snapshot([], true));
+  await expect(service.queryReservationsBySeries('series')).rejects.toThrow('No se pudieron confirmar');
+});
+
+it('batches proposals into queries of at most thirty dates and requires all to confirm', async () => {
+  const dates = Array.from({ length: 31 }, (_, index) => `2026-10-${String(index + 1).padStart(2, '0')}`);
+  sdk.read.mockResolvedValueOnce(snapshot([row('first', dates[0])])).mockResolvedValueOnce(snapshot([], true));
+  await expect(service.queryReservationsByDates([...dates, dates[0]])).rejects.toThrow('No se pudo confirmar');
+  expect(sdk.read).toHaveBeenCalledTimes(2);
+  sdk.read.mockResolvedValueOnce(snapshot([row('first', dates[0])])).mockResolvedValueOnce(snapshot([row('last', dates[30])]));
+  expect((await service.queryReservationsByDates(dates)).map(reservation => reservation.id)).toEqual(['first', 'last']);
+});

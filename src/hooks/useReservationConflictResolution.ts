@@ -1,5 +1,7 @@
 import type { AdditionalSpaceSlot } from '../types';
 import { buildAvailabilityIndex, getAvailabilityCandidates } from '../utils/availabilityIndex';
+import { useReservationDateCoverage } from './useReservationDateCoverage';
+import type { ReservationDateRange } from '../utils/reservationReadScope';
 import { useMemo } from 'react';
 import { Reservation, SpaceInfo, UpdateScope, CustomScheduleSlot } from '../types';
 import { checkSingleConflict, timeToMinutes, formatMinutesToTime, findReservationConflicts, isReservationActiveForAvailability } from '../utils/conflictDetector';
@@ -9,6 +11,7 @@ import {
   findAlternativeFreeSpaces
 } from '../utils/conflictRecommender';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { buildReservationIdIndex } from '../utils/reservationIndex';
 import { scheduleSlotsForDate, scopedScheduleSlots, sameScheduleSlot, type ScheduleSlot } from '../utils/recurringSchedule';
 
 interface UseReservationConflictResolutionProps {
@@ -18,6 +21,7 @@ interface UseReservationConflictResolutionProps {
   conflictReviewFrom?: string;
   formData: Partial<Reservation>;
   allReservations: Reservation[];
+  confirmedAgendaRange?: ReservationDateRange | null;
   excludeReservationIds: string[];
   excludeSeriesId?: string;
   availableSpaces: SpaceInfo[];
@@ -54,7 +58,8 @@ export function useReservationConflictResolution({
   rangeEndDate,
   conflictReviewFrom,
   formData,
-  allReservations,
+  allReservations: seriesHistory,
+  confirmedAgendaRange,
   excludeReservationIds,
   excludeSeriesId,
   availableSpaces,
@@ -95,20 +100,16 @@ export function useReservationConflictResolution({
         secondEnabled:!isEditingSingleOccurrence&&enableSingleSecondSpace,secondSpace:singleSecondSpace,secondStart:singleSecondStartTime,secondEnd:singleSecondEndTime,additionalSlots:additionalSpaces}));
     if (editingReservation && !isDuplicating && (!isEditingRecurring || updateScope === 'single') && slots.length) slots[0].sourceId=editingReservation.id;
     if (isEditingRecurring && editingReservation && updateScope !== 'single') slots=scopedScheduleSlots(slots,{
-      scope:updateScope,source:editingReservation,history:allReservations,selectedIds:new Set(affectedReservations.map(r=>r.id)),
+      scope:updateScope,source:editingReservation,history:seriesHistory,selectedIds:new Set(affectedReservations.map(r=>r.id)),
       rangeStartDate,rangeEndDate,
     });
     return slots;
-  },[isDuplicating,scheduleChanged,formData.fecha,formData.horaInicio,formData.horaFin,formData.espacio,formData.terminaDiaSiguiente,bookingMode,specificDates,generatedDates,isEditingRecurring,isEditingSingleOccurrence,editingReservation,updateScope,affectedReservations,allReservations,useCustomSchedulesPerDate,dateSchedules,useCustomSchedulesPerDay,daySchedules,enableSingleSecondSpace,singleSecondSpace,singleSecondStartTime,singleSecondEndTime,additionalSpaces,rangeStartDate,rangeEndDate]);
+  },[isDuplicating,scheduleChanged,formData.fecha,formData.horaInicio,formData.horaFin,formData.espacio,formData.terminaDiaSiguiente,bookingMode,specificDates,generatedDates,isEditingRecurring,isEditingSingleOccurrence,editingReservation,updateScope,affectedReservations,seriesHistory,useCustomSchedulesPerDate,dateSchedules,useCustomSchedulesPerDay,daySchedules,enableSingleSecondSpace,singleSecondSpace,singleSecondStartTime,singleSecondEndTime,additionalSpaces,rangeStartDate,rangeEndDate]);
+  const proposedDates = useMemo(() => [formData.fecha, ...reviewSlots.map(slot => slot.fecha)], [formData.fecha, reviewSlots]);
+  const availability = useReservationDateCoverage(seriesHistory, confirmedAgendaRange, proposedDates);
+  const allReservations = availability.reservations;
   const availabilityIndex = useMemo(()=>buildAvailabilityIndex(allReservations),[allReservations]);
-  const reservationsById = useMemo(() => {
-    const map = new Map<string, Reservation>();
-    for (let i = 0; i < allReservations.length; i++) {
-      const r = allReservations[i];
-      if (r?.id) map.set(r.id, r);
-    }
-    return map;
-  }, [allReservations]);
+  const reservationsById = useMemo(() => buildReservationIdIndex(allReservations), [allReservations]);
   const checkIndexedConflict: typeof checkSingleConflict = (candidate, _all, excluded, series) => {
     if (conflictReviewFrom && candidate.fecha && candidate.fecha < conflictReviewFrom) return [];
     if (editingReservation && !isDuplicating) {
@@ -587,6 +588,8 @@ export function useReservationConflictResolution({
   },[reviewSlots,availabilityIndex,reservationsById,excludeReservationIds,excludeSeriesId,editingReservation,isDuplicating,formData.serieRecurrente,formData.recurrenteId]);
 
   return {
+    availability,
+    reservationsById,
     reviewSlots,
     getDateSlotConflict,
     singleSecondSpaceConflicts,

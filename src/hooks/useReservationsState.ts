@@ -149,8 +149,8 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
         setReservations(data);
         setIsInitialLoading(false);
         setIsFirebaseConnected(isLiveFromFirestore);
+      setConfirmedScope(isLiveFromFirestore ? scopeKey : null);
         if (isLiveFromFirestore) {
-          setConfirmedScope(scopeKey);
           setReadError(false);
           setReadErrorMessage(null);
           setReadErrorCode(null);
@@ -172,6 +172,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
         const errObj = error as { message?: string; code?: string; status?: number } | null;
         setIsInitialLoading(false);
         setIsFirebaseConnected(false);
+      setConfirmedScope(null);
         setIsFirebaseSyncing(false);
         setIsRetryingRead(false);
         setReadError(true);

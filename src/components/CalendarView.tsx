@@ -25,12 +25,10 @@ import {
   format,
   addMonths,
   subMonths,
-  startOfMonth,
   endOfMonth,
   startOfWeek,
   endOfWeek,
-  eachDayOfInterval,
-  isSameMonth
+  eachDayOfInterval
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -788,11 +786,13 @@ interface CalendarViewProps {
   canCreateReservations?: boolean;
 }
 
+const EMPTY_SPACE_BLOCKS: SpaceBlock[] = [];
+
 const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   reservations: suppliedReservations,
   spaces: spaceCatalog = SPACES_LIST,
   selectedDate: propSelectedDate,
-  spaceBlocks: suppliedBlocks = [],
+  spaceBlocks: suppliedBlocks = EMPTY_SPACE_BLOCKS,
   onNavigateToDay,
   onSelectReservation,
   onEditReservation,
@@ -808,18 +808,19 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   const spaceBlocks = useMemo(() => suppliedBlocks.filter(block => hasEnabledSpace(block.espacio, spaceCatalog)), [suppliedBlocks, spaceCatalog]);
   const [currentDate, setCurrentDate] = useState<Date>(() => propSelectedDate || new Date());
   const [selectedDay, setSelectedDay] = useState<Date>(() => propSelectedDate || new Date());
+  const currentYear = currentDate.getFullYear();
+  const currentMonth = currentDate.getMonth();
 
   // On-demand historical month loading when navigating prior to active window
   useEffect(() => {
     if (!onLoadHistoricalMonth) return;
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth() + 1;
+    const month = currentMonth + 1;
     const activeStart = getActiveWindowStartDate();
-    const monthStartStr = `${year}-${String(month).padStart(2, '0')}-01`;
+    const monthStartStr = `${currentYear}-${String(month).padStart(2, '0')}-01`;
     if (monthStartStr < activeStart) {
-      onLoadHistoricalMonth(year, month);
+      onLoadHistoricalMonth(currentYear, month);
     }
-  }, [currentDate, onLoadHistoricalMonth]);
+  }, [currentYear, currentMonth, onLoadHistoricalMonth]);
 
   // Keep internal calendar state synchronized with incoming date changes
   useEffect(() => {
@@ -841,48 +842,34 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
     return spaceColorMap.get(spaceName.trim().toUpperCase()) || '#64748b';
   }, [spaceColorMap]);
 
-  // Calendar day calculation memoized
   const days = useMemo(() => {
-    const monthStart = startOfMonth(currentDate);
+    const monthStart = new Date(currentYear, currentMonth, 1);
     const monthEnd = endOfMonth(monthStart);
     const startDate = startOfWeek(monthStart, { weekStartsOn: 1 });
     const endDate = endOfWeek(monthEnd, { weekStartsOn: 1 });
     return eachDayOfInterval({ start: startDate, end: endDate });
-  }, [currentDate]);
+  }, [currentYear, currentMonth]);
 
   // Standardized in-memory hash map index grouping reservations by date in O(N)
   const reservationIndex = useReservationDateIndex(reservations);
 
-  // Memoized month days grid data to eliminate recalculating dates and filters on every re-render
-  const calendarDaysData = useMemo(() => {
-    const selectedDayIso = format(selectedDay, 'yyyy-MM-dd');
-    const todayIso = format(new Date(), 'yyyy-MM-dd');
-
-    return days.map((day) => {
+  const calendarDaysData = useMemo(() =>
+    days.map((day) => {
       const dateStr = format(day, 'yyyy-MM-dd');
-      const dayReservations = reservationIndex.get(dateStr) || [];
-      const isSelected = dateStr === selectedDayIso;
-      const isCurrentMonth = isSameMonth(day, currentDate);
-      const isDayToday = dateStr === todayIso;
-      const holidayInfo = getChileanHolidayInfo(dateStr);
-      const dayBlocks = spaceBlocks.filter(
-        (b) => b.activo && dateStr >= b.fechaInicio && dateStr <= b.fechaFin
-      );
-
       return {
         day,
         dateStr,
-        dayReservations,
-        dayBlocks,
-        isSelected,
-        isCurrentMonth,
-        isDayToday,
-        holidayInfo
+        dayReservations: reservationIndex.get(dateStr) || [],
+        dayBlocks: spaceBlocks.filter((b) => b.activo && dateStr >= b.fechaInicio && dateStr <= b.fechaFin),
+        isCurrentMonth: day.getMonth() === currentMonth,
+        holidayInfo: getChileanHolidayInfo(dateStr)
       };
-    });
-  }, [days, currentDate, selectedDay, reservationIndex, spaceBlocks]);
+    }),
+    [days, currentMonth, reservationIndex, spaceBlocks],
+  );
 
   const selectedDayStr = useMemo(() => format(selectedDay, 'yyyy-MM-dd'), [selectedDay]);
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   const selectedDayReservations = useMemo(() => {
     return reservationIndex.get(selectedDayStr) || [];
@@ -966,9 +953,9 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
               dayReservations={dayData.dayReservations}
               dayBlocks={dayData.dayBlocks}
               totalEnabledSpaces={spaces.length}
-              isSelected={dayData.isSelected}
+              isSelected={dayData.dateStr === selectedDayStr}
               isCurrentMonth={dayData.isCurrentMonth}
-              isDayToday={dayData.isDayToday}
+              isDayToday={dayData.dateStr === todayStr}
               holidayInfo={dayData.holidayInfo}
               onSelectDay={handleSelectDay}
               onNavigateToDay={onNavigateToDay}

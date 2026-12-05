@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { SpaceBlock } from '../types';
+import { retryDataViews } from '../firebase/gateway';
 import {
   subscribeToSpaceBlocks,
   saveSpaceBlock,
@@ -16,21 +17,41 @@ interface UseSpaceBlocksOptions {
 
 export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
   const { triggerSyncToast, enabled = true, startDate } = options;
+  const scopeKey = `${enabled}:${startDate ?? 'all'}`;
   const [spaceBlocks, setSpaceBlocks] = useState<SpaceBlock[]>(() => getLocalCachedBlocks());
+  const [confirmedScope, setConfirmedScope] = useState<string | null>(null);
+  const [blocksReadError, setBlocksReadError] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
+  const retryBlocksRead = useCallback(() => {
+    setBlocksReadError(false);
+    if (!retryDataViews('bloqueos_espacios')) setReadAttempt(previous => previous + 1);
+  }, []);
 
   useEffect(() => {
+    setConfirmedScope(null);
+    setBlocksReadError(false);
     if (!enabled) { setSpaceBlocks([]); return; }
+    let active = true;
     const unsub = subscribeToSpaceBlocks(
-      (blocks) => {
+      (blocks, serverConfirmed) => {
+        if (!active) return;
         setSpaceBlocks(blocks);
+        setConfirmedScope(serverConfirmed ? scopeKey : null);
+        if (serverConfirmed) setBlocksReadError(false);
       },
       (err) => {
+        if (!active) return;
+        setConfirmedScope(null);
+        setBlocksReadError(true);
         console.warn('Error sincronizando bloqueos de espacios:', err);
       },
       startDate,
     );
-    return () => unsub();
-  }, [enabled, startDate]);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [enabled, scopeKey, startDate, readAttempt]);
 
   const handleSaveBlock = useCallback(
     async (block: SpaceBlock) => {
@@ -105,6 +126,9 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
   );
 
   return {
+    isBlocksReadReady: enabled && confirmedScope === scopeKey,
+    blocksReadError,
+    retryBlocksRead,
     spaceBlocks,
     setSpaceBlocks,
     handleSaveBlock,

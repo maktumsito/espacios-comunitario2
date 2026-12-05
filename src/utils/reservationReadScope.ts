@@ -3,6 +3,7 @@ import type { FilterState, ViewMode } from '../types';
 import type { AuthUser } from '../services/authService';
 import { userCanCreateReservations, userCanDeleteReservations, userCanEditReservations } from '../services/authService';
 import { normalizeFilterBoundary } from '../hooks/useFilteredReservations';
+import { addChileCalendarDays } from './dateUtils';
 
 export interface ReservationDateRange { startDate: string; endDate: string }
 
@@ -14,7 +15,7 @@ export function canWriteReservations(user: AuthUser | null): boolean {
 export function getReservationReadScope(
   user: AuthUser | null, view: ViewMode, date: Date, filters: FilterState, needsGeneralData = false,
 ): ReservationDateRange | undefined {
-  if (!user || canWriteReservations(user) || needsGeneralData ||
+  if (!user || needsGeneralData ||
       !['calendar', 'daily', 'timeline', 'mobile'].includes(view)) return undefined;
   const from = normalizeFilterBoundary(filters.fechaDesde, 'start');
   const to = normalizeFilterBoundary(filters.fechaHasta, 'end');
@@ -34,7 +35,8 @@ export function getReservationReadScope(
   let startDate = format(addDays(start, -1), 'yyyy-MM-dd');
   let endDate = format(end, 'yyyy-MM-dd');
   if (from && to && from <= to) {
-    startDate = from < startDate ? from : startDate;
+    const filterStart = addChileCalendarDays(from, -1);
+    startDate = filterStart < startDate ? filterStart : startDate;
     endDate = to > endDate ? to : endDate;
   }
   return { startDate, endDate };

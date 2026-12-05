@@ -37,6 +37,7 @@ interface UseReservationModalValidationProps {
   preserveExistingSchedule?: boolean;
   reviewSlots?: ScheduleSlot[];
   allReservations?: Reservation[];
+  reservationsById: ReadonlyMap<string, Reservation>;
   equipmentList?: EquipmentItem[];
   allowBirthdayLimitOverride?: boolean;
   isManagerUser?: boolean;
@@ -81,6 +82,7 @@ export function useReservationModalValidation({
   preserveExistingSchedule = false,
   reviewSlots = [],
   allReservations = [],
+  reservationsById,
   equipmentList = [],
   allowBirthdayLimitOverride = false,
   isManagerUser = false,
@@ -146,9 +148,10 @@ export function useReservationModalValidation({
   const loanScheduleCheck = useMemo<LoanScheduleLimitResult>(() => {
     if (reviewSlots) {
       for (const slot of reviewSlots) {
-        const check=checkLoanScheduleLimit(slot.horaInicio,slot.horaFin,Boolean(slot.terminaDiaSiguiente));
-        const existing=allReservations.find(r=>r.id===slot.sourceId);
-        if (check.requiresAuthorization && !(existing && sameScheduleSlot(existing,slot) && existing.horarioExtendidoAutorizado)) return check;
+        const check = checkLoanScheduleLimit(slot.horaInicio, slot.horaFin, Boolean(slot.terminaDiaSiguiente));
+        if (!check.requiresAuthorization) continue;
+        const existing = slot.sourceId ? reservationsById.get(slot.sourceId) : undefined;
+        if (!(existing && sameScheduleSlot(existing, slot) && existing.horarioExtendidoAutorizado)) return check;
       }
       return {isOutsideRegularHours:false,requiresAuthorization:false};
     }
@@ -224,7 +227,7 @@ export function useReservationModalValidation({
     return mainCheck;
   }, [
     reviewSlots,
-    allReservations,
+    reservationsById,
     formData.horaInicio,
     formData.horaFin,
     formData.terminaDiaSiguiente,

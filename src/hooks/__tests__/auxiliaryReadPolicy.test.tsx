@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useRatingsState } from '../useRatingsState';
 import { useAdminConfig } from '../useAdminConfig';
+import { useSpaceBlocks } from '../useSpaceBlocks';
 
 const mocks = vi.hoisted(() => ({ ratings: vi.fn(), equipment: vi.fn(), users: vi.fn(), config: vi.fn(),
-  stopRatings: vi.fn(), stopEquipment: vi.fn(), email: vi.fn() }));
+  stopRatings: vi.fn(), stopEquipment: vi.fn(), email: vi.fn(), blocks: vi.fn(), retry: vi.fn() }));
+vi.mock('../../firebase/gateway', async original => ({ ...await original<any>(), retryDataViews: mocks.retry }));
+vi.mock('../../services/spaceBlockService', async original => ({ ...await original<any>(), subscribeToSpaceBlocks: mocks.blocks }));
 vi.mock('../../services/ratingService', async original => ({ ...await original<any>(),
   subscribeToRatings: mocks.ratings, checkAutomaticMondayEmail: mocks.email,
 }));
@@ -45,4 +48,29 @@ it('defers all admin configuration and user listeners when unauthenticated (enab
   expect(mocks.users).not.toHaveBeenCalled();
   expect(mocks.config).not.toHaveBeenCalled();
   expect(mocks.equipment).not.toHaveBeenCalled();
+});
+
+it('waits for confirmed blocks and resubscribes after an error if the poller cannot retry', () => {
+  mocks.blocks.mockImplementation(next => {
+    next([], false);
+    return vi.fn();
+  });
+  mocks.retry.mockReturnValue(false);
+  const { result } = renderHook(() => useSpaceBlocks({ startDate: '2026-10-01' }));
+  const [confirmFirst, failFirst] = mocks.blocks.mock.calls[0];
+  expect(result.current.isBlocksReadReady).toBe(false);
+  act(() => confirmFirst([], true));
+  expect(result.current.isBlocksReadReady).toBe(true);
+  act(() => failFirst(new Error('offline')));
+  expect(result.current.blocksReadError).toBe(true);
+  expect(result.current.isBlocksReadReady).toBe(false);
+
+  act(() => result.current.retryBlocksRead());
+  expect(mocks.retry).toHaveBeenCalledWith('bloqueos_espacios');
+  expect(mocks.blocks).toHaveBeenCalledTimes(2);
+  expect(result.current.blocksReadError).toBe(false);
+  act(() => confirmFirst([], true));
+  expect(result.current.isBlocksReadReady).toBe(false);
+  act(() => mocks.blocks.mock.calls[1][0]([], true));
+  expect(result.current.isBlocksReadReady).toBe(true);
 });

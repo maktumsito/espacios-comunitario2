@@ -207,7 +207,7 @@ export function useReservationCrud({
     const selected = selection || reservations.map(r => selectedReservation?.id === r.id ? selectedReservation : r);
     let remoteSeriesRows: Reservation[] = [];
     if (isSeries && seriesId) {
-      remoteSeriesRows = (await queryReservationsBySeries(seriesId).catch(() => [])) || [];
+      remoteSeriesRows = await queryReservationsBySeries(seriesId);
     }
     const mergedPool = [...new Map([...getLocalCache(), ...selected, ...remoteSeriesRows].map(r => [r.id, r])).values()];
     const targets = isSeries && seriesId
@@ -330,7 +330,7 @@ export function useReservationCrud({
       }
 
       if (isSeries && seriesId) {
-        const remoteSeries = (await queryReservationsBySeries(seriesId).catch(() => [])) || [];
+        const remoteSeries = await queryReservationsBySeries(seriesId);
         const toUpdate = [...new Map([...getLocalCache(), ...reservations, ...remoteSeries].map(r => [r.id, r])).values()].filter(
           (r) => (r.serieRecurrente === seriesId || r.recurrenteId === seriesId) && r.estado !== 'eliminada'
         );
@@ -497,7 +497,7 @@ export function useReservationCrud({
       const seriesId = reservation.recurrenteId || reservation.serieRecurrente;
 
       if (isSeries && seriesId) {
-        const remoteSeries = (await queryReservationsBySeries(seriesId).catch(() => [])) || [];
+        const remoteSeries = await queryReservationsBySeries(seriesId);
         const toDelete = [...new Map([...getLocalCache(), ...reservations, ...remoteSeries].map(r => [r.id, r])).values()].filter(
           (r) => (r.serieRecurrente === seriesId || r.recurrenteId === seriesId) && r.estado !== 'eliminada'
         );
@@ -565,7 +565,7 @@ export function useReservationCrud({
       const seriesId = reservation.recurrenteId || reservation.serieRecurrente;
 
       if (isSeries && seriesId) {
-        const remoteSeries = (await queryReservationsBySeries(seriesId).catch(() => [])) || [];
+        const remoteSeries = await queryReservationsBySeries(seriesId);
         const toUpdate = [...new Map([...getLocalCache(), ...reservations, ...remoteSeries].map(r => [r.id, r])).values()].filter(
           (r) => (r.serieRecurrente === seriesId || r.recurrenteId === seriesId) && r.estado !== 'eliminada'
         );

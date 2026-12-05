@@ -23,7 +23,7 @@ import { Reservation, SpaceInfo, SpaceBlock, UpdateScope } from '../types';
 import type { DailyBirthdayLimitViolation } from '../utils/birthdayLimit';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { timeStringToMinutes } from '../utils/validationUtils';
-import { timeToMinutes, formatMinutesToTime, checkSingleConflict } from '../utils/conflictDetector';
+import { timeToMinutes, formatMinutesToTime, checkSingleConflict, findMaintenanceBlockConflicts } from '../utils/conflictDetector';
 import { SpaceAvailabilityTimeline } from './SpaceAvailabilityTimeline';
 import { RecurrenceScheduleSection, type CustomScheduleSlot } from './RecurrenceScheduleSection';
 import { ReservationConflictBanner } from './ReservationConflictBanner';
@@ -37,6 +37,7 @@ interface ReservationStep2DateTimeProps {
   setFormData: React.Dispatch<React.SetStateAction<Partial<Reservation>>>;
   availableSpaces: SpaceInfo[];
   allReservations: Reservation[];
+  availabilityReady?: boolean;
   spaceBlocks: readonly SpaceBlock[];
   editingReservation?: Reservation | null;
   isDuplicating: boolean;
@@ -139,6 +140,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   setFormData,
   availableSpaces,
   allReservations,
+  availabilityReady = true,
   spaceBlocks,
   editingReservation,
   isDuplicating,
@@ -233,7 +235,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
       <ReservationSectionHeader title="2. Fecha y espacio" description="Elige dónde y cuándo se realizará. Si se repite, indica las fechas." icon={<MapPin className="h-4 w-4" />} />
 
       {/* Topamiento Conflict Banner if detected with Instant 1-Click Resolution */}
-      <ReservationConflictBanner
+      {availabilityReady && <ReservationConflictBanner
         conflicts={conflicts}
         candidateConflictDates={candidateConflictDates}
         formData={formData}
@@ -248,9 +250,9 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         onShiftImmediatelyAfter={handleShiftImmediatelyAfter}
         onApplyRecommendation={handleApplyRecommendation}
         onFindNextAvailableSlot={handleFindNextAvailableSlot}
-      />
+      />}
 
-      {birthdayLimitViolations.length > 0 && (
+      {availabilityReady && birthdayLimitViolations.length > 0 && (
         <div
           id="birthday-limit-warning-banner"
           role="status"
@@ -481,7 +483,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         )}
 
         {/* QUICK VISUAL ROOM AVAILABILITY STRIP FOR CHOSEN DATE & TIME */}
-        {formData.fecha && formData.horaInicio && formData.horaFin && timeValidation.isValid && availableSpaces.length > 1 && (
+        {availabilityReady && formData.fecha && formData.horaInicio && formData.horaFin && timeValidation.isValid && availableSpaces.length > 1 && (
           <div className="sm:col-span-4 rounded-xl border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold text-slate-800 flex items-center gap-1.5">
@@ -493,18 +495,18 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
             <div className="flex flex-wrap gap-1.5">
               {availableSpaces.map((sp) => {
                 const isSelected = (formData.espacio || availableSpaces[0]?.name) === sp.name;
-                const roomConflicts = checkSingleConflict(
-                  {
-                    fecha: formData.fecha!,
-                    horaInicio: formData.horaInicio!,
-                    horaFin: formData.horaFin!,
-                    espacio: sp.name,
-                    terminaDiaSiguiente: Boolean(formData.terminaDiaSiguiente),
-                  },
-                  allReservations,
-                  editingReservation?.id
-                );
-                const isFree = roomConflicts.length === 0;
+                const candidate = {
+                  fecha: formData.fecha!,
+                  horaInicio: formData.horaInicio!,
+                  horaFin: formData.horaFin!,
+                  espacio: sp.name,
+                  terminaDiaSiguiente: Boolean(formData.terminaDiaSiguiente),
+                };
+                const roomConflicts = checkSingleConflict(candidate, allReservations, editingReservation?.id);
+                const blocked = findMaintenanceBlockConflicts([candidate], spaceBlocks).length > 0;
+                const isFree = !blocked && roomConflicts.length === 0;
+                const roomStatus = blocked ? 'Bloqueado por mantención'
+                  : isFree ? 'Disponible en este horario' : `Ocupado (${roomConflicts.length} tope)`;
                 return (
                   <button
                     key={sp.id}
@@ -523,7 +525,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                         ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100'
                         : 'border-rose-200 bg-rose-50/60 text-rose-800 opacity-75 hover:opacity-100'
                     }`}
-                    title={`${sp.name}${sp.capacity ? ` (Cap. ${sp.capacity})` : ''} · ${isFree ? 'Disponible en este horario' : `Ocupado (${roomConflicts.length} tope)`}`}
+                    title={`${sp.name}${sp.capacity ? ` (Cap. ${sp.capacity})` : ''} · ${roomStatus}`}
                   >
                     <span className={`h-2 w-2 rounded-full shrink-0 ${isSelected ? 'bg-white' : isFree ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                     <span>{formatDisplayTitle(sp.name)}</span>
@@ -540,7 +542,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         )}
 
         {/* Visual Real-Time Availability Timeline & Slot Advisor */}
-        <div className="sm:col-span-4">
+        {availabilityReady && <div className="sm:col-span-4">
           <SpaceAvailabilityTimeline
             space={formData.espacio || availableSpaces[0]?.name || ''}
             date={formData.fecha || editingReservation?.fecha || ''}
@@ -558,7 +560,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
               }));
             }}
           />
-        </div>
+        </div>}
 
         {/* Banner y Control de Desbloqueo de Horario: Aparece AUTOMÁTICAMENTE solo cuando el horario está fuera del horario normal (08:30 a 22:00 hrs) */}
         {loanScheduleCheck.requiresAuthorization && (
@@ -699,7 +701,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
             availableSpaces={availableSpaces} baseSpace={formData.espacio} baseEnd={formData.horaFin}
             participants={formData.cantidadParticipantes} allowOvernight={formData.terminaDiaSiguiente}
           />
-          {singleSecondSpaceConflicts.length > 0 && (
+          {availabilityReady && singleSecondSpaceConflicts.length > 0 && (
             <div className="space-y-2 text-xs text-rose-800">
               <p>El segundo espacio está ocupado en el horario seleccionado.</p>
               <div className="flex flex-wrap gap-2">
@@ -850,7 +852,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         handleAutoFixDateSchedule={handleAutoFixDateSchedule}
         handleAutoFixAllDatesWithConflicts={handleAutoFixAllDatesWithConflicts}
         handleApplyBaseToAllDates={handleApplyBaseToAllDates}
-        getDateSlotConflict={getDateSlotConflict}
+        getDateSlotConflict={availabilityReady ? getDateSlotConflict : () => []}
         availableSpaces={availableSpaces}
         selectedDays={selectedDays}
         setSelectedDays={setSelectedDays}

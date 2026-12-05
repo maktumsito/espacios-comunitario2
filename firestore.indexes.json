@@ -12,6 +12,14 @@
       "collectionGroup": "reservas",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "fecha", "order": "ASCENDING" },
+        { "fieldPath": "reemplazaReservaId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "reservas",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "serieRecurrente", "order": "ASCENDING" },
         { "fieldPath": "fecha", "order": "ASCENDING" }
       ]

@@ -1,12 +1,16 @@
 import type { Reservation, SpaceBlock } from '../types';
 import { findMaintenanceBlockConflicts, findReservationConflicts, isReservationActiveForAvailability } from './conflictDetector';
 import { sameScheduleSlot, type ScheduleSlot } from './recurringSchedule';
+import { buildReservationIdIndex } from './reservationIndex';
 
 /** Omit whole dates, restoring their original occupancy before checking the remaining dates. */
 export function availableRecurringEditSlots(
-  slots: ScheduleSlot[], history: Reservation[], affectedIds: readonly string[], blocks: readonly SpaceBlock[] = [],
+  slots: ScheduleSlot[],
+  history: Reservation[],
+  affectedIds: readonly string[],
+  blocks: readonly SpaceBlock[] = [],
+  originals = buildReservationIdIndex(history),
 ) {
-  const originals = new Map(history.map(row => [row.id, row]));
   const omittedDates = new Set<string>();
   let availableSlots = slots;
   while (availableSlots.length) {
