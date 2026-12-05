@@ -339,17 +339,18 @@ export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
 
       <section aria-labelledby="weekend-email-title" className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4">
         <h3 id="weekend-email-title" className="font-bold text-slate-900">Resumen del fin de semana</h3>
-        <p className="text-sm text-slate-600">Se envía todos los viernes con las actividades del sábado y domingo inmediatamente siguientes, sin fecha de término. Usa los destinatarios y filtros de actividades configurados abajo.</p>
+        <p className="text-sm text-slate-600">Elige los días y el horario. De forma predeterminada, se envía los viernes con las actividades del sábado y domingo.</p>
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input id="admin-schedule-enabled-toggle" type="checkbox" checked={currentSchedule.enabled} onChange={event => handleScheduleChange('enabled', event.target.checked)} />
-          Activar resumen automático de los viernes
+          Activar envío automático
         </label>
-        <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío del viernes (Santiago)</span>
+        <label className="block text-sm max-w-xs space-y-1"><span>Hora de envío (Santiago)</span>
           <input id="admin-schedule-time" type="time" required value={currentSchedule.horaEnvio} onChange={event => { if (event.target.value) handleScheduleChange('horaEnvio', event.target.value); }} className="block w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
+        <fieldset className="space-y-2"><legend className="text-sm font-semibold">Días de envío</legend><div className="flex flex-wrap gap-2">{[['Lun',1],['Mar',2],['Mié',3],['Jue',4],['Vie',5],['Sáb',6],['Dom',0]].map(([label, day]) => <label key={day} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="checkbox" checked={currentSchedule.diasSemana.includes(Number(day))} onChange={event => handleScheduleChange('diasSemana', event.target.checked ? [...currentSchedule.diasSemana, Number(day)] : currentSchedule.diasSemana.filter(value => value !== Number(day)))} />{label}</label>)}</div></fieldset>
         <p className="text-sm text-slate-600">{currentSchedule.enabled ? 'Próximo envío previsto' : 'Al activar, próximo envío previsto'}: <strong>{formatDateDDMMYYYY(nextDispatchDate)}</strong> a las {currentSchedule.horaEnvio}. Actividades del <strong>{nextActivityDates.map(formatDateDDMMYYYY).join(' y ')}</strong>.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <button id="admin-btn-save-schedule" type="button" disabled={isSaving || !configLoaded} onClick={handleSave} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? 'Guardando…' : 'Guardar programación de los viernes'}</button>
+          <button id="admin-btn-save-schedule" type="button" disabled={isSaving || !configLoaded} onClick={handleSave} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? 'Guardando…' : 'Guardar programación'}</button>
           {onOpenGmailDispatch && <button type="button" onClick={() => onOpenGmailDispatch(nextActivityDates[0])} className="rounded-xl border border-slate-300 px-4 py-2 text-sm">Asistente de envío manual</button>}
           {saveSuccessToast && <p role="status" className="text-sm text-emerald-700">Programación guardada.</p>}
         </div>

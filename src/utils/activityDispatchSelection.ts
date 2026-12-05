@@ -39,7 +39,7 @@ export function selectDispatchReservations(
     selectedActivityIds?: string[];
   }
 ): Reservation[] {
-  const dates = new Set(filterDatesToDispatchWeek(options.dates, options.referenceDate));
+  const dates = new Set([...new Set(options.dates)].filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date)));
   const types = new Set((options.selectedActivityTypes ?? ['ALL']).map(type => type.trim().toUpperCase()));
   const ids = options.selectedActivityIds === undefined ? undefined : new Set(options.selectedActivityIds);
   return reservations.filter(reservation => {
@@ -48,7 +48,7 @@ export function selectDispatchReservations(
     const loan = isDispatchLoan(reservation);
     const selectedType = types.has((reservation.tipoActividad || '').trim().toUpperCase());
     switch (options.filterMode) {
-      case 'solo_importantes': return reservation.importante === 'Sí';
+      case 'solo_importantes': return reservation.importante === 'Sí' && (types.has('ALL') || selectedType);
       case 'solo_prestamos': return loan;
       case 'prestamos_y_seleccionadas': return loan || selectedType;
       case 'actividades_seleccionadas':

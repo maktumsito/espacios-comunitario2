@@ -392,7 +392,7 @@ async function executeDispatchProfile(config: any, profileId: string, force = fa
     const schedule = normalizeWeekendSchedule(config?.schedule);
 
     if (!force && !isWeekendDispatchDue(schedule)) {
-      return { success: false, skipped: true, message: 'Resumen del fin de semana desactivado, fuera del viernes/hora configurada o ya enviado hoy.' };
+      return { success: false, skipped: true, message: 'Despacho desactivado, fuera de los días u hora configurados, o ya enviado hoy.' };
     }
 
     // 5. Determine activity dates to include based on configured scope
