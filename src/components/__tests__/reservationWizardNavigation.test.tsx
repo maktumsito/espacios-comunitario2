@@ -203,13 +203,15 @@ describe('changing the main reservation space', () => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function openForm(overrides: Partial<ComponentProps<typeof ReservationModal>> = {}) {
-  return render(<ReservationModal
+  const form = (updates: Partial<ComponentProps<typeof ReservationModal>> = {}) => <ReservationModal
     isOpen onClose={vi.fn()} onSave={vi.fn()} allReservations={[]}
     initialDate="2026-10-14" initialSpace="SALA 2"
     initialStartTime="10:00" initialEndTime="11:00" initialResponsable="Vecino de prueba"
     currentUser={{ username: 'test', name: 'Test', role: 'Administrador', initials: 'T', avatarColor: 'blue', canCreateReservations: true, canEditReservations: true }}
-    {...overrides}
-  />);
+    {...overrides} {...updates}
+  />;
+  const view = render(form());
+  return { ...view, rerenderForm: (updates: Partial<ComponentProps<typeof ReservationModal>>) => view.rerender(form(updates)) };
 }
 
 function selectStep(step: number) {
@@ -225,6 +227,34 @@ function expectStep(step: number) {
 }
 
 describe('reservation wizard navigation', () => {
+  it('keeps the activity editable and preserves it through a failed block read and retry', () => {
+    const onSave = vi.fn();
+    const onRetrySpaceBlocksRead = vi.fn();
+    const { rerenderForm } = openForm({ onSave, areSpaceBlocksReady: false, onRetrySpaceBlocksRead });
+
+    expect(screen.getByText(/14-10-2026 · Sala 2 · 10:00–11:00/i)).toBeTruthy();
+    expect(screen.getByText(/Confirmando disponibilidad/)).toBeTruthy();
+    fillActivity();
+
+    rerenderForm({ areSpaceBlocksReady: true });
+    selectStep(5);
+    expectStep(5);
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Confirmar y guardar reserva de espacio' });
+    expect(confirm.disabled).toBe(false);
+
+    rerenderForm({ hasSpaceBlocksReadError: true });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.submit(document.getElementById('reservation-modal-form')!);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(onRetrySpaceBlocksRead).toHaveBeenCalledOnce();
+
+    rerenderForm({ areSpaceBlocksReady: true });
+    expect(confirm.disabled).toBe(false);
+    selectStep(1);
+    expect(screen.getByLabelText<HTMLInputElement>(/Nombre de la Actividad/).value).toBe('Taller comunitario');
+  });
+
   it('shows the municipal unit field only when Taller Municipal is selected', () => {
     openForm();
     const activityType = screen.getByLabelText(/Tipo de actividad/);

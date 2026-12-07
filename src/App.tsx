@@ -15,7 +15,7 @@ import {
 } from './services/reservationService';
 import { fetchReservationById } from './services/reservationService';
 import { queryReservationsBySeries } from './services/reservationService';
-import { getChileLocalDateString, parseDateToNoon } from './utils/dateUtils';
+import { addChileCalendarDays, formatDateDDMMYYYY, getChileLocalDateString, parseDateToNoon } from './utils/dateUtils';
 import { humanizeSystemError } from './utils/humanErrorPrevention';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from './utils/spaceAvailability';
 import { checkSingleConflict, findMaintenanceBlockConflicts, formatBlockConflictMessage } from './utils/conflictDetector';
@@ -30,7 +30,7 @@ import { getTopmostDialog } from './utils/dialogKeyboard';
 import { Navbar } from './components/Navbar';
 import { AgendaToolbar } from './components/AgendaToolbar';
 import { ActiveFilterSummary } from './components/ActiveFilterSummary';
-import { isAgendaView, getAgendaPeriodCountFromIndex, getAgendaPeriodLabel } from './utils/agendaPeriod';
+import { getAgendaReadState, isAgendaView, getAgendaPeriodCountFromIndex, getAgendaPeriodLabel } from './utils/agendaPeriod';
 import { useReservationDateIndex } from './utils/reservationIndex';
 import { FilterBar } from './components/FilterBar';
 import { getInitialViewMode, isMobileDevice, persistViewPreference } from './utils/deviceUtils';
@@ -38,6 +38,7 @@ import { RevalidationBanner, CalendarSkeleton, TimelineSkeleton, PageLoadingSkel
 
 // Custom Hooks for Modular Architecture
 import { useReservationsState } from './hooks/useReservationsState';
+import { useReservationDateCoverage } from './hooks/useReservationDateCoverage';
 import { useReservationModals } from './hooks/useReservationModals';
 import { useAdminConfig } from './hooks/useAdminConfig';
 import { useRatingsState } from './hooks/useRatingsState';
@@ -140,7 +141,7 @@ const AnalyticsView = lazyWithRetry(
 import { AppModalsContainer } from './components/AppModalsContainer';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useFilteredReservations, INITIAL_FILTERS } from './hooks/useFilteredReservations';
-import { canWriteReservations, getReservationReadScope } from './utils/reservationReadScope';
+import { canWriteReservations, getAgendaReadScope, getReservationReadScope } from './utils/reservationReadScope';
 import { useReservationCrud } from './hooks/useReservationCrud';
 import {
   checkTodayImportantActivities,
@@ -327,6 +328,24 @@ export default function App() {
     if (readError) setIsReadErrorDismissed(false);
   }, [readError]);
   const generalDataPending = !reservationReadScope && !isReadScopeReady;
+  const visibleAgendaScope = isAgendaView(currentView) ? getAgendaReadScope(currentView, selectedDailyDate) : undefined;
+  const activeWindowStartDate = getActiveWindowStartDate();
+  const historicalStart = currentUser && !reservationReadScope && visibleAgendaScope &&
+    visibleAgendaScope.startDate < activeWindowStartDate ? visibleAgendaScope.startDate : undefined;
+  const historicalEnd = visibleAgendaScope?.endDate;
+  const historicalAgendaDates = useMemo(() => {
+    const dates: string[] = [];
+    if (!historicalStart || !historicalEnd) return dates;
+    for (let date = historicalStart; date <= historicalEnd && date < activeWindowStartDate; date = addChileCalendarDays(date, 1)) {
+      dates.push(date);
+    }
+    return dates;
+  }, [historicalStart, historicalEnd, activeWindowStartDate]);
+  const historicalAgenda = useReservationDateCoverage(
+    reservations,
+    historicalStart && historicalEnd ? { startDate: activeWindowStartDate, endDate: historicalEnd } : undefined,
+    historicalAgendaDates,
+  );
 
   // 4. Admin Configuration Hook
   const {
@@ -399,8 +418,8 @@ export default function App() {
     handleSaveBlocksBatch,
     handleDeleteBlock
   } = useSpaceBlocks({ triggerSyncToast, enabled: Boolean(currentUser), startDate: reservationReadScope?.startDate });
-  const agendaDataPending = Boolean(reservationReadScope) && (!isReadScopeReady || !isBlocksReadReady);
-  const dataReadError = readError || blocksReadError;
+  const agendaDataPending = Boolean(visibleAgendaScope) && (!isReadScopeReady || !isBlocksReadReady || !historicalAgenda.isReady);
+  const dataReadError = readError || blocksReadError || historicalAgenda.hasError;
   useEffect(() => {
     if (!isReservationModalOpen) {
       setIsEditorReadyToMount(false);
@@ -467,12 +486,12 @@ export default function App() {
     conflictsCount,
     conflictReservationIds,
     filteredReservations
-  } = useFilteredReservations(reservations, { filters: reservationFilters, setFilters: setReservationFilters });
+  } = useFilteredReservations(historicalAgenda.reservations, { filters: reservationFilters, setFilters: setReservationFilters });
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const enabledSpaces = useMemo(() => getEnabledSpaces(spaces), [spaces]);
   const agendaReservations = useMemo(() => filterEnabledSpaceReservations(filteredReservations, spaces), [filteredReservations, spaces]);
-  const allAgendaReservations = useMemo(() => filterEnabledSpaceReservations(reservations, spaces), [reservations, spaces]);
-  const rawDateIndex = useReservationDateIndex(reservations);
+  const allAgendaReservations = useMemo(() => filterEnabledSpaceReservations(historicalAgenda.reservations, spaces), [historicalAgenda.reservations, spaces]);
+  const rawDateIndex = useReservationDateIndex(historicalAgenda.reservations);
   const agendaDateIndex = useReservationDateIndex(agendaReservations);
   const allAgendaDateIndex = useReservationDateIndex(allAgendaReservations);
   useEffect(() => {
@@ -505,22 +524,12 @@ export default function App() {
     all: getAgendaPeriodCountFromIndex(allAgendaDateIndex, reservations.length, currentView, selectedDailyDate),
   }), [agendaDateIndex, allAgendaDateIndex, filteredReservations.length, reservations.length, currentView, selectedDailyDate]);
   const visiblePeriodLabel = getAgendaPeriodLabel(currentView, selectedDailyDate);
-
-  const activeFiltersCount = useMemo(() => {
-    let count = 0;
-    if (filters.search?.trim()) count++;
-    if (filters.espacio) count++;
-    if (filters.tipoActividad) count++;
-    if (filters.fechaDesde) count++;
-    if (filters.fechaHasta) count++;
-    if (filters.soloRecurrentes) count++;
-    if (filters.soloImportantes) count++;
-    if (filters.soloConTopamiento) count++;
-    return count;
-  }, [filters]);
+  const activeFiltersCount = Object.values(filters).filter(value => typeof value === 'string' ? value.trim() !== '' : Boolean(value)).length;
+  const agendaReadState = getAgendaReadState(!agendaDataPending, visiblePeriodCounts.all > 0, dataReadError);
+  const goToToday = useCallback(() => setSelectedDailyDate(parseDateToNoon(getChileLocalDateString())), []);
 
   const dailyAvailabilityHint = useMemo(() => {
-    if (!isAgendaView(currentView) || enabledSpaces.length === 0 || agendaDataPending || dataReadError) return undefined;
+    if (!isAgendaView(currentView) || enabledSpaces.length === 0 || agendaReadState !== 'confirmed') return undefined;
     const dateStr = format(selectedDailyDate || new Date(), 'yyyy-MM-dd');
     const dayReservations = rawDateIndex.get(dateStr) || [];
     const summaries = computeAllRoomsDaySummary(enabledSpaces, dateStr, dayReservations, spaceBlocks, { minSlotMinutes: 30 });
@@ -529,7 +538,7 @@ export default function App() {
       if ((summaries.get(sp.name)?.slots.length ?? 0) > 0) roomsWithFreeSlots++;
     }
     return `${roomsWithFreeSlots}/${enabledSpaces.length} salas con tramos libres`;
-  }, [currentView, enabledSpaces, selectedDailyDate, rawDateIndex, spaceBlocks, agendaDataPending, dataReadError]);
+  }, [currentView, enabledSpaces, selectedDailyDate, rawDateIndex, spaceBlocks, agendaReadState]);
 
   const handleClearGlobalFilters = useCallback(() => {
     setFilters({
@@ -562,7 +571,7 @@ export default function App() {
       persistViewPreference(view);
       startTransition(() => setCurrentView(view));
     },
-    onGoToday: () => setSelectedDailyDate(new Date()),
+    onGoToday: goToToday,
     isCommandPaletteOpen
   });
 
@@ -1109,7 +1118,12 @@ export default function App() {
         triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
         return;
       }
-      const matchingSpace = enabledSpaces.find(space => space.name === spaceName)
+      const selectedSpace = spaceName ? enabledSpaces.find(space => space.name === spaceName) : undefined;
+      if (spaceName && !selectedSpace) {
+        triggerSyncToast('El espacio seleccionado ya no está activo. Elige otro horario.', 'warning');
+        return;
+      }
+      const matchingSpace = selectedSpace
         ?? enabledSpaces.find(space => space.name === filters.espacio)
         ?? enabledSpaces[0];
       if (!matchingSpace) {
@@ -1214,7 +1228,7 @@ export default function App() {
           }
           setIsAuditLogOpen(true);
         }}
-        onOpenPrintModal={() => setIsGlobalPrintModalOpen(true)}
+        onOpenPrintModal={() => { setGlobalPrintInitialDate(format(selectedDailyDate, 'yyyy-MM-dd')); setIsGlobalPrintModalOpen(true); }}
         onOpenFilteredSchedule={() => setIsFilteredScheduleModalOpen(true)}
         onOpenGmailDispatch={isCoordinatorOrAdmin(currentUser) ? () => openGmailDispatchModal() : undefined}
         onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
@@ -1337,19 +1351,19 @@ export default function App() {
             : `${isSidebarHidden ? 'max-w-none' : 'max-w-[1680px]'} px-3 sm:px-6 py-4`)
           : 'max-w-[1680px] px-3 sm:px-4 md:px-6 py-4'
       }`}>
-        {isAgendaView(currentView) && !agendaDataPending && <AgendaToolbar
+        {isAgendaView(currentView) && <AgendaToolbar
           view={currentView}
           onViewChange={view => { persistViewPreference(view); setCurrentView(view); }}
-          summary={`${visiblePeriodCounts.filtered} ${visiblePeriodCounts.filtered === 1 ? 'reserva' : 'reservas'} en ${visiblePeriodLabel}`}
+          summary={agendaReadState === 'confirmed' ? `${visiblePeriodCounts.filtered} ${visiblePeriodCounts.filtered === 1 ? 'reserva' : 'reservas'} en ${visiblePeriodLabel}` : `Reservas ${agendaReadState === 'error' ? 'sin confirmar' : 'actualizando'} en ${visiblePeriodLabel}`}
           availabilityHint={dailyAvailabilityHint}
           filtersOpen={isFilterBarOpen} hasActiveFilters={hasActiveFilters}
           activeFiltersCount={activeFiltersCount}
           onToggleFilters={() => setIsFilterBarOpen(open => !open)}
           onOpenAvailability={() => setIsSpaceAvailabilityOpen(true)}
           onOpenFilteredSchedule={() => setIsFilteredScheduleModalOpen(true)}
-          onPrevPeriod={undefined}
-          onNextPeriod={undefined}
-          onGoToday={undefined}
+          onPrevPeriod={currentView === 'calendar' ? undefined : () => handleDailyDateChange(subDays(selectedDailyDate, 1))}
+          onNextPeriod={currentView === 'calendar' ? undefined : () => handleDailyDateChange(addDays(selectedDailyDate, 1))}
+          onGoToday={goToToday}
           onBackToMonth={currentView !== 'calendar' ? () => { persistViewPreference('calendar'); setCurrentView('calendar'); } : undefined}
           upcomingReplacementsCount={dueReplacements.length}
           onOpenUpcomingReplacement={dueReplacements.length > 0 ? () => {
@@ -1427,7 +1441,7 @@ export default function App() {
           />
         )}
 
-        {!generalDataPending && !agendaDataPending && <>
+        {((!generalDataPending && !agendaDataPending) || isAgendaView(currentView)) && <>
         <PendingReservationOperations user={currentUser} />
         {/* Banner de Recuperación de Borrador de Reserva tras Recarga Accidental */}
         {activeDraft && draftNotice.visible && (
@@ -1546,12 +1560,15 @@ export default function App() {
         )}
 
         {currentView === 'calendar' && (
-          isInitialLoading ? (
+          agendaReadState === 'loading' && isInitialLoading ? (
             <CalendarSkeleton />
           ) : (
             <Suspense fallback={<CalendarSkeleton />}>
               <CalendarView
                 reservations={filteredReservations}
+                allReservations={historicalAgenda.reservations}
+                agendaReadState={agendaReadState}
+                showTodayButton={false}
                 spaces={spaces}
                 selectedDate={selectedDailyDate}
                 spaceBlocks={spaceBlocks}
@@ -1574,8 +1591,8 @@ export default function App() {
         )}
 
         {(currentView === 'timeline' || currentView === 'daily') && (
-          isInitialLoading ? (
-            <TimelineSkeleton />
+          agendaReadState !== 'confirmed' ? (
+            <div><p className="mb-3 text-sm font-semibold text-slate-700">{formatDateDDMMYYYY(selectedDailyDate)}</p><TimelineSkeleton /></div>
           ) : (
             <Suspense fallback={<TimelineSkeleton />}>
               <DailyUsageView
@@ -1648,8 +1665,8 @@ export default function App() {
         )}
 
         {currentView === 'mobile' && (
-          isInitialLoading ? (
-            <TimelineSkeleton />
+          agendaReadState !== 'confirmed' ? (
+            <div><p className="mb-3 text-sm font-semibold text-slate-700">{formatDateDDMMYYYY(selectedDailyDate)}</p><TimelineSkeleton /></div>
           ) : (
             <Suspense fallback={<TimelineSkeleton />}>
               <MobileAgendaView
@@ -2047,8 +2064,13 @@ export default function App() {
             setIsDetailModalOpen(true);
           }} />
       </Suspense>}
-      {isReservationModalOpen && isEditorReadyToMount && (
-        <Suspense fallback={<ModalLoadingFallback onClose={() => setIsReservationModalOpen(false)} />}>
+      {isReservationModalOpen && (isEditorReadyToMount || (!editingReservation && !replacementSource)) && (
+        <Suspense fallback={<ModalLoadingFallback
+          label={!editingReservation && !replacementSource && prefillDate && prefillSpace
+            ? `Abriendo nueva reserva · ${formatDateDDMMYYYY(prefillDate)} · ${prefillSpace} · ${prefillStartTime}–${prefillEndTime}`
+            : undefined}
+          onClose={() => setIsReservationModalOpen(false)}
+        />}>
           <ReservationModal
             replacementSource={replacementSource}
             suggestedSlot={!isDuplicating && !replacementSource && editorSuggestion?.reservationId === editingReservation?.id
@@ -2088,6 +2110,8 @@ export default function App() {
               ? { startDate: getActiveWindowStartDate(), endDate: '9999-12-31' }
               : null}
             areSpaceBlocksReady={isBlocksReadReady}
+            hasSpaceBlocksReadError={blocksReadError}
+            onRetrySpaceBlocksRead={retryBlocksRead}
             availableSpaces={spaces}
             availableLoanTypes={loanTypes}
             availableActivityTypes={activityTypes}
@@ -2415,7 +2439,7 @@ export default function App() {
             onNavigateToView={(view) => setCurrentView(view)}
             onNewReservation={() => openCreateModal({ date: format(selectedDailyDate || new Date(), 'yyyy-MM-dd') })}
             onOpenAvailability={() => setIsSpaceAvailabilityOpen(true)}
-            onOpenPrintModal={() => setIsGlobalPrintModalOpen(true)}
+            onOpenPrintModal={() => { setGlobalPrintInitialDate(format(selectedDailyDate, 'yyyy-MM-dd')); setIsGlobalPrintModalOpen(true); }}
             onOpenFilteredSchedule={() => setIsFilteredScheduleModalOpen(true)}
             onOpenGmailDispatch={isCoordinatorOrAdmin(currentUser) ? () => openGmailDispatchModal() : undefined}
             onOpenAuditLog={() => {

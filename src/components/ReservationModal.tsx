@@ -79,6 +79,8 @@ interface ReservationModalProps {
   allReservations: Reservation[];
   confirmedAgendaRange?: ReservationDateRange | null;
   areSpaceBlocksReady?: boolean;
+  hasSpaceBlocksReadError?: boolean;
+  onRetrySpaceBlocksRead?: () => void;
   availableSpaces?: SpaceInfo[];
   availableLoanTypes?: LoanType[];
   availableActivityTypes?: ActivityTypeItem[];
@@ -111,6 +113,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   allReservations,
   confirmedAgendaRange,
   areSpaceBlocksReady = true,
+  hasSpaceBlocksReadError = false,
+  onRetrySpaceBlocksRead,
   availableSpaces: spaceCatalog = SPACES_LIST,
   availableLoanTypes = DEFAULT_LOAN_TYPES,
   availableActivityTypes,
@@ -1136,8 +1140,9 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     setSingleSecondSpace,
     setDateSchedules
   });
-  const availabilityReady = availability.isReady && areSpaceBlocksReady;
-  const availabilityMessage = availability.hasError
+  const availabilityReady = availability.isReady && areSpaceBlocksReady && !hasSpaceBlocksReadError;
+  const availabilityHasError = availability.hasError || hasSpaceBlocksReadError;
+  const availabilityMessage = availabilityHasError
     ? 'No se pudo confirmar la disponibilidad para las fechas propuestas.'
     : 'Confirmando disponibilidad para las fechas propuestas…';
   const skipOccupiedDates = isEditingRecurring && !isDuplicating && updateScope !== 'single';
@@ -1754,6 +1759,12 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
           </>}
 
           {/* Paso 1: Identificación y Actividad */}
+          {isWizardMode && wizardStep === 1 && !editingReservation && !replacementSource &&
+            formData.fecha && formData.espacio && formData.horaInicio && formData.horaFin && (
+              <p className="text-sm font-medium text-slate-700">
+                {formatDateDDMMYYYY(formData.fecha)} · {formatDisplayTitle(formData.espacio)} · {formData.horaInicio}–{formData.horaFin}
+              </p>
+          )}
           {(!isWizardMode || wizardStep === 1) && (
             <ReservationStep1Activity
               isWizardMode={isWizardMode}
@@ -2034,7 +2045,12 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
           {!availabilityReady && (
             <div role="status" className="flex items-center gap-3 text-sm text-slate-700">
               <span>{availabilityMessage}</span>
-              {availability.hasError && <button type="button" className="font-semibold underline" onClick={availability.retry}>Reintentar</button>}
+              {(availability.hasError || (hasSpaceBlocksReadError && onRetrySpaceBlocksRead)) && (
+                <button type="button" className="font-semibold underline" onClick={() => {
+                  if (availability.hasError) availability.retry();
+                  if (hasSpaceBlocksReadError) onRetrySpaceBlocksRead?.();
+                }}>Reintentar</button>
+              )}
             </div>
           )}
           {/* Non-blocking Form Feedback Banner (D4 & D9) */}

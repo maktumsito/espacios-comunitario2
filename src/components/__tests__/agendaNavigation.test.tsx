@@ -139,16 +139,14 @@ it("groups export tools and keeps deletion separate from document generation", (
   expect(createFromText).toHaveBeenCalledOnce();
 });
 
-it("provides one month control and a visible planilla action in the agenda", () => {
+it("provides one month control and filters in the agenda toolbar", () => {
   const back = vi.fn();
-  const exportSchedule = vi.fn();
   const filters = vi.fn();
-  render(<AgendaToolbar view="timeline" onViewChange={vi.fn()} summary="3 reservas" filtersOpen={false} hasActiveFilters activeFiltersCount={2} onToggleFilters={filters} onBackToMonth={back} onOpenFilteredSchedule={exportSchedule} />);
+  render(<AgendaToolbar view="timeline" onViewChange={vi.fn()} summary="3 reservas" filtersOpen={false} hasActiveFilters activeFiltersCount={2} onToggleFilters={filters} onBackToMonth={back} />);
   expect(screen.getAllByRole("button", { name: "Mes" })).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Mes" }));
   expect(back).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "Generar planilla" }));
-  expect(exportSchedule).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Generar planilla" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
   expect(filters).toHaveBeenCalledOnce();
   expect(screen.getByLabelText("2 filtros activos")).toBeTruthy();

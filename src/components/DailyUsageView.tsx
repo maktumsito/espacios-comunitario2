@@ -1254,18 +1254,6 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             {isCompact ? 'Ampliar' : 'Compactar'}
           </button>
 
-          {/* Imprimir / Exportar PDF */}
-          <button
-            id="btn-print-schedule"
-            type="button"
-            aria-label="Imprimir o exportar esta planilla como PDF"
-            onClick={() => setIsPrintModalOpen(true)}
-            className="px-2 py-0.5 min-h-7 rounded-md text-xs font-semibold bg-[#eff6ff] hover:bg-[#dbeafe] text-[#0369a1] border border-[#bfdbfe] transition-colors flex items-center gap-1"
-            title="Imprimir o exportar esta planilla como PDF oficial"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Imprimir</span>
-          </button>
         </div>
       </section>
       {activeSpaces.length === 0 && <p role="status" className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-600">No hay espacios visibles. Selecciona al menos uno o revisa el filtro de espacio de la agenda.</p>}

@@ -1,5 +1,5 @@
 import React from "react";
-import { Filter, ChevronLeft, ChevronRight, CalendarDays, RefreshCw, Clock, FileSpreadsheet } from "lucide-react";
+import { Filter, ChevronLeft, ChevronRight, CalendarDays, RefreshCw, Clock } from "lucide-react";
 import { ViewMode } from "../types";
 
 interface AgendaToolbarProps {
@@ -148,17 +148,6 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           })}
         </div>
         <div role="group" aria-label="Herramientas de la agenda" className="flex flex-wrap items-center gap-2 sm:ml-auto">
-        {onOpenFilteredSchedule && (
-          <button
-            type="button"
-            onClick={onOpenFilteredSchedule}
-            aria-haspopup="dialog"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <FileSpreadsheet aria-hidden="true" className="h-4 w-4" />
-            <span>Generar planilla</span>
-          </button>
-        )}
         {onOpenAvailability && (
           <button
             type="button"

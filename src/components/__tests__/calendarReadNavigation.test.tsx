@@ -3,12 +3,26 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CalendarView } from '../CalendarView';
-import type { Reservation, SpaceBlock } from '../../types';
+import type { Reservation, SpaceBlock, SpaceInfo } from '../../types';
 import * as holidayUtils from '../../utils/holidayUtils';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it('offers exact free intervals using unfiltered reservations and hides them before confirmation', () => {
+  const room: SpaceInfo = { id: 'AUDITORIO', name: 'AUDITORIO', category: 'General', iconName: 'Layers', color: '#0284c7', description: '' };
+  const occupied: Reservation = { id: 'occupied', fecha: '2026-10-06', horaInicio: '10:00', horaFin: '11:00', espacio: room.name, descripcion: 'Oculta por filtro', responsable: 'Equipo', tipoActividad: 'Taller', actividadRecurrente: 'No' };
+  const reserve = vi.fn();
+  const props = { reservations: [], allReservations: [occupied], spaces: [room], selectedDate: new Date(2026, 9, 6), onSelectReservation: vi.fn(), onNewReservationForDate: reserve };
+  const { rerender } = render(<CalendarView {...props} />);
+  const afternoon = screen.getByRole('button', { name: /AUDITORIO · 11:00–.* · Reservar/i });
+  fireEvent.click(afternoon);
+  expect(reserve).toHaveBeenCalledWith('2026-10-06', room.name, '11:00', expect.any(String));
+  expect(screen.queryByRole('button', { name: /AUDITORIO · 10:00–/i })).toBeNull();
+  rerender(<CalendarView {...props} agendaReadState="updating" />);
+  expect(screen.queryByRole('button', { name: /AUDITORIO · .* · Reservar/i })).toBeNull();
 });
 it('reports month navigation to the subscription owner and preserves historical loading for editors', () => {
   const onMonth = vi.fn(), onHistory = vi.fn().mockResolvedValue([]);

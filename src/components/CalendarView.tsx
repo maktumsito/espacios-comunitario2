@@ -3,7 +3,7 @@ import { VirtualCardGrid } from './common/VirtualCardGrid';
 import React, { useState, useMemo, useCallback, memo, useEffect, useRef } from 'react';
 import { Reservation, SpaceInfo, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
-import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, formatDurationCompact, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
+import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
 import { getChileanHolidayInfo, ChileanHoliday } from '../utils/holidayUtils';
 import { useReservationDateIndex } from '../utils/reservationIndex';
 import { getActiveWindowStartDate } from '../services/reservationService';
@@ -79,6 +79,7 @@ interface CalendarHeaderProps {
   onNextMonth: () => void;
   onToday: () => void;
   isHistoricalLoading?: boolean;
+  showTodayButton?: boolean;
 }
 
 /**
@@ -89,7 +90,8 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
   onPrevMonth,
   onNextMonth,
   onToday,
-  isHistoricalLoading
+  isHistoricalLoading,
+  showTodayButton = true
 }) => {
   return (
     <div className="soft-toolbar px-3.5 sm:px-4 py-2 flex flex-col sm:flex-row items-center justify-between gap-2">
@@ -126,7 +128,7 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
           <ChevronLeft className="w-4 h-4" />
         </button>
 
-        <button
+        {showTodayButton && <button
           type="button"
           id="btn-cal-today"
           aria-label="Ir a la fecha de hoy"
@@ -134,7 +136,7 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
           className="min-h-9 px-3 py-1.5 hover:bg-white text-xs font-bold text-slate-700 hover:text-blue-700 rounded-lg hover:shadow-2xs transition cursor-pointer"
         >
           Hoy
-        </button>
+        </button>}
 
         <button
           type="button"
@@ -273,7 +275,6 @@ interface CalendarDayCellProps {
   dateStr: string;
   dayReservations: Reservation[];
   dayBlocks?: SpaceBlock[];
-  totalEnabledSpaces: number;
   isSelected: boolean;
   isCurrentMonth: boolean;
   isDayToday: boolean;
@@ -292,7 +293,6 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
   dateStr,
   dayReservations,
   dayBlocks = [],
-  totalEnabledSpaces,
   isSelected,
   isCurrentMonth,
   isDayToday,
@@ -426,29 +426,6 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
         )}
       </div>
 
-      {/* Subtle daily availability / load indicator bar */}
-      {isCurrentMonth && !holidayInfo && totalEnabledSpaces > 0 && (() => {
-        const occupiedRatio = Math.min(1, dayReservations.length / Math.max(1, totalEnabledSpaces * 1.5));
-        const freePct = Math.max(8, Math.round((1 - occupiedRatio) * 100));
-        const barColor =
-          occupiedRatio < 0.35 ? 'bg-emerald-400' : occupiedRatio < 0.7 ? 'bg-blue-400' : 'bg-amber-400';
-        const availabilityLabel =
-          dayReservations.length === 0
-            ? 'Alta disponibilidad: todas las salas libres'
-            : occupiedRatio < 0.35
-            ? 'Alta disponibilidad de salas'
-            : occupiedRatio < 0.7
-            ? 'Ocupación moderada'
-            : 'Alta demanda en esta fecha';
-        return (
-          <div className="mt-1.5" title={availabilityLabel}>
-            <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
-              <div className={`h-full rounded-full ${barColor}`} style={{ width: `${freePct}%` }} />
-            </div>
-            <span className="sr-only">{availabilityLabel}</span>
-          </div>
-        );
-      })()}
     </div>
   );
 });
@@ -573,7 +550,8 @@ interface SelectedDayAgendaProps {
   selectedDay: Date;
   selectedDayStr: string;
   selectedDayReservations: Reservation[];
-  freeSpacesSummary: { space: SpaceInfo; freeMinutes: number; firstSlot?: { startTime: string; endTime: string } }[];
+  freeSpacesSummary: { space: SpaceInfo; freeMinutes: number; slots: { startTime: string; endTime: string }[] }[];
+  agendaReadState?: 'confirmed' | 'updating' | 'loading' | 'error';
   holidayInfo: ChileanHoliday | null;
   getSpaceColor: (spaceName: string) => string;
   onSelectReservation: (reserva: Reservation) => void;
@@ -591,6 +569,7 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
   selectedDayStr,
   selectedDayReservations,
   freeSpacesSummary,
+  agendaReadState = 'confirmed',
   holidayInfo,
   getSpaceColor,
   onSelectReservation,
@@ -621,9 +600,9 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
               <Clock className="w-3.5 h-3.5 text-blue-600" />
               <span>Programación del {format(selectedDay, "EEEE, dd 'de' MMMM yyyy", { locale: es })}</span>
             </h3>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold border border-blue-200">
+            {agendaReadState === 'confirmed' && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold border border-blue-200">
               {selectedDayReservations.length} {selectedDayReservations.length === 1 ? 'actividad' : 'actividades'}
-            </span>
+            </span>}
             {holidayInfo && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold border border-rose-200 flex items-center space-x-1">
                 <span>🇨🇱</span>
@@ -673,7 +652,7 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
       </div>
 
       {/* Free spaces strip for selected day */}
-      {!holidayInfo && freeSpacesSummary.length > 0 && (
+      {agendaReadState === 'confirmed' && !holidayInfo && freeSpacesSummary.length > 0 && (
         <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-bold text-emerald-900 flex items-center gap-1.5">
@@ -685,40 +664,32 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {freeSpacesSummary.slice(0, 6).map(({ space, freeMinutes, firstSlot }) => (
-              <button
-                key={space.id}
-                type="button"
-                disabled={!canCreateReservations}
-                onClick={() => canCreateReservations && onNewReservationForDate(selectedDayStr, space.name, firstSlot?.startTime, firstSlot?.endTime)}
-                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-75 disabled:cursor-default transition cursor-pointer shadow-2xs"
-                title={canCreateReservations
-                  ? `Reservar ${space.name} (${formatDurationCompact(freeMinutes)} libres${firstSlot ? `, desde ${firstSlot.startTime}` : ''})`
-                  : `${space.name} (${formatDurationCompact(freeMinutes)} libres${firstSlot ? `, desde ${firstSlot.startTime}` : ''})`}
-              >
-                <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: space.color }} />
-                <span className="truncate max-w-[115px]">{formatDisplayTitle(space.name)}</span>
-                <span className="text-emerald-700 font-mono text-[10px]">{formatDurationCompact(freeMinutes)}</span>
-              </button>
+            {freeSpacesSummary.map(({ space, slots }) => (
+              <div key={space.id} className="flex flex-wrap items-center gap-1.5">
+                {slots.map(slot => canCreateReservations ? (
+                  <button key={`${slot.startTime}-${slot.endTime}`} type="button"
+                    onClick={() => onNewReservationForDate(selectedDayStr, space.name, slot.startTime, slot.endTime)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 shadow-2xs">
+                    <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: space.color }} />
+                    {formatDisplayTitle(space.name)} · {slot.startTime}–{slot.endTime} · Reservar
+                  </button>
+                ) : (
+                  <span key={`${slot.startTime}-${slot.endTime}`} className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] text-emerald-900">
+                    {formatDisplayTitle(space.name)} · {slot.startTime}–{slot.endTime}
+                  </span>
+                ))}
+              </div>
             ))}
-            {freeSpacesSummary.length > 6 && onNavigateToDay && (
-              <button
-                type="button"
-                onClick={handleOpenDailyUsage}
-                className="inline-flex items-center rounded-lg bg-emerald-100/80 px-2 py-1 text-[11px] font-bold text-emerald-900 hover:bg-emerald-200 transition cursor-pointer"
-              >
-                +{freeSpacesSummary.length - 6} más
-              </button>
-            )}
           </div>
         </div>
       )}
 
-      {isExpanded && (
+      {agendaReadState === 'loading' && <div role="status" className="animate-pulse rounded-lg bg-slate-100 h-24" aria-label="Cargando reservas" />}
+      {isExpanded && agendaReadState !== 'loading' && (
         selectedDayReservations.length === 0 ? (
           <div className="py-4 text-center text-slate-500 space-y-1.5">
             <Clock className="w-5 h-5 mx-auto text-slate-400" />
-            <p className="text-xs font-medium">No hay actividades programadas para este día.</p>
+            <p className="text-xs font-medium">{agendaReadState === 'confirmed' ? 'No hay actividades programadas para este día.' : 'Reservas sin confirmar para este día.'}</p>
             <div className="flex items-center justify-center gap-3 pt-1">
               {canCreateReservations && (
                 <button
@@ -772,6 +743,9 @@ SelectedDayAgenda.displayName = 'SelectedDayAgenda';
 
 interface CalendarViewProps {
   reservations: Reservation[];
+  allReservations?: Reservation[];
+  agendaReadState?: 'confirmed' | 'updating' | 'loading' | 'error';
+  showTodayButton?: boolean;
   spaces?: SpaceInfo[];
   selectedDate?: Date;
   spaceBlocks?: SpaceBlock[];
@@ -790,6 +764,9 @@ const EMPTY_SPACE_BLOCKS: SpaceBlock[] = [];
 
 const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   reservations: suppliedReservations,
+  allReservations: suppliedAllReservations,
+  agendaReadState = 'confirmed',
+  showTodayButton = true,
   spaces: spaceCatalog = SPACES_LIST,
   selectedDate: propSelectedDate,
   spaceBlocks: suppliedBlocks = EMPTY_SPACE_BLOCKS,
@@ -852,6 +829,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
 
   // Standardized in-memory hash map index grouping reservations by date in O(N)
   const reservationIndex = useReservationDateIndex(reservations);
+  const allReservationIndex = useReservationDateIndex(suppliedAllReservations ?? suppliedReservations);
 
   const calendarDaysData = useMemo(() =>
     days.map((day) => {
@@ -880,19 +858,21 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   }, [selectedDayStr]);
 
   const selectedDayFreeSpaces = useMemo(() => {
-    const summaries = computeAllRoomsDaySummary(spaces, selectedDayStr, selectedDayReservations, spaceBlocks, { minSlotMinutes: 30 });
+    if (agendaReadState !== 'confirmed') return [];
+    const dayReservations = allReservationIndex.get(selectedDayStr) || [];
+    const summaries = computeAllRoomsDaySummary(spaces, selectedDayStr, dayReservations, spaceBlocks, { minSlotMinutes: 30 });
     return spaces
       .map(space => {
         const summary = summaries.get(space.name)!;
         return {
           space,
           freeMinutes: summary.freeMinutes,
-          firstSlot: summary.slots[0] ? { startTime: summary.slots[0].startTime, endTime: summary.slots[0].endTime } : undefined,
+          slots: summary.slots.map(slot => ({ startTime: slot.startTime, endTime: slot.endTime })),
         };
       })
-      .filter(item => item.freeMinutes >= 30)
+      .filter(item => item.slots.length > 0)
       .sort((a, b) => b.freeMinutes - a.freeMinutes);
-  }, [spaces, selectedDayStr, selectedDayReservations, spaceBlocks]);
+  }, [spaces, selectedDayStr, allReservationIndex, spaceBlocks, agendaReadState]);
 
   // Stable navigation callbacks
   const handlePrevMonth = useCallback(() => {
@@ -930,6 +910,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
       {/* Calendar Header Navigation */}
       <CalendarHeader
         currentDate={currentDate}
+        showTodayButton={showTodayButton}
         onPrevMonth={handlePrevMonth}
         onNextMonth={handleNextMonth}
         onToday={handleToday}
@@ -952,7 +933,6 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
               dateStr={dayData.dateStr}
               dayReservations={dayData.dayReservations}
               dayBlocks={dayData.dayBlocks}
-              totalEnabledSpaces={spaces.length}
               isSelected={dayData.dateStr === selectedDayStr}
               isCurrentMonth={dayData.isCurrentMonth}
               isDayToday={dayData.dateStr === todayStr}
@@ -973,6 +953,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
         selectedDayStr={selectedDayStr}
         selectedDayReservations={selectedDayReservations}
         freeSpacesSummary={selectedDayFreeSpaces}
+        agendaReadState={agendaReadState}
         holidayInfo={selectedDayHolidayInfo}
         getSpaceColor={getSpaceColor}
         onSelectReservation={onSelectReservation}

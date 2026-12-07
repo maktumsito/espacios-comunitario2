@@ -6,6 +6,18 @@ import { timeToMinutes } from "./conflictDetector";
 export const isAgendaView = (view: ViewMode) =>
   view === "calendar" || view === "daily" || view === "timeline" || view === "mobile";
 
+export type AgendaReadState = "confirmed" | "updating" | "loading" | "error";
+
+export function getAgendaReadState(
+  confirmed: boolean,
+  hasVisibleRows: boolean,
+  hasError: boolean,
+): AgendaReadState {
+  if (hasError) return "error";
+  if (confirmed) return "confirmed";
+  return hasVisibleRows ? "updating" : "loading";
+}
+
 /** Count unique reservations intersecting the visible period, including overnight bookings. No I/O. */
 export function getAgendaPeriodCount(
   reservations: readonly Reservation[],
