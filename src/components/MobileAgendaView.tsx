@@ -52,6 +52,8 @@ import {
 interface MobileAgendaViewProps {
   reservations: Reservation[];
   allReservations?: Reservation[];
+  reservationDateIndex?: Map<string, Reservation[]>;
+  allReservationDateIndex?: Map<string, Reservation[]>;
   conflictReservationIds?: Set<string>;
   spaces: readonly SpaceInfo[];
   spaceBlocks?: readonly SpaceBlock[];
@@ -76,9 +78,13 @@ const MONTH_NAMES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ];
 
+const EMPTY_MOBILE_RESERVATIONS: readonly Reservation[] = [];
+
 const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   reservations: suppliedReservations,
   allReservations,
+  reservationDateIndex: suppliedDateIndex,
+  allReservationDateIndex: suppliedAllDateIndex,
   conflictReservationIds,
   spaces: spaceCatalog,
   spaceBlocks = [],
@@ -97,7 +103,10 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   onSwitchToDesktopView
 }) => {
   const spaces = useMemo(() => getEnabledSpaces(spaceCatalog), [spaceCatalog]);
-  const reservations = useMemo(() => filterEnabledSpaceReservations(suppliedReservations, spaceCatalog), [suppliedReservations, spaceCatalog]);
+  const reservations = useMemo(
+    () => (suppliedDateIndex ? [] : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
+    [suppliedDateIndex, suppliedReservations, spaceCatalog]
+  );
   const { getReservationTypeVisual, legend } = useReservationVisuals();
   const [selectedSpaceFilter, setSelectedSpaceFilter] = useState<string>('ALL');
   useEffect(() => {
@@ -132,6 +141,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
 
   const dayStripRef = useRef<HTMLDivElement>(null);
   const selectedDayIso = useMemo(() => formatDateYYYYMMDD(selectedDate), [selectedDate]);
+  const deferredDayIso = useDeferredValue(selectedDayIso);
 
   // Map of spaces for quick color and category lookup
   const spaceMap = useMemo(() => {
@@ -154,9 +164,11 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     return map;
   }, [ratings]);
 
-  const filteredIndex = useReservationDateIndex(reservations);
+  const localFilteredIndex = useReservationDateIndex(suppliedDateIndex ? EMPTY_MOBILE_RESERVATIONS : reservations);
+  const filteredIndex = suppliedDateIndex ?? localFilteredIndex;
   const allSourceReservations = allReservations || reservations;
-  const allIndex = useReservationDateIndex(allSourceReservations);
+  const localAllIndex = useReservationDateIndex(suppliedAllDateIndex ? EMPTY_MOBILE_RESERVATIONS : allSourceReservations);
+  const allIndex = suppliedAllDateIndex ?? localAllIndex;
 
   // Generate 16-day window around selectedDate using prebuilt O(1) date index
   const dayStripItems = useMemo(() => {
@@ -193,34 +205,34 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     return items;
   }, [selectedDate, selectedDayIso, allIndex]);
 
-  // Center selected day in horizontal scrollbar smoothly
+  // Center selected day in horizontal scrollbar immediately without queuing smooth scroll animations
   useEffect(() => {
     if (!dayStripRef.current) return;
     const selectedEl = dayStripRef.current.querySelector('[data-selected="true"]');
     if (selectedEl) {
-      selectedEl.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest', inline: 'center' });
+      selectedEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
     }
   }, [selectedDayIso]);
 
   // Filter reservations for the selected day from O(1) date index
   const dayReservations = useMemo(() => {
-    const dayBucket = filteredIndex.get(selectedDayIso) || [];
+    const dayBucket = filteredIndex.get(deferredDayIso) || [];
     return dayBucket
-      .filter((r) => r.fecha === selectedDayIso && (!r.estado || r.estado === 'activa'))
+      .filter((r) => r.fecha === deferredDayIso && (!r.estado || r.estado === 'activa'))
       .sort((a, b) => {
         if (a.horaInicio !== b.horaInicio) return a.horaInicio < b.horaInicio ? -1 : 1;
         return a.espacio.localeCompare(b.espacio);
       });
-  }, [filteredIndex, selectedDayIso]);
+  }, [filteredIndex, deferredDayIso]);
 
   // Active space blocks for selected day
   const activeSpaceBlocksToday = useMemo(() => {
     return spaceBlocks.filter((b) => {
       if (!b.activo) return false;
       if (!hasEnabledSpace(b.espacio, spaceCatalog)) return false;
-      return b.fechaInicio <= selectedDayIso && selectedDayIso <= b.fechaFin;
+      return b.fechaInicio <= deferredDayIso && deferredDayIso <= b.fechaFin;
     });
-  }, [spaceBlocks, spaceCatalog, selectedDayIso]);
+  }, [spaceBlocks, spaceCatalog, deferredDayIso]);
 
   // Available spaces that have reservations today (for quick filter chips, expanding compound spaces)
   const spacesWithBookingsToday = useMemo(() => {
@@ -317,13 +329,15 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     });
   };
 
+  const todayIso = formatDateYYYYMMDD(new Date());
+  const isTodayActive = selectedDayIso === todayIso;
+  const isDeferredToday = deferredDayIso === todayIso;
+  const nowForRender = isDeferredToday ? new Date() : null;
+  const nowMinutesForRender = nowForRender ? nowForRender.getHours() * 60 + nowForRender.getMinutes() : 0;
+
   // Helper for current live status (handles overnight events crossing midnight)
   const getLiveStatus = (horaInicio: string, horaFin: string, terminaDiaSiguiente?: boolean) => {
-    const isToday = selectedDayIso === formatDateYYYYMMDD(new Date());
-    if (!isToday) return null;
-
-    const now = new Date();
-    const currentMin = now.getHours() * 60 + now.getMinutes();
+    if (!isDeferredToday) return null;
 
     const [sh, sm] = horaInicio.split(':').map(Number);
     const [eh, em] = horaFin.split(':').map(Number);
@@ -331,43 +345,49 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     let endMin = eh * 60 + em;
     if (terminaDiaSiguiente || (endMin <= startMin && startMin > 0)) endMin += 1440;
 
-    if (currentMin >= startMin && currentMin < endMin) {
+    if (nowMinutesForRender >= startMin && nowMinutesForRender < endMin) {
       return { status: 'live', label: 'En curso ahora' };
     }
-    if (currentMin < startMin) {
+    if (nowMinutesForRender < startMin) {
       return { status: 'upcoming', label: 'Próxima' };
     }
     return { status: 'passed', label: 'Finalizada' };
   };
 
-
-  const isTodayActive = selectedDayIso === formatDateYYYYMMDD(new Date());
-
   const freeSpacesToday = useMemo(() => {
-    const daySource = allIndex.get(selectedDayIso) || [];
+    if (mobileTab !== 'free') return [];
+    const daySource = allIndex.get(deferredDayIso) || [];
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
-    const summaries = computeAllRoomsDaySummary(spaces, selectedDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
+    const summaries = computeAllRoomsDaySummary(spaces, deferredDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
     return spaces
       .map((space) => {
         const summary = summaries.get(space.name)!;
-        const live = getRoomLiveStatus(space.name, selectedDayIso, nowMin, daySource, spaceBlocks);
+        const live = getRoomLiveStatus(space.name, deferredDayIso, nowMin, daySource, spaceBlocks);
         return { space, summary, live };
       })
       .sort((a, b) => {
-        if (isTodayActive) {
+        if (isDeferredToday) {
           const aFreeNow = a.live.status === 'free' ? 1 : 0;
           const bFreeNow = b.live.status === 'free' ? 1 : 0;
           if (aFreeNow !== bFreeNow) return bFreeNow - aFreeNow;
         }
         return b.summary.freeMinutes - a.summary.freeMinutes;
       });
-  }, [spaces, selectedDayIso, allIndex, spaceBlocks, isTodayActive]);
+  }, [mobileTab, spaces, deferredDayIso, allIndex, spaceBlocks, isDeferredToday]);
 
-  const roomsWithFreeSlotsCount = useMemo(
-    () => freeSpacesToday.filter((item) => item.summary.slots.length > 0).length,
-    [freeSpacesToday]
-  );
+  const roomsWithFreeSlotsCount = useMemo(() => {
+    if (mobileTab === 'free') {
+      return freeSpacesToday.filter((item) => item.summary.slots.length > 0).length;
+    }
+    const daySource = allIndex.get(deferredDayIso) || [];
+    const summaries = computeAllRoomsDaySummary(spaces, deferredDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
+    let count = 0;
+    for (const sp of spaces) {
+      if ((summaries.get(sp.name)?.slots.length ?? 0) > 0) count++;
+    }
+    return count;
+  }, [mobileTab, freeSpacesToday, spaces, deferredDayIso, allIndex, spaceBlocks]);
 
   const renderReservation = (res: Reservation) => {
             const spaceInfo = spaceMap.get(normalizeSpaceName(res.espacio));

@@ -6,7 +6,9 @@ import { useTimelineViewport, intersectsViewport } from '../hooks/useTimelineVie
 import { useDragAutoScroll } from '../hooks/useDragAutoScroll';
 import { useAvailableTimelineHeight } from '../hooks/useAvailableTimelineHeight';
 import { getDragTiming, getTimelineDropSlot } from '../utils/timelineDrag';
-import React, { useState, useMemo, useEffect, useRef, Suspense, useCallback } from 'react';
+import { DailyHoverPreview, type DailyHoverPreviewHandle, type HoveredCardInfo } from './daily/DailyHoverPreview';
+import { DailyTimelineColumn, type BookingGeometry, type BookingInterval, type DragTargetInfo } from './daily/DailyTimelineColumn';
+import React, { useState, useMemo, useEffect, useRef, Suspense, useCallback, useDeferredValue } from 'react';
 import { Reservation, SpaceInfo, FilterState, SpaceBlock } from '../types';
 import { SPACES_LIST, normalizeSpaceName } from '../data/spacesData';
 import {
@@ -20,25 +22,16 @@ import {
   Calendar as CalendarIcon,
   Printer,
   Plus,
-  Flame,
   Search,
   X,
   AlertTriangle,
-  Edit2,
-  Trash2,
   GripVertical,
-  Check,
   Star,
-  Copy,
   Filter,
   RotateCcw,
-  Hammer,
   ChevronLeft,
   ChevronRight,
-  User,
-  Clock,
-  Phone,
-  MapPin
+  Check
 } from 'lucide-react';
 import {
   format,
@@ -55,7 +48,6 @@ import { validateStrictCalendarDate, clampAndFixCalendarDate } from '../utils/va
 import { getNextDayIsoString, useReservationDateIndex } from '../utils/reservationIndex';
 import { formatActivitiesCount } from '../utils/pluralUtils';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import { canReplaceOccurrence } from '../utils/reservationReplacement';
 
 const PrintScheduleModal = React.lazy(() =>
   import('./PrintScheduleModal').then((m) => ({ default: m.PrintScheduleModal }))
@@ -64,6 +56,8 @@ const PrintScheduleModal = React.lazy(() =>
 interface DailyUsageViewProps {
   reservations: Reservation[];
   allReservations?: Reservation[];
+  reservationDateIndex?: Map<string, Reservation[]>;
+  allReservationDateIndex?: Map<string, Reservation[]>;
   conflictReservationIds?: Set<string>;
   spaceBlocks?: readonly SpaceBlock[];
   globalFilters?: FilterState;
@@ -88,10 +82,13 @@ interface DailyUsageViewProps {
 }
 
 const EMPTY_BLOCKS: readonly SpaceBlock[] = [];
+const EMPTY_RESERVATIONS: readonly Reservation[] = [];
 
 const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   reservations: suppliedReservations,
   allReservations,
+  reservationDateIndex: suppliedDateIndex,
+  allReservationDateIndex: suppliedAllDateIndex,
   conflictReservationIds,
   spaceBlocks = EMPTY_BLOCKS,
   globalFilters,
@@ -115,7 +112,10 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   onDateChange
 }) => {
   const spaces = useMemo(() => getEnabledSpaces(spaceCatalog), [spaceCatalog]);
-  const reservations = useMemo(() => filterEnabledSpaceReservations(suppliedReservations, spaceCatalog), [suppliedReservations, spaceCatalog]);
+  const reservations = useMemo(
+    () => (suppliedDateIndex ? [] : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
+    [suppliedDateIndex, suppliedReservations, spaceCatalog]
+  );
   const enabledSpaceBlocks = useMemo(() => spaceBlocks.filter(block => hasEnabledSpace(block.espacio, spaceCatalog)), [spaceBlocks, spaceCatalog]);
   const { getReservationTypeVisual } = useReservationVisuals();
   // Single controlled source of truth for the active date rendering the agenda.
@@ -140,42 +140,14 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   const selectedDate = currentDate;
   const [searchQuery, setSearchQuery] = useState<string>(() => globalFilters?.search || '');
   const [dateErrorMessage, setDateErrorMessage] = useState<string | null>(null);
-  const [hoveredCardInfo, setHoveredCardInfo] = useState<{
-    res: Reservation;
-    rect: DOMRect;
-    isConflict: boolean;
-  } | null>(null);
+  const hoverPreviewRef = useRef<DailyHoverPreviewHandle>(null);
 
-  const getHoverPopupStyle = useCallback((rect: DOMRect): React.CSSProperties => {
-    const popupWidth = 280;
-    const popupEstimatedHeight = 240;
-    const padding = 12;
+  const handleShowHover = useCallback((info: HoveredCardInfo) => {
+    hoverPreviewRef.current?.show(info);
+  }, []);
 
-    let left = rect.right + 10;
-    if (left + popupWidth > window.innerWidth - padding) {
-      left = rect.left - popupWidth - 10;
-    }
-    if (left < padding) {
-      left = Math.max(padding, window.innerWidth - popupWidth - padding);
-    }
-
-    let top = rect.top - 6;
-    if (top + popupEstimatedHeight > window.innerHeight - padding) {
-      top = Math.max(padding, window.innerHeight - popupEstimatedHeight - padding);
-    }
-    if (top < padding) {
-      top = padding;
-    }
-
-    return {
-      position: 'fixed',
-      left: `${left}px`,
-      top: `${top}px`,
-      width: `${popupWidth}px`,
-      // Passive previews stay below modal windows and status notifications.
-      zIndex: 50,
-      pointerEvents: 'none',
-    };
+  const handleHideHover = useCallback((reservationId?: string) => {
+    hoverPreviewRef.current?.hide(reservationId);
   }, []);
 
   const updateSelectedDate = useCallback((newDate: Date) => {
@@ -185,18 +157,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
   // Drag & Drop State for Reservations
   const [draggedReservation, setDraggedReservation] = useState<Reservation | null>(null);
-  const [dragTargetInfo, setDragTargetInfo] = useState<{
-    spaceName: string;
-    startMinutes: number;
-    endMinutes: number;
-    startTime: string;
-    endTime: string;
-    overnight: boolean;
-    hasConflict?: boolean;
-    conflictDetails?: string;
-    isBlocked?: boolean;
-    blockReason?: string;
-  } | null>(null);
+  const [dragTargetInfo, setDragTargetInfo] = useState<DragTargetInfo | null>(null);
   const [dragOverHeaderSpace, setDragOverHeaderSpace] = useState<string | null>(null);
   const grabOffsetMinutes = useRef(0);
   const moveInProgress = useRef(false);
@@ -252,13 +213,16 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   }, [toastMessage]);
 
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
+  const deferredDateStr = useDeferredValue(dateStr);
   const isToday = isSameDay(selectedDate, new Date());
+  const holidayInfo = useMemo(() => getChileanHolidayInfo(dateStr), [dateStr]);
 
-  // High-performance pre-indexed date map: O(1) day retrieval
-  const reservationIndex = useReservationDateIndex(reservations);
+  // High-performance pre-indexed date map: O(1) day retrieval (reusing parent index when supplied)
+  const localReservationIndex = useReservationDateIndex(suppliedDateIndex ? EMPTY_RESERVATIONS : reservations);
+  const reservationIndex = suppliedDateIndex ?? localReservationIndex;
   const rawDayReservations = useMemo(() => {
-    return reservationIndex.get(dateStr) || [];
-  }, [reservationIndex, dateStr]);
+    return reservationIndex.get(deferredDateStr) || [];
+  }, [reservationIndex, deferredDateStr]);
 
   // Dynamic hours: baseline 08:00 - 22:00, automatically expanding earlier (down to 06:00) or later (up to 24:00)
   // when reservations are authorized outside regular operating hours
@@ -267,7 +231,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     let maxH = 22;
     for (const r of rawDayReservations) {
       const isOvernight = Boolean(r.terminaDiaSiguiente) || (timeToMinutes(r.horaFin) <= timeToMinutes(r.horaInicio) && timeToMinutes(r.horaFin) > 0);
-      const isSecondDay = isOvernight && r.fecha !== dateStr;
+      const isSecondDay = isOvernight && r.fecha !== deferredDateStr;
       const sMin = isSecondDay ? 0 : timeToMinutes(r.horaInicio);
       const eMin = (isOvernight && !isSecondDay) ? (24 * 60) : timeToMinutes(r.horaFin);
 
@@ -281,7 +245,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       }
     }
     return { startHour: minH, endHour: maxH };
-  }, [rawDayReservations, dateStr]);
+  }, [rawDayReservations, deferredDateStr]);
 
   // Vista compacta de fábrica (optimizada para máxima visibilidad horizontal y vertical)
   const [isCompact, setIsCompact] = useState(false);
@@ -303,7 +267,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   const upcomingImportant3Days = useMemo(() => {
     const result: Reservation[] = [];
     const seen = new Set<string>();
-    let cursor: string | null = dateStr;
+    let cursor: string | null = deferredDateStr;
     for (let offset = 0; offset <= 3 && cursor; offset++) {
       const list = reservationIndex.get(cursor);
       if (list) {
@@ -318,28 +282,28 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       cursor = getNextDayIsoString(cursor);
     }
     return result;
-  }, [reservationIndex, dateStr]);
+  }, [reservationIndex, deferredDateStr]);
 
 
   // Fixed simulated current time for demo matching screenshot (15:06) or real local time
-  const [currentTimeMinutes, setCurrentTimeMinutes] = useState<number>(15 * 60 + 6); // 15:06 = 906 mins
+  const [currentTimeMinutes, setCurrentTimeMinutes] = useState<number>(() => {
+    const n = new Date();
+    return n.getHours() * 60 + n.getMinutes();
+  });
 
   useEffect(() => {
-    // If viewing real today, calculate current minutes
-    const now = new Date();
-    if (isSameDay(selectedDate, now)) {
-      const updateNow = () => {
-        const n = new Date();
-        setCurrentTimeMinutes(n.getHours() * 60 + n.getMinutes());
-      };
-      updateNow();
-      const interval = setInterval(updateNow, 60000);
-      return () => clearInterval(interval);
-    } else {
-      // Default to 15:06 as in screenshot
+    if (!isToday) {
       setCurrentTimeMinutes(15 * 60 + 6);
+      return;
     }
-  }, [selectedDate]);
+    const updateNow = () => {
+      const n = new Date();
+      setCurrentTimeMinutes(n.getHours() * 60 + n.getMinutes());
+    };
+    updateNow();
+    const interval = setInterval(updateNow, 60000);
+    return () => clearInterval(interval);
+  }, [isToday]);
 
   // Current time formatted
   const currentTimeFormatted = useMemo(() => {
@@ -520,33 +484,8 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     return getConflictReservationIds(dayReservations);
   }, [conflictReservationIds, dayReservations]);
 
-  // Shared reservation-type palette used across agenda, calendar and matrix views.
-  const getCardStyle = (res: Reservation, isConflict: boolean) => {
-    if (isConflict) {
-      return {
-        bg: 'bg-rose-50',
-        border: 'border-rose-400 ring-2 ring-rose-300',
-        shadow: 'shadow-[0_3px_0_rgba(244,63,94,0.6),0_4px_6px_rgba(0,0,0,0.08)]',
-        text: 'text-rose-950',
-        accent: '#e11d48',
-        background: '#fff1f2',
-        borderColor: '#fb7185'
-      };
-    }
-
-    const visual = getReservationTypeVisual(res);
-    return {
-      bg: '',
-      border: '',
-      background: visual.background,
-      borderColor: visual.border,
-      shadow: 'shadow-xs',
-      text: 'text-slate-900',
-      accent: visual.accent
-    };
-  };
-
-  const availabilityIndex = useReservationDateIndex(allReservations ?? reservations);
+  const localAvailabilityIndex = useReservationDateIndex(suppliedAllDateIndex ? EMPTY_RESERVATIONS : (allReservations ?? reservations));
+  const availabilityIndex = suppliedAllDateIndex ?? localAvailabilityIndex;
   // Normalize intervals once per data change/drag, including bookings hidden by filters.
   const dragAvailability = useMemo(() => {
     const dates = draggedReservation ? getTimeIntervalsForReservation(draggedReservation).map(slot => slot.date) : [];
@@ -557,12 +496,12 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   }, [availabilityIndex, activeSpaces, draggedReservation]);
 
   // --- DRAG & DROP HANDLERS FOR RESERVATIONS ---
-  const handleReservationDragStart = (e: React.DragEvent, res: Reservation) => {
+  const handleReservationDragStart = useCallback((e: React.DragEvent, res: Reservation) => {
     e.stopPropagation();
     if (!onUpdateReservation || moveInProgress.current) { e.preventDefault(); return; }
-    setHoveredCardInfo(null);
+    hoverPreviewRef.current?.clear();
     previewCache.current = null;
-    const timing = getDragTiming(res, dateStr);
+    const timing = getDragTiming(res, deferredDateStr);
     grabOffsetMinutes.current = Math.max(0, (e.clientY - e.currentTarget.getBoundingClientRect().top) / HOUR_HEIGHT * 60)
       + Math.max(0, START_MINUTES - timing.start);
     setDraggedReservation(res);
@@ -574,18 +513,18 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       horaFin: res.horaFin
     }));
     e.dataTransfer.effectAllowed = 'move';
-  };
+  }, [onUpdateReservation, deferredDateStr, HOUR_HEIGHT, START_MINUTES]);
 
-  const handleReservationDragEnd = () => {
+  const handleReservationDragEnd = useCallback(() => {
     previewCache.current = null;
     setDraggedReservation(null);
     setDragTargetInfo(null);
     setDragOverHeaderSpace(null);
-  };
+  }, []);
 
-  const getColumnTarget = (column: Element, clientY: number, spaceName: string) => {
+  const getColumnTarget = useCallback((column: Element, clientY: number, spaceName: string) => {
     if (!draggedReservation) return null;
-    const slot = getTimelineDropSlot(draggedReservation, dateStr,
+    const slot = getTimelineDropSlot(draggedReservation, deferredDateStr,
       START_MINUTES + (clientY - column.getBoundingClientRect().top) / HOUR_HEIGHT * 60,
       grabOffsetMinutes.current, START_MINUTES, END_HOUR * 60);
     if (!slot) return null;
@@ -597,7 +536,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     const conflictingRes = dragAvailability.get(spaceName)?.find(row => row.intervals.some(other =>
       intervals.some(target => target.date === other.date && target.startMin < other.endMin && other.startMin < target.endMin)))?.reservation;
     const matchingBlock = findMaintenanceBlockConflicts([candidate], spaceBlocks)[0]?.block;
-    const info = {
+    const info: DragTargetInfo = {
       spaceName, ...slot,
       hasConflict: !!conflictingRes,
       conflictDetails: conflictingRes ? `${conflictingRes.descripcion || conflictingRes.tipoActividad} (${conflictingRes.horaInicio} – ${conflictingRes.horaFin})` : undefined,
@@ -606,18 +545,23 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     };
     previewCache.current = { key, availability: dragAvailability, blocks: spaceBlocks, info };
     return info;
-  };
+  }, [draggedReservation, deferredDateStr, START_MINUTES, HOUR_HEIGHT, END_HOUR, dragAvailability, spaceBlocks]);
 
-  const handleColumnDragOver = (e: React.DragEvent, spaceName: string) => {
+  const handleColumnDragOver = useCallback((e: React.DragEvent, spaceName: string) => {
     if (!draggedReservation) return;
     e.preventDefault();
     const target = getColumnTarget(e.currentTarget, e.clientY, spaceName);
     e.dataTransfer.dropEffect = target?.isBlocked ? 'none' : 'move';
     setDragOverHeaderSpace(null);
     setDragTargetInfo(target);
-  };
+  }, [draggedReservation, getColumnTarget]);
 
-  const commitMove = async (updated: Reservation) => {
+  const handleColumnDragLeave = useCallback((e: React.DragEvent, spaceName: string) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDragTargetInfo((current) => (current?.spaceName === spaceName ? null : current));
+  }, []);
+
+  const commitMove = useCallback(async (updated: Reservation) => {
     if (!onUpdateReservation || moveInProgress.current) return;
     moveInProgress.current = true;
     setMovingReservationId(updated.id);
@@ -632,9 +576,9 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       moveInProgress.current = false;
       setMovingReservationId(null);
     }
-  };
+  }, [onUpdateReservation, handleReservationDragEnd]);
 
-  const handleColumnDrop = async (e: React.DragEvent, spaceName: string) => {
+  const handleColumnDrop = useCallback(async (e: React.DragEvent, spaceName: string) => {
     e.preventDefault();
     e.stopPropagation();
     // Resolve from the drop event itself; the last preview may belong to another column.
@@ -685,7 +629,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     };
 
     await commitMove(updatedRes);
-  };
+  }, [getColumnTarget, draggedReservation, onUpdateReservation, commitMove]);
 
   const handleHeaderDrop = async (e: React.DragEvent, targetSpaceName: string) => {
     e.preventDefault();
@@ -711,7 +655,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       return;
     }
     await commitMove(updatedRes);
-  };
+  }, [getColumnTarget, draggedReservation, onUpdateReservation, commitMove]);
 
   // --- INSTANT SPACE COLUMNS REORDERING & DRAG-AND-DROP ---
   const handleMoveSpace = useCallback((fromIndex: number, toIndex: number) => {
@@ -793,99 +737,186 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   };
 
   // Quick navigation handlers
+  const hasInitialAutoScrolledRef = useRef(false);
+  const shouldScrollToNowRef = useRef(false);
   const handlePrevDay = () => updateSelectedDate(subDays(selectedDate, 1));
   const handleNextDay = () => updateSelectedDate(addDays(selectedDate, 1));
-  const handleToday = () => updateSelectedDate(new Date());
+  const handleToday = () => {
+    shouldScrollToNowRef.current = true;
+    updateSelectedDate(new Date());
+  };
 
-  // Compute overlap lanes once per data change, never once per scroll frame.
-  const bookingsBySpace = useMemo(() => new Map(activeSpaces.map(space => {
-    const getBookingInterval = (r: Reservation) => {
-      const isOvernight = Boolean(r.terminaDiaSiguiente) || (timeToMinutes(r.horaFin) <= timeToMinutes(r.horaInicio) && timeToMinutes(r.horaFin) > 0);
-      const isSecondDay = isOvernight && r.fecha !== dateStr;
-      const s = isSecondDay ? 0 : timeToMinutes(r.horaInicio);
-      const e = (isOvernight && !isSecondDay) ? (24 * 60) : timeToMinutes(r.horaFin);
-      return { s, e, isOvernight, isSecondDay };
-    };
+  // Compute overlap lanes once per data change in O(D + S), never once per scroll frame.
+  const bookingsBySpace = useMemo(() => {
+    const intervalsById = new Map<string, BookingInterval>();
+    const byRoomKey = new Map<string, Reservation[]>();
 
-    const spaceBookings = dayReservations
-      .filter((r) => doSpacesConflict(r.espacio, space.name))
-      .sort((a, b) => {
-        const intA = getBookingInterval(a);
-        const intB = getBookingInterval(b);
+    for (let i = 0; i < dayReservations.length; i++) {
+      const r = dayReservations[i];
+      const startMin = timeToMinutes(r.horaInicio);
+      const endMin = timeToMinutes(r.horaFin);
+      const isOvernight = Boolean(r.terminaDiaSiguiente) || (endMin <= startMin && endMin > 0);
+      const isSecondDay = isOvernight && r.fecha !== deferredDateStr;
+      const s = isSecondDay ? 0 : startMin;
+      const e = (isOvernight && !isSecondDay) ? (24 * 60) : endMin;
+      intervalsById.set(r.id, { s, e, isOvernight, isSecondDay });
+
+      const normFull = normalizeSpace(r.espacio);
+      const constituents = getConstituentSpaces(r.espacio);
+      const keys = constituents.length > 0 ? constituents : (normFull ? [normFull] : []);
+      const seenKeys = new Set<string>();
+      if (normFull) {
+        seenKeys.add(normFull);
+        let list = byRoomKey.get(normFull);
+        if (!list) { list = []; byRoomKey.set(normFull, list); }
+        list.push(r);
+      }
+      for (let k = 0; k < keys.length; k++) {
+        const key = keys[k];
+        if (!key || seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        let list = byRoomKey.get(key);
+        if (!list) { list = []; byRoomKey.set(key, list); }
+        list.push(r);
+      }
+    }
+
+    return new Map(activeSpaces.map(space => {
+      const normSpace = normalizeSpace(space.name);
+      const spaceConstituents = getConstituentSpaces(space.name);
+      let spaceBookings: Reservation[];
+      if (spaceConstituents.length <= 1) {
+        const key = spaceConstituents[0] || normSpace;
+        const direct = byRoomKey.get(key);
+        const full = normSpace !== key ? byRoomKey.get(normSpace) : undefined;
+        if (!full || full.length === 0) {
+          spaceBookings = direct ? [...direct] : [];
+        } else {
+          const seen = new Set<string>();
+          spaceBookings = [];
+          for (const r of [...(direct || []), ...full]) {
+            if (!seen.has(r.id)) { seen.add(r.id); spaceBookings.push(r); }
+          }
+        }
+      } else {
+        const seen = new Set<string>();
+        spaceBookings = [];
+        for (const key of [normSpace, ...spaceConstituents]) {
+          const bucket = byRoomKey.get(key);
+          if (!bucket) continue;
+          for (const r of bucket) {
+            if (!seen.has(r.id)) { seen.add(r.id); spaceBookings.push(r); }
+          }
+        }
+      }
+
+      spaceBookings.sort((a, b) => {
+        const intA = intervalsById.get(a.id)!;
+        const intB = intervalsById.get(b.id)!;
         const startDiff = intA.s - intB.s;
         if (startDiff !== 0) return startDiff;
         return intB.e - intA.e;
       });
 
-    // Calculate non-overlapping sub-column layout for concurrent bookings
-    const layoutMap = new Map<string, { colIndex: number; totalCols: number }>();
-    if (spaceBookings.length > 0) {
-      const clusters: Reservation[][] = [];
-      let currentCluster: Reservation[] = [];
-      let clusterEnd = -1;
+      // Calculate non-overlapping sub-column layout for concurrent bookings
+      const layoutMap = new Map<string, { colIndex: number; totalCols: number }>();
+      if (spaceBookings.length > 0) {
+        const clusters: Reservation[][] = [];
+        let currentCluster: Reservation[] = [];
+        let clusterEnd = -1;
 
-      spaceBookings.forEach((b) => {
-        const bInt = getBookingInterval(b);
-        if (currentCluster.length === 0) {
-          currentCluster.push(b);
-          clusterEnd = bInt.e;
-        } else if (bInt.s < clusterEnd) {
-          currentCluster.push(b);
-          clusterEnd = Math.max(clusterEnd, bInt.e);
-        } else {
+        for (let i = 0; i < spaceBookings.length; i++) {
+          const b = spaceBookings[i];
+          const bInt = intervalsById.get(b.id)!;
+          if (currentCluster.length === 0) {
+            currentCluster.push(b);
+            clusterEnd = bInt.e;
+          } else if (bInt.s < clusterEnd) {
+            currentCluster.push(b);
+            if (bInt.e > clusterEnd) clusterEnd = bInt.e;
+          } else {
+            clusters.push(currentCluster);
+            currentCluster = [b];
+            clusterEnd = bInt.e;
+          }
+        }
+        if (currentCluster.length > 0) {
           clusters.push(currentCluster);
-          currentCluster = [b];
-          clusterEnd = bInt.e;
         }
-      });
-      if (currentCluster.length > 0) {
-        clusters.push(currentCluster);
-      }
 
-      clusters.forEach((cluster) => {
-        if (cluster.length === 1) {
-          layoutMap.set(cluster[0].id, { colIndex: 0, totalCols: 1 });
-          return;
-        }
-        const cols: Reservation[][] = [];
-        cluster.forEach((b) => {
-          const bInt = getBookingInterval(b);
-          let placed = false;
-          for (let c = 0; c < cols.length; c++) {
-            const lastInCol = cols[c][cols[c].length - 1];
-            const lastInt = getBookingInterval(lastInCol);
-            if (lastInt.e <= bInt.s) {
-              cols[c].push(b);
-              layoutMap.set(b.id, { colIndex: c, totalCols: 0 });
-              placed = true;
-              break;
+        for (let ci = 0; ci < clusters.length; ci++) {
+          const cluster = clusters[ci];
+          if (cluster.length === 1) {
+            layoutMap.set(cluster[0].id, { colIndex: 0, totalCols: 1 });
+            continue;
+          }
+          const cols: Reservation[][] = [];
+          for (let i = 0; i < cluster.length; i++) {
+            const b = cluster[i];
+            const bInt = intervalsById.get(b.id)!;
+            let placed = false;
+            for (let c = 0; c < cols.length; c++) {
+              const lastInCol = cols[c][cols[c].length - 1];
+              const lastInt = intervalsById.get(lastInCol.id)!;
+              if (lastInt.e <= bInt.s) {
+                cols[c].push(b);
+                layoutMap.set(b.id, { colIndex: c, totalCols: 0 });
+                placed = true;
+                break;
+              }
+            }
+            if (!placed) {
+              cols.push([b]);
+              layoutMap.set(b.id, { colIndex: cols.length - 1, totalCols: 0 });
             }
           }
-          if (!placed) {
-            cols.push([b]);
-            layoutMap.set(b.id, { colIndex: cols.length - 1, totalCols: 0 });
+          const totalColumnsInCluster = cols.length;
+          for (let i = 0; i < cluster.length; i++) {
+            const entry = layoutMap.get(cluster[i].id);
+            if (entry) entry.totalCols = totalColumnsInCluster;
           }
-        });
-        const totalColumnsInCluster = cols.length;
-        cluster.forEach((b) => {
-          const entry = layoutMap.get(b.id);
-          if (entry) {
-            entry.totalCols = totalColumnsInCluster;
-          }
-        });
-      });
-    }
+        }
+      }
 
-
-    const geometry = new Map(spaceBookings.map(res => {
-      const { s, e } = getBookingInterval(res);
-      const from = Math.max(s, START_MINUTES);
-      const to = Math.min(e, START_MINUTES + TOTAL_MINUTES);
-      return [res.id, { top: ((from - START_MINUTES) / 60) * HOUR_HEIGHT + 2,
-        height: Math.max(38, ((to - from) / 60) * HOUR_HEIGHT) - 4, valid: to > from }];
+      const geometry = new Map<string, BookingGeometry>();
+      for (let i = 0; i < spaceBookings.length; i++) {
+        const res = spaceBookings[i];
+        const { s, e } = intervalsById.get(res.id)!;
+        const from = Math.max(s, START_MINUTES);
+        const to = Math.min(e, START_MINUTES + TOTAL_MINUTES);
+        geometry.set(res.id, {
+          top: ((from - START_MINUTES) / 60) * HOUR_HEIGHT + 2,
+          height: Math.max(38, ((to - from) / 60) * HOUR_HEIGHT) - 4,
+          valid: to > from,
+        });
+      }
+      return [space.id, { spaceBookings, layoutMap, geometry, intervalsById }] as const;
     }));
-    return [space.id, { spaceBookings, layoutMap, getBookingInterval, geometry }] as const;
-  })), [activeSpaces, dayReservations, dateStr, START_MINUTES, TOTAL_MINUTES]);
+  }, [activeSpaces, dayReservations, deferredDateStr, START_MINUTES, TOTAL_MINUTES]);
+
+  const blocksBySpace = useMemo(() => {
+    const activeDayBlocks = enabledSpaceBlocks.filter(
+      (b) => b.activo && deferredDateStr >= b.fechaInicio && deferredDateStr <= b.fechaFin
+    );
+    const map = new Map<string, SpaceBlock[]>();
+    if (activeDayBlocks.length === 0) {
+      for (const space of activeSpaces) map.set(space.id, []);
+      return map;
+    }
+    for (const space of activeSpaces) {
+      const sNorm = normalizeSpaceName(space.name);
+      const matching = activeDayBlocks.filter((b) => {
+        const bNorm = normalizeSpaceName(b.espacio);
+        return (
+          bNorm === sNorm ||
+          (b.bloquearSubEspacios && sNorm.includes(bNorm)) ||
+          (b.bloquearSubEspacios && bNorm.includes(sNorm))
+        );
+      });
+      map.set(space.id, matching);
+    }
+    return map;
+  }, [enabledSpaceBlocks, activeSpaces, deferredDateStr]);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   useAvailableTimelineHeight(scrollContainerRef);
@@ -910,20 +941,42 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   }, [draggedReservation, draggedHeaderIndex]);
   useEffect(() => {
     handleReservationDragEnd();
+    hoverPreviewRef.current?.clear();
     setDraggedHeaderIndex(null);
     setDragOverHeaderIndex(null);
-  }, [dateStr]);
+  }, [dateStr, handleReservationDragEnd]);
   const viewport = useTimelineViewport(scrollContainerRef, headerRef, TOTAL_HOURS, HOUR_HEIGHT);
   const [focusedReservationId, setFocusedReservationId] = useState<string | null>(null);
   const pendingFocus = useRef<string | null>(null);
 
-  // Auto scroll horizontally or vertically on mount if needed
+  const handleScrollToTop = useCallback((top: number) => {
+    scrollContainerRef.current?.scrollTo({ top });
+  }, []);
+
+  const handleFirstSlotShiftTab = useCallback((event: React.KeyboardEvent, spaceId: string) => {
+    const idx = activeSpaces.findIndex((s) => s.id === spaceId);
+    const previousSpace = idx > 0 ? activeSpaces[idx - 1] : undefined;
+    const previous = previousSpace ? bookingsBySpace.get(previousSpace.id) : undefined;
+    const next = previous?.spaceBookings[previous.spaceBookings.length - 1];
+    if (next && previous) {
+      event.preventDefault();
+      pendingFocus.current = next.id;
+      setFocusedReservationId(next.id);
+      const box = previous.geometry.get(next.id);
+      if (box) scrollContainerRef.current?.scrollTo({ top: Math.max(0, box.top - 10) });
+    }
+  }, [activeSpaces, bookingsBySpace]);
+
+  // Auto scroll vertically only on initial mount or explicit "Hoy" jump, preserving user's scroll across days
   useEffect(() => {
-    if (scrollContainerRef.current && currentTimeTop) {
+    if (!scrollContainerRef.current || !currentTimeTop) return;
+    if (!hasInitialAutoScrolledRef.current || shouldScrollToNowRef.current) {
+      hasInitialAutoScrolledRef.current = true;
+      shouldScrollToNowRef.current = false;
       const targetScroll = Math.max(0, currentTimeTop - 180);
       scrollContainerRef.current.scrollTop = targetScroll;
     }
-  }, [selectedDate]);
+  }, [selectedDate, currentTimeTop]);
 
   // Fit more rooms while keeping simultaneous reservations wide enough to use.
   const columnWidths = useMemo(() => new Map(activeSpaces.map(space => {
@@ -970,15 +1023,15 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       )}
 
       {/* Top Banner if Today is a Chilean Holiday */}
-      {getChileanHolidayInfo(dateStr) && (
+      {holidayInfo && (
         <div className="bg-rose-50/90 border border-rose-200 rounded-xl px-3.5 py-1.5 flex items-center justify-between shadow-xs text-xs text-rose-900">
           <div className="flex items-center space-x-2">
             <span className="text-base">🇨🇱</span>
             <div>
               <div className="font-extrabold text-rose-950 flex items-center space-x-2">
-                <span>DÍA FERIADO EN CHILE: {getChileanHolidayInfo(dateStr)?.name}</span>
+                <span>DÍA FERIADO EN CHILE: {holidayInfo.name}</span>
                 <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-rose-200 text-rose-900">
-                  {getChileanHolidayInfo(dateStr)?.isIrrenunciable ? 'Feriado Irrenunciable' : 'Feriado Oficial'}
+                  {holidayInfo.isIrrenunciable ? 'Feriado Irrenunciable' : 'Feriado Oficial'}
                 </span>
               </div>
               <p className="text-[11px] text-rose-800">
@@ -1071,7 +1124,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             </button>
           </div>
 
-          {getChileanHolidayInfo(dateStr) && (
+          {holidayInfo && (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1">
               <span>🇨🇱</span>
               <span>Feriado</span>
@@ -1373,7 +1426,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         <div
           ref={scrollContainerRef}
           onScroll={() => {
-            if (hoveredCardInfo) setHoveredCardInfo(null);
+            hoverPreviewRef.current?.clear();
           }}
           className="overflow-x-auto overflow-y-auto min-h-0 h-[78dvh] scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100"
         >
@@ -1550,414 +1603,55 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
                 {/* Space Columns Container (Droppable Zones) */}
                 {activeSpaces.map((space) => {
-                  const { spaceBookings, layoutMap, getBookingInterval, geometry } = bookingsBySpace.get(space.id)!;
-                  const isSpecial = space.name === 'SALA 4';
-                  const isDragTarget = dragTargetInfo?.spaceName === space.name;
+                  const { spaceBookings, layoutMap, geometry, intervalsById } = bookingsBySpace.get(space.id)!;
+                  const columnDragTarget = dragTargetInfo?.spaceName === space.name ? dragTargetInfo : null;
 
                   return (
-                    <div
+                    <DailyTimelineColumn
                       key={space.id}
-                      style={{ minWidth: columnWidths.get(space.id), containerType: 'inline-size' }}
-                      data-drop-space={space.name}
-                      data-calendar-space={space.name}
-                      data-calendar-date={dateStr}
-                      onDragOver={(e) => handleColumnDragOver(e, space.name)}
-                      onDragLeave={(e) => {
-                        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-                        if (dragTargetInfo?.spaceName === space.name) {
-                          setDragTargetInfo(null);
-                        }
-                      }}
-                      onDrop={(e) => handleColumnDrop(e, space.name)}
-                      className={`flex-1 border-r border-slate-200/80 relative transition-colors group/col ${
-                        isDragTarget
-                          ? 'bg-blue-50/40 ring-2 ring-blue-400/80 ring-inset'
-                          : isSpecial
-                          ? 'bg-[#fffaf5]/40'
-                          : 'bg-transparent'
-                      }`}
-                    >
-                      {/* Clickable hourly slots for quick booking creation */}
-                      {hourSlots.slice(0, -1).map((h, i) => {
-                        const topPx = i * HOUR_HEIGHT;
-                        // Toda reserva desde temprano: cargar de manera predeterminada desde las 08:30 como inicio
-                        const isEarlySlot = h <= 8;
-                        const startH = isEarlySlot ? '08:30' : `${String(h).padStart(2, '0')}:00`;
-                        const endH = isEarlySlot ? '09:30' : `${String(h + 1).padStart(2, '0')}:00`;
-
-                        return (
-                          <button
-                            type="button"
-                            key={h}
-                            data-calendar-date={dateStr}
-                            data-calendar-space={space.name}
-                            data-calendar-start={startH}
-                            data-calendar-end={endH}
-                            style={{ top: `${topPx}px`, height: `${HOUR_HEIGHT}px` }}
-                            onKeyDown={event => {
-                              if (event.key !== 'Tab') return;
-                              let next: Reservation | undefined;
-                              let nextGeometry = geometry;
-                              if (!event.shiftKey && i === TOTAL_HOURS - 1) next = spaceBookings[0];
-                              if (event.shiftKey && i === 0) {
-                                const previousSpace = activeSpaces[activeSpaces.indexOf(space) - 1];
-                                const previous = previousSpace && bookingsBySpace.get(previousSpace.id);
-                                if (previous) {
-                                  next = previous.spaceBookings[previous.spaceBookings.length - 1];
-                                  nextGeometry = previous.geometry;
-                                }
-                              }
-                              if (next) {
-                                event.preventDefault();
-                                pendingFocus.current = next.id;
-                                setFocusedReservationId(next.id);
-                                scrollContainerRef.current?.scrollTo({ top: Math.max(0, nextGeometry.get(next.id)!.top - 10) });
-                              }
-                            }}
-                            onClick={() => onNewReservationWithSlot(space.name, dateStr, startH, endH)}
-                            aria-label={isEarlySlot ? `Reservar ${space.name} desde las 08:30` : `Reservar ${space.name} a las ${startH}`}
-                            className="absolute inset-x-0 w-full text-left bg-transparent border-0 cursor-pointer hover:bg-blue-50/30 transition-colors z-5 flex items-center justify-center group/cell p-0"
-                            title={isEarlySlot ? `Haga clic para reservar en ${space.name} desde las 08:30 (ingreso manual si requiere antes)` : `Haga clic para reservar en ${space.name} a las ${startH}`}
-                          >
-                            <span className="opacity-0 group-hover/cell:opacity-100 text-[10px] font-semibold text-blue-600 bg-white/80 px-1.5 py-0.5 rounded shadow-2xs transition pointer-events-none">
-                              + Reservar
-                            </span>
-                          </button>
-                        );
-                      })}
-
-
-                      {/* ACTIVE MAINTENANCE / SPACE BLOCKS OVERLAY */}
-                      {enabledSpaceBlocks
-                        .filter((b) => {
-                          if (!b.activo) return false;
-                          if (dateStr < b.fechaInicio || dateStr > b.fechaFin) return false;
-                          const bNorm = normalizeSpaceName(b.espacio);
-                          const sNorm = normalizeSpaceName(space.name);
-                          return bNorm === sNorm ||
-                            (b.bloquearSubEspacios && sNorm.includes(bNorm)) ||
-                            (b.bloquearSubEspacios && bNorm.includes(sNorm));
-                        })
-                        .map((block) => {
-                          const bStartMin = block.todoElDia ? START_MINUTES : timeToMinutes(block.horaInicio || '08:00');
-                          const bEndMin = block.todoElDia ? (START_MINUTES + TOTAL_MINUTES) : timeToMinutes(block.horaFin || '22:30');
-                          const clampStart = Math.max(bStartMin, START_MINUTES);
-                          const clampEnd = Math.min(bEndMin, START_MINUTES + TOTAL_MINUTES);
-                          if (clampEnd <= clampStart) return null;
-
-                          const blockTop = ((clampStart - START_MINUTES) / 60) * HOUR_HEIGHT;
-                          const blockHeight = Math.max(34, ((clampEnd - clampStart) / 60) * HOUR_HEIGHT);
-
-                          if (!intersectsViewport(blockTop, blockHeight, viewport.start, viewport.end)) return null;
-                          return (
-                            <div
-                              key={block.id}
-                              style={{ top: `${blockTop}px`, height: `${blockHeight}px` }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (onNavigateToMaintenance) onNavigateToMaintenance();
-                              }}
-                              className="absolute left-0.5 right-0.5 z-15 rounded-xl bg-amber-100/90 border-2 border-dashed border-amber-500/80 p-2 overflow-hidden shadow-xs cursor-pointer hover:bg-amber-200/90 transition flex flex-col justify-between"
-                              title={`🚧 ${block.motivo}: ${block.descripcion} (${block.todoElDia ? 'Todo el día' : `${block.horaInicio} - ${block.horaFin}`})`}
-                            >
-                              <div className="flex items-center space-x-1 text-amber-900 font-extrabold text-[10px]">
-                                <Hammer className="w-3 h-3 text-amber-700 shrink-0" />
-                                <span className="uppercase tracking-tight truncate">{block.motivo}</span>
-                              </div>
-                              <p className="text-[9.5px] text-amber-800 font-medium line-clamp-2 leading-tight">
-                                {block.descripcion}
-                              </p>
-                              <div className="text-[9px] font-mono text-amber-700 font-bold">
-                                {block.todoElDia ? 'Jornada Completa' : `${block.horaInicio} - ${block.horaFin}`}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                      {/* GHOST PREVIEW DROP TARGET INDICATOR */}
-                      {isDragTarget && dragTargetInfo && (
-                        <div
-                          style={{
-                            top: `${((Math.max(START_MINUTES, dragTargetInfo.startMinutes) - START_MINUTES) / 60) * HOUR_HEIGHT}px`,
-                            height: `${Math.max(24, ((Math.min(END_HOUR * 60, dragTargetInfo.endMinutes) - Math.max(START_MINUTES, dragTargetInfo.startMinutes)) / 60) * HOUR_HEIGHT)}px`
-                          }}
-                          className={`absolute left-1 right-1 rounded-xl border-2 border-dashed z-30 pointer-events-none flex flex-col items-center justify-center p-1.5 shadow-lg transition-colors ${
-                            dragTargetInfo.isBlocked
-                              ? 'bg-amber-500/25 border-amber-600 text-amber-950 ring-2 ring-amber-400/40'
-                              : dragTargetInfo.hasConflict
-                              ? 'bg-rose-500/25 border-rose-600 text-rose-950 ring-2 ring-rose-400/40'
-                              : 'bg-blue-500/20 border-blue-600 text-blue-900 ring-2 ring-blue-400/30'
-                          }`}
-                        >
-                          <div className="flex items-center space-x-1">
-                            <span className="text-[10px] font-extrabold bg-white/95 px-2 py-0.5 rounded shadow-xs">
-                              📍 {dragTargetInfo.startTime} – {dragTargetInfo.endTime}
-                            </span>
-                          </div>
-                          {dragTargetInfo.isBlocked ? (
-                            <span className="text-[9px] font-bold text-amber-950 bg-amber-100/90 px-1.5 py-0.2 rounded mt-0.5 truncate max-w-[95%]">
-                              🚧 {dragTargetInfo.blockReason || 'Espacio en mantención'}
-                            </span>
-                          ) : dragTargetInfo.hasConflict ? (
-                            <span className="text-[9px] font-bold text-rose-950 bg-rose-100/90 px-1.5 py-0.2 rounded mt-0.5 truncate max-w-[95%]">
-                              ⚠️ Topamiento con {dragTargetInfo.conflictDetails}
-                            </span>
-                          ) : (
-                            <span className="text-[9px] font-bold text-blue-900 mt-0.5">
-                              ✓ Disponible en {space.name} (Soltar para reasignar)
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {/* FLOATING EVENT CARDS (Pastel blocks with full collision prevention) */}
-                      {spaceBookings.map((res, bookingIndex) => {
-                        const box = geometry.get(res.id)!;
-                        if (!box.valid || (!intersectsViewport(box.top, box.height, viewport.start, viewport.end)
-                          && draggedReservation?.id !== res.id && focusedReservationId !== res.id)) return null;
-                        const { s: startMin, e: endMin } = getBookingInterval(res);
-
-                        const clampStart = Math.max(startMin, START_MINUTES);
-                        const clampEnd = Math.min(endMin, START_MINUTES + TOTAL_MINUTES);
-
-                        if (clampEnd <= clampStart) return null;
-
-                        const topPosition = ((clampStart - START_MINUTES) / 60) * HOUR_HEIGHT;
-                        const cardHeight = Math.max(34, ((clampEnd - clampStart) / 60) * HOUR_HEIGHT);
-
-                        const isConflict = conflictIdsToday.has(res.id);
-                        const isBeingDragged = draggedReservation?.id === res.id;
-
-                        const layout = layoutMap.get(res.id) || { colIndex: 0, totalCols: 1 };
-                        const isOverlapping = layout.totalCols > 1;
-
-                        // Precise geometric positioning preventing visual occlusion
-                        const colWidthPercent = 100 / layout.totalCols;
-                        const cardLeftStyle = isOverlapping
-                          ? `calc(${layout.colIndex * colWidthPercent}% + 2px)`
-                          : '3px';
-                        const cardWidthStyle = isOverlapping
-                          ? `calc(${colWidthPercent}% - 4px)`
-                          : 'calc(100% - 6px)';
-
-                        const styling = getCardStyle(res, isConflict);
-
-                        // Dynamic text and spacing adaptation tiers based on card height & width
-                        const isVeryShort = cardHeight < 44;
-                        const isShort = cardHeight >= 44 && cardHeight < 68;
-                        const isMedium = cardHeight >= 68 && cardHeight < 110;
-
-                        // Primary activity title and subcategory distinction
-                        const mainTitle = (res.descripcion && res.descripcion.trim()) ? res.descripcion.trim() : res.tipoActividad;
-                        const displayTitle = formatDisplayTitle(mainTitle);
-                        const hasDistinctSubcategory = Boolean(res.descripcion && res.descripcion.trim() && res.tipoActividad && res.tipoActividad.trim().toLowerCase() !== res.descripcion.trim().toLowerCase());
-
-                        // Adaptive padding class
-                        const paddingClass = isVeryShort
-                          ? 'p-1 px-1.5'
-                          : isShort
-                          ? 'p-1.5'
-                          : isMedium
-                          ? 'p-1.5 sm:p-2'
-                          : 'p-2 sm:p-2.5';
-
-                        return (
-                          <div
-                            key={res.id}
-                            data-reservation-id={res.id}
-                            data-short={isVeryShort || undefined}
-                            ref={node => {
-                              if (node && pendingFocus.current === res.id) {
-                                pendingFocus.current = null;
-                                node.focus({ preventScroll: true });
-                              }
-                            }}
-                            onFocus={() => setFocusedReservationId(res.id)}
-                            onBlur={() => setFocusedReservationId(current => current === res.id ? null : current)}
-                            role="button"
-                            tabIndex={0}
-                            aria-label={`Reserva de ${formatDisplayTitle(res.tipoActividad)}, ${res.horaInicio} a ${res.horaFin}, responsable ${formatDisplayTitle(res.responsable)}. Presiona Enter o Espacio para ver detalles.`}
-                            draggable={Boolean(onUpdateReservation) && !movingReservationId}
-                            aria-busy={movingReservationId === res.id}
-                            onDragStart={(e) => handleReservationDragStart(e, res)}
-                            onDragEnd={handleReservationDragEnd}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectReservation(res);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Tab') {
-                                const next = spaceBookings[bookingIndex + (e.shiftKey ? -1 : 1)];
-                                if (next) {
-                                  e.preventDefault();
-                                  pendingFocus.current = next.id;
-                                  setFocusedReservationId(next.id);
-                                  scrollContainerRef.current?.scrollTo({ top: Math.max(0, geometry.get(next.id)!.top - 10) });
-                                }
-                              }
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                onSelectReservation(res);
-                              }
-                            }}
-                            style={{
-                              top: `${topPosition + 1}px`,
-                              height: `${cardHeight - 2}px`,
-                              left: cardLeftStyle,
-                              width: cardWidthStyle,
-                              backgroundColor: styling.background,
-                              borderColor: styling.borderColor,
-                              borderLeftColor: styling.accent,
-                              borderLeftWidth: '3.5px'
-                            }}
-                            onMouseEnter={(e) => {
-                              if (isBeingDragged || draggedReservation) return;
-                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                              setHoveredCardInfo({ res, rect, isConflict });
-                            }}
-                            onMouseLeave={() => {
-                              setHoveredCardInfo((current) => (current?.res.id === res.id ? null : current));
-                            }}
-                            onContextMenu={() => {
-                              setHoveredCardInfo((current) => (current?.res.id === res.id ? null : current));
-                            }}
-                            className={`timeline-booking absolute rounded-md ${paddingClass} ${styling.bg} border ${styling.border} ${styling.shadow} cursor-grab active:cursor-grabbing hover:z-30 hover:ring-2 hover:ring-blue-400/80 transition-all flex flex-col justify-between overflow-hidden select-none z-10 group/card focus:ring-2 focus:ring-blue-500 focus:outline-none focus:z-40 ${
-                              isBeingDragged ? 'opacity-30 scale-95 ring-2 ring-blue-500' : ''
-                            } ${isOverlapping ? 'ring-1 ring-rose-400/50' : ''}`}
-                            title={`${isConflict || isOverlapping ? '⚠️ ¡TOPAMIENTO / RESERVAS PARALELAS!\n' : ''}${res.horaInicio} - ${res.horaFin}\nActividad: ${formatDisplayTitle(mainTitle)}${hasDistinctSubcategory ? `\nTipo: ${formatDisplayTitle(res.tipoActividad)}` : ''}\nResponsable: ${formatDisplayTitle(res.responsable)}${res.telefonoContacto ? `\nTel: ${res.telefonoContacto}` : ''}\n\n👉 ¡Arrastra esta tarjeta a cualquier espacio u horario para moverla!\n(Haz clic para ver detalles)`}
-                          >
-                            {/* Main Content Area */}
-                            <div className="flex-1 min-h-0 flex flex-col justify-start overflow-hidden">
-                              {/* Header row: Time Badge, Status Badges & Quick Action Icons */}
-                              <div className={`relative flex items-center justify-between min-h-[13px] gap-1 ${isVeryShort ? '' : 'mb-0.5'}`}>
-                                <div className="flex items-center space-x-1 min-w-0">
-                                  <GripVertical className="timeline-card-grip w-2.5 h-2.5 text-slate-400 shrink-0 opacity-40 group-hover/card:opacity-100 transition" />
-                                  <span data-reservation-time aria-label={`${res.horaInicio} a ${res.horaFin}`} className="font-mono tabular-nums font-bold text-[10px] leading-3 whitespace-nowrap text-slate-700 bg-white/95 px-0.5 rounded border border-black/5 shrink-0 select-none">
-                                    {isOverlapping && layout.totalCols >= 2 ? res.horaInicio : `${res.horaInicio}–${res.horaFin}`}
-                                  </span>
-
-                                  {res.solicitudEliminacion && (
-                                    <span title="Solicitud de eliminación en espera de autorización" className="text-[7.5px] bg-amber-500 text-white px-1 py-0.2 rounded font-bold uppercase tracking-tight shrink-0 flex items-center gap-0.5">
-                                      <span>⏳</span>
-                                    </span>
-                                  )}
-                                  {res.importante === 'Sí' && (
-                                    <Flame className="w-2.5 h-2.5 text-amber-600 shrink-0 ml-0.5" />
-                                  )}
-                                  {res.reemplazaReservaId && (
-                                    <span title="Reemplazo por el día" className="text-[7.5px] bg-amber-600 text-white px-1 py-0.2 rounded font-bold uppercase tracking-tight shrink-0">
-                                      🔄 Reemplazo
-                                    </span>
-                                  )}
-                                  {normalizeSpaceName(res.espacio) !== normalizeSpaceName(space.name) && (
-                                    <span
-                                      title={`Reserva compartida en múltiples espacios: ${formatDisplayTitle(res.espacio)}`}
-                                      className="text-[7.5px] bg-indigo-600/90 text-white px-1 py-0.2 rounded font-bold normal-case tracking-tight shrink-0 truncate max-w-[80px]"
-                                    >
-                                      {formatDisplayTitle(res.espacio)}
-                                    </span>
-                                  )}
-
-                                </div>
-                                
-                                {/* Quick edit/duplicate/delete icons on hover */}
-                                <div className="absolute right-0 top-0 hidden group-hover/card:flex group-focus-within/card:flex items-center space-x-0.5 shrink-0 bg-white/95 p-0.5 rounded shadow-2xs">
-                                  {onReplaceReservation && canReplaceOccurrence(res) && (
-                                    <button
-                                      type="button"
-                                      title="Reemplazar solo este día"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onReplaceReservation(res);
-                                      }}
-                                      className="p-0.5 rounded hover:bg-amber-600 hover:text-white text-amber-700 transition"
-                                    >
-                                      <RotateCcw className="w-2.5 h-2.5" />
-                                    </button>
-                                  )}
-                                  {onDuplicateReservation && (
-                                    <button
-                                      type="button"
-                                      title="Duplicar reserva"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onDuplicateReservation(res);
-                                      }}
-                                      className="p-0.5 rounded hover:bg-indigo-600 hover:text-white text-indigo-600 transition"
-                                    >
-                                      <Copy className="w-2.5 h-2.5" />
-                                    </button>
-                                  )}
-                                  {onEditReservation && (
-                                    <button
-                                      type="button"
-                                      title="Editar reserva"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onEditReservation(res);
-                                      }}
-                                      className="p-0.5 rounded hover:bg-slate-900/10 text-slate-700 transition"
-                                    >
-                                      <Edit2 className="w-2.5 h-2.5" />
-                                    </button>
-                                  )}
-                                  {(onRequestDelete || onDeleteReservation) && (
-                                    <button
-                                      type="button"
-                                      aria-label="Eliminar reserva"
-                                      title={res.actividadRecurrente === 'Sí' || res.recurrenteId || res.serieRecurrente ? "Eliminar reserva (opciones de serie)" : "Eliminar reserva"}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (onRequestDelete) {
-                                          onRequestDelete(res);
-                                        } else if (onDeleteReservation) {
-                                          onDeleteReservation(res.id, false);
-                                        }
-                                      }}
-                                      className="p-0.5 rounded hover:bg-rose-600 hover:text-white text-rose-600 transition"
-                                    >
-                                      <Trash2 className="w-2.5 h-2.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Adaptive Text Layout based on Card Height (clean title-only face) */}
-                              {isVeryShort ? (
-                                /* Very short layout (height < 44px, e.g. 30 min) */
-                                <div className="flex flex-col justify-center min-w-0 overflow-hidden leading-tight">
-                                  <div className="text-xs font-semibold text-slate-900 truncate leading-3" title={formatDisplayTitle(mainTitle)}>
-                                    {displayTitle}
-                                  </div>
-                                </div>
-                              ) : isShort ? (
-                                /* Short layout (44px - 68px, e.g. 45-60 min) */
-                                <div className="flex-1 min-h-0 flex flex-col justify-center overflow-hidden">
-                                  <div className="text-sm font-semibold text-slate-900 leading-tight line-clamp-2 break-words" title={formatDisplayTitle(mainTitle)}>
-                                    {displayTitle}
-                                  </div>
-                                </div>
-                              ) : isMedium ? (
-                                /* Medium layout (68px - 110px, e.g. 1.5 - 2 hrs) */
-                                <div className="flex-1 min-h-0 flex flex-col justify-start overflow-hidden">
-                                  <div className="text-sm font-semibold text-slate-900 leading-tight line-clamp-3 sm:line-clamp-4 break-words" title={formatDisplayTitle(mainTitle)}>
-                                    {displayTitle}
-                                  </div>
-                                </div>
-                              ) : (
-                                /* Tall layout (height >= 110px, e.g. 2+ hrs) */
-                                <div className="flex-1 min-h-0 flex flex-col justify-start overflow-hidden">
-                                  <div className="text-sm font-semibold text-slate-900 leading-snug line-clamp-5 sm:line-clamp-6 break-words" title={formatDisplayTitle(mainTitle)}>
-                                    {displayTitle}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                      space={space}
+                      columnWidth={columnWidths.get(space.id)}
+                      dateStr={deferredDateStr}
+                      hourSlots={hourSlots}
+                      totalHours={TOTAL_HOURS}
+                      hourHeight={HOUR_HEIGHT}
+                      startMinutes={START_MINUTES}
+                      totalMinutes={TOTAL_MINUTES}
+                      endHour={END_HOUR}
+                      spaceBookings={spaceBookings}
+                      layoutMap={layoutMap}
+                      geometry={geometry}
+                      intervalsById={intervalsById}
+                      spaceBlocks={blocksBySpace.get(space.id) ?? EMPTY_BLOCKS}
+                      viewportStart={viewport.start}
+                      viewportEnd={viewport.end}
+                      dragTargetInfo={columnDragTarget}
+                      draggedReservationId={draggedReservation?.id ?? null}
+                      focusedReservationId={focusedReservationId}
+                      movingReservationId={movingReservationId}
+                      conflictIdsToday={conflictIdsToday}
+                      canDragReservation={Boolean(onUpdateReservation)}
+                      pendingFocusRef={pendingFocus}
+                      onSetFocusedReservationId={setFocusedReservationId}
+                      onScrollToTop={handleScrollToTop}
+                      onFirstSlotShiftTab={handleFirstSlotShiftTab}
+                      onColumnDragOver={handleColumnDragOver}
+                      onColumnDragLeave={handleColumnDragLeave}
+                      onColumnDrop={handleColumnDrop}
+                      onNewReservationWithSlot={onNewReservationWithSlot}
+                      onNavigateToMaintenance={onNavigateToMaintenance}
+                      onSelectReservation={onSelectReservation}
+                      onReplaceReservation={onReplaceReservation}
+                      onDuplicateReservation={onDuplicateReservation}
+                      onEditReservation={onEditReservation}
+                      onRequestDelete={onRequestDelete}
+                      onDeleteReservation={onDeleteReservation}
+                      onReservationDragStart={handleReservationDragStart}
+                      onReservationDragEnd={handleReservationDragEnd}
+                      onShowHover={handleShowHover}
+                      onHideHover={handleHideHover}
+                      getReservationTypeVisual={getReservationTypeVisual}
+                    />
                   );
                 })}
               </div>
@@ -2003,119 +1697,15 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
           <PrintScheduleModal
             isOpen={isPrintModalOpen}
             onClose={() => setIsPrintModalOpen(false)}
-            reservations={reservations}
+            reservations={suppliedReservations}
             spaces={spaces}
             initialDate={dateStr}
           />
         </Suspense>
       )}
 
-      {/* Floating Hover Card Popup (Appears on Mouse Over with full details) */}
-      {hoveredCardInfo && !draggedReservation && (() => {
-        const hoverRes = hoveredCardInfo.res;
-        const hoverVisual = getReservationTypeVisual(hoverRes);
-        const hoverTitle = (hoverRes.descripcion && hoverRes.descripcion.trim()) ? hoverRes.descripcion.trim() : hoverRes.tipoActividad;
-        const hoverDisplayTitle = formatDisplayTitle(hoverTitle);
-        const isConflict = hoveredCardInfo.isConflict;
-
-        return (
-          <div
-            style={getHoverPopupStyle(hoveredCardInfo.rect)}
-            className="bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-slate-300 p-3 text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all select-none ring-1 ring-black/10"
-          >
-            {/* Top color stripe */}
-            <div
-              className="h-1.5 -mx-3 -mt-3 mb-2.5 rounded-t-xl"
-              style={{ backgroundColor: hoverVisual.accent }}
-            />
-
-            {/* Header: Time, Space & Status */}
-            <div className="flex items-center justify-between gap-1.5 mb-2 pb-1.5 border-b border-slate-100">
-              <div className="flex items-center space-x-1.5 font-mono text-xs font-bold text-slate-900 tabular-nums">
-                <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>{hoverRes.horaInicio} – {hoverRes.horaFin}</span>
-              </div>
-              <div className="flex items-center space-x-1">
-                {isConflict && (
-                  <span className="text-[9px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-tight flex items-center gap-0.5">
-                    <AlertTriangle className="w-2.5 h-2.5" />
-                    <span>Topamiento</span>
-                  </span>
-                )}
-                {hoverRes.importante === 'Sí' && (
-                  <span className="text-[9px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-bold flex items-center gap-0.5">
-                    <Flame className="w-2.5 h-2.5 text-amber-600" />
-                    <span>Importante</span>
-                  </span>
-                )}
-                {hoverRes.solicitudEliminacion && (
-                  <span className="text-[9px] bg-amber-500 text-white px-1.5 py-0.5 rounded font-bold uppercase tracking-tight">
-                    ⏳ En espera
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Activity Title */}
-            <div className="mb-2">
-              <h4 className="text-xs font-bold text-slate-900 leading-snug line-clamp-3">
-                {hoverDisplayTitle}
-              </h4>
-            </div>
-
-            {/* Details Box */}
-            <div className="bg-slate-50/90 rounded-lg p-2 space-y-1.5 border border-slate-200/70 text-[11px]">
-              {/* Tipo de Reserva */}
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-slate-500 font-medium">Tipo de reserva:</span>
-                <span className="font-semibold px-2 py-0.5 rounded-full text-[10px] border text-slate-900" style={{ backgroundColor: hoverVisual.background, borderColor: hoverVisual.border }}>
-                  {formatDisplayTitle(hoverRes.tipoActividad || hoverVisual.label)}
-                </span>
-              </div>
-
-              {/* Responsable */}
-              <div className="flex items-start justify-between gap-2 pt-1 border-t border-slate-200/50">
-                <span className="text-slate-500 font-medium shrink-0 flex items-center gap-1">
-                  <User className="w-3 h-3 text-slate-400" />
-                  <span>Responsable:</span>
-                </span>
-                <span className="font-bold text-slate-800 text-right truncate max-w-[150px]" title={formatDisplayTitle(hoverRes.responsable)}>
-                  {formatDisplayTitle(hoverRes.responsable || 'No especificado')}
-                </span>
-              </div>
-
-              {/* Espacio */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 font-medium shrink-0 flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-slate-400" />
-                  <span>Espacio:</span>
-                </span>
-                <span className="font-semibold text-slate-700 text-right truncate max-w-[150px]">
-                  {formatDisplayTitle(hoverRes.espacio)}
-                </span>
-              </div>
-
-              {/* Contact Phone if present */}
-              {hoverRes.telefonoContacto && (
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/50">
-                  <span className="text-slate-500 font-medium shrink-0 flex items-center gap-1">
-                    <Phone className="w-3 h-3 text-slate-400" />
-                    <span>Teléfono:</span>
-                  </span>
-                  <span className="font-mono text-[10.5px] font-semibold text-slate-700">
-                    {hoverRes.telefonoContacto}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Footer instruction */}
-            <div className="mt-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 flex items-center justify-between">
-              <span>💡 Clic para ver detalles completos</span>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Floating Hover Card Popup (Isolated to avoid grid re-renders on pointer move) */}
+      <DailyHoverPreview ref={hoverPreviewRef} disabled={Boolean(draggedReservation)} />
     </div>
   );
 };

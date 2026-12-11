@@ -3,7 +3,7 @@ import type { SuggestedReservationSlot } from './utils/conflictRecommender';
 import { isSupportedBrowserSessionToken } from './services/browserSession';
 import { ReservationVisualsProvider } from './contexts/ReservationVisualsContext';
 import { NotificationPortal } from './components/common/NotificationPortal';
-import { useState, useEffect, useMemo, useCallback, useRef, Suspense, startTransition } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Suspense, startTransition, useDeferredValue } from 'react';
 import { Reservation, ViewMode, FilterState, SpaceRating } from './types';
 import {
   saveReservation,
@@ -528,9 +528,11 @@ export default function App() {
   const agendaReadState = getAgendaReadState(!agendaDataPending, visiblePeriodCounts.all > 0, dataReadError);
   const goToToday = useCallback(() => setSelectedDailyDate(parseDateToNoon(getChileLocalDateString())), []);
 
+  const deferredSelectedDailyDate = useDeferredValue(selectedDailyDate);
+
   const dailyAvailabilityHint = useMemo(() => {
     if (!isAgendaView(currentView) || enabledSpaces.length === 0 || agendaReadState !== 'confirmed') return undefined;
-    const dateStr = format(selectedDailyDate || new Date(), 'yyyy-MM-dd');
+    const dateStr = format(deferredSelectedDailyDate || new Date(), 'yyyy-MM-dd');
     const dayReservations = rawDateIndex.get(dateStr) || [];
     const summaries = computeAllRoomsDaySummary(enabledSpaces, dateStr, dayReservations, spaceBlocks, { minSlotMinutes: 30 });
     let roomsWithFreeSlots = 0;
@@ -538,7 +540,7 @@ export default function App() {
       if ((summaries.get(sp.name)?.slots.length ?? 0) > 0) roomsWithFreeSlots++;
     }
     return `${roomsWithFreeSlots}/${enabledSpaces.length} salas con tramos libres`;
-  }, [currentView, enabledSpaces, selectedDailyDate, rawDateIndex, spaceBlocks, agendaReadState]);
+  }, [currentView, enabledSpaces, deferredSelectedDailyDate, rawDateIndex, spaceBlocks, agendaReadState]);
 
   const handleClearGlobalFilters = useCallback(() => {
     setFilters({
@@ -555,6 +557,39 @@ export default function App() {
 
   const handleDailyDateChange = useCallback((date: Date) => {
     setSelectedDailyDate(date);
+  }, []);
+
+  const handleAgendaViewChange = useCallback((view: ViewMode) => {
+    persistViewPreference(view);
+    setCurrentView(view);
+  }, []);
+
+  const handleToggleFilters = useCallback(() => {
+    setIsFilterBarOpen((open) => !open);
+  }, []);
+
+  const handleOpenAvailability = useCallback(() => {
+    setIsSpaceAvailabilityOpen(true);
+  }, []);
+
+  const handleBackToMonth = useCallback(() => {
+    persistViewPreference('calendar');
+    setCurrentView('calendar');
+  }, []);
+
+  const handleSelectReservationDetail = useCallback((r: Reservation) => {
+    setSelectedReservation(r);
+    setIsDetailModalOpen(true);
+  }, [setSelectedReservation, setIsDetailModalOpen]);
+
+  const handleNavigateToMaintenanceTab = useCallback(() => {
+    setAdminSubTab('maintenance');
+    requireAuth(() => setCurrentView('admin'), 'acceder a mantención');
+  }, [requireAuth]);
+
+  const handleSwitchToDesktopView = useCallback(() => {
+    persistViewPreference('daily');
+    setCurrentView('daily');
   }, []);
 
   useKeyboardShortcuts({
@@ -1353,18 +1388,18 @@ export default function App() {
       }`}>
         {isAgendaView(currentView) && <AgendaToolbar
           view={currentView}
-          onViewChange={view => { persistViewPreference(view); setCurrentView(view); }}
+          onViewChange={handleAgendaViewChange}
           summary={agendaReadState === 'confirmed' ? `${visiblePeriodCounts.filtered} ${visiblePeriodCounts.filtered === 1 ? 'reserva' : 'reservas'} en ${visiblePeriodLabel}` : `Reservas ${agendaReadState === 'error' ? 'sin confirmar' : 'actualizando'} en ${visiblePeriodLabel}`}
           availabilityHint={dailyAvailabilityHint}
           filtersOpen={isFilterBarOpen} hasActiveFilters={hasActiveFilters}
           activeFiltersCount={activeFiltersCount}
-          onToggleFilters={() => setIsFilterBarOpen(open => !open)}
-          onOpenAvailability={() => setIsSpaceAvailabilityOpen(true)}
+          onToggleFilters={handleToggleFilters}
+          onOpenAvailability={handleOpenAvailability}
           onOpenFilteredSchedule={() => setIsFilteredScheduleModalOpen(true)}
           onPrevPeriod={currentView === 'calendar' ? undefined : () => handleDailyDateChange(subDays(selectedDailyDate, 1))}
           onNextPeriod={currentView === 'calendar' ? undefined : () => handleDailyDateChange(addDays(selectedDailyDate, 1))}
           onGoToday={goToToday}
-          onBackToMonth={currentView !== 'calendar' ? () => { persistViewPreference('calendar'); setCurrentView('calendar'); } : undefined}
+          onBackToMonth={currentView !== 'calendar' ? handleBackToMonth : undefined}
           upcomingReplacementsCount={dueReplacements.length}
           onOpenUpcomingReplacement={dueReplacements.length > 0 ? () => {
             const nextRep = dueReplacements[0];
@@ -1600,6 +1635,8 @@ export default function App() {
               onComparisonSpacesChange={setComparisonSpaces}
               reservations={filteredReservations}
               allReservations={reservations}
+              reservationDateIndex={agendaDateIndex}
+              allReservationDateIndex={allAgendaDateIndex}
               conflictReservationIds={conflictReservationIds}
               globalFilters={filters}
               onFilterChange={setFilters}
@@ -1609,14 +1646,8 @@ export default function App() {
               initialDate={selectedDailyDate}
               onDateChange={handleDailyDateChange}
               spaceBlocks={spaceBlocks}
-              onNavigateToMaintenance={() => {
-                setAdminSubTab('maintenance');
-                requireAuth(() => setCurrentView('admin'), 'acceder a mantención');
-              }}
-              onSelectReservation={(r) => {
-                setSelectedReservation(r);
-                setIsDetailModalOpen(true);
-              }}
+              onNavigateToMaintenance={handleNavigateToMaintenanceTab}
+              onSelectReservation={handleSelectReservationDetail}
               onDuplicateReservation={(r) => {
                 handleDuplicateReservation(r);
               }}
@@ -1672,15 +1703,14 @@ export default function App() {
               <MobileAgendaView
               reservations={filteredReservations}
               allReservations={reservations}
+              reservationDateIndex={agendaDateIndex}
+              allReservationDateIndex={allAgendaDateIndex}
               conflictReservationIds={conflictReservationIds}
               spaces={spaces}
               spaceBlocks={spaceBlocks}
               selectedDate={selectedDailyDate}
               onDateChange={handleDailyDateChange}
-              onSelectReservation={(r) => {
-                setSelectedReservation(r);
-                setIsDetailModalOpen(true);
-              }}
+              onSelectReservation={handleSelectReservationDetail}
               onEditReservation={(r) => { requireAuth(() => void prepareReservationEditor(r), 'editar esta reserva'); }}
               onDuplicateReservation={(r) => {
                 handleDuplicateReservation(r);
@@ -1698,10 +1728,7 @@ export default function App() {
               }}
               ratings={ratings}
               currentUser={currentUser}
-              onSwitchToDesktopView={() => {
-                persistViewPreference('daily');
-                setCurrentView('daily');
-              }}
+              onSwitchToDesktopView={handleSwitchToDesktopView}
             />
             </Suspense>
           )
