@@ -655,7 +655,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       return;
     }
     await commitMove(updatedRes);
-  }, [getColumnTarget, draggedReservation, onUpdateReservation, commitMove]);
+  };
 
   // --- INSTANT SPACE COLUMNS REORDERING & DRAG-AND-DROP ---
   const handleMoveSpace = useCallback((fromIndex: number, toIndex: number) => {
