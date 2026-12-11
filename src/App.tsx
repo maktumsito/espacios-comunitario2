@@ -582,11 +582,6 @@ export default function App() {
     setIsDetailModalOpen(true);
   }, [setSelectedReservation, setIsDetailModalOpen]);
 
-  const handleNavigateToMaintenanceTab = useCallback(() => {
-    setAdminSubTab('maintenance');
-    requireAuth(() => setCurrentView('admin'), 'acceder a mantención');
-  }, [requireAuth]);
-
   const handleSwitchToDesktopView = useCallback(() => {
     persistViewPreference('daily');
     setCurrentView('daily');
@@ -984,6 +979,11 @@ export default function App() {
     } else {
       startTransition(() => setCurrentView(v));
     }
+  }, [requireAuth]);
+
+  const handleNavigateToMaintenanceTab = useCallback(() => {
+    setAdminSubTab('maintenance');
+    requireAuth(() => setCurrentView('admin'), 'acceder a mantención');
   }, [requireAuth]);
 
   // Reservation CRUD Operations Hook
