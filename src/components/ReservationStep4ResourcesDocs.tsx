@@ -1,6 +1,6 @@
 import { ReservationSectionHeader } from './ReservationSectionHeader';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import {
   Package,
   FileSignature,
@@ -17,9 +17,14 @@ import { getTimeIntervalsForReservation } from '../utils/conflictDetector';
 import { EquipmentSelector } from './EquipmentSelector';
 import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
 import { CommitmentLetterCard } from './CommitmentLetterCard';
-import { RoomSetupPreview } from './RoomSetupPreview';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { SETUP_LABELS, SETUP_INSTRUCTIONS } from '../utils/roomDistribution';
 import type { RoomSetupType } from '../types';
+
+const RoomSetupPreview = lazyWithRetry(
+  () => import('./RoomSetupPreview').then((m) => ({ default: m.RoomSetupPreview })),
+  'RoomSetupPreview'
+);
 
 export interface ReservationStep4ResourcesDocsProps {
   isWizardMode: boolean;
@@ -213,7 +218,9 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
             setFormData(prev => ({ ...prev, montaje: { tipo, instrucciones: SETUP_INSTRUCTIONS[tipo] } }));
           }}>{Object.entries(SETUP_LABELS).map(([tipo, label]) => <option key={tipo} value={tipo}>{label}</option>)}</select>
         </label>
-        <RoomSetupPreview tipo={formData.montaje.tipo} />
+        <Suspense fallback={<div className="h-24 max-w-48 animate-pulse rounded-lg border border-slate-200 bg-slate-50" />}>
+          <RoomSetupPreview tipo={formData.montaje.tipo} />
+        </Suspense>
         <label className="block text-xs font-semibold text-slate-700">Instrucciones de montaje
           <textarea rows={3} maxLength={2000} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={formData.montaje.instrucciones} onChange={event => setFormData(prev => ({ ...prev, montaje: { ...prev.montaje!, instrucciones: event.target.value } }))} />
         </label>

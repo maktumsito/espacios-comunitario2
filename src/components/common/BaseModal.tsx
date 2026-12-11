@@ -80,7 +80,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+        className="fixed inset-0 bg-slate-900/55 transition-opacity duration-100 [animation-duration:100ms] motion-reduce:transition-none motion-reduce:animate-none animate-in fade-in"
         onClick={() => { if (closeOnBackdrop && isTopmostDialog(modalRef.current)) onClose(); }}
         aria-hidden="true"
       />
@@ -88,7 +88,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
       {/* Modal Container */}
       <div
         tabIndex={-1}
-        className={`relative w-full ${widthClass} bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh] my-auto z-10 animate-in fade-in zoom-in-95 duration-200 ${containerClassName}`}
+        className={`relative w-full ${widthClass} bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh] my-auto z-10 animate-in fade-in zoom-in-95 duration-100 [animation-duration:110ms] motion-reduce:transition-none motion-reduce:animate-none ${containerClassName}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

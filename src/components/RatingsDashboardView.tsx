@@ -44,6 +44,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
   const [filterMode, setFilterMode] = useState<'all' | 'incidents' | 'positive'>('all');
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [autoSendSuccess, setAutoSendSuccess] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
   const [ratingToDelete, setRatingToDelete] = useState<string | null>(null);
 
   // Date boundary: 1 week ago from today (yyyy-MM-dd) in America/Santiago
@@ -55,10 +56,20 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
     return getCurrentWeekendEndStr(new Date());
   }, []);
 
-  // Calculate Monday report data strictly for Birthday loans
+  // Calculate Monday report data lazily when the report details section is opened or requested
   const mondayReport = useMemo(() => {
+    if (!isReportOpen) return null;
     return generateMondayEmailReport(ratings, reservations);
-  }, [ratings, reservations]);
+  }, [isReportOpen, ratings, reservations]);
+
+  const reservationById = useMemo(() => {
+    const map = new Map<string, Reservation>();
+    for (let i = 0; i < reservations.length; i++) {
+      const r = reservations[i];
+      if (r.id) map.set(r.id, r);
+    }
+    return map;
+  }, [reservations]);
 
   // Filter reservations strictly to Birthday Loans from the current weekend or past 7 days (never in advance)
   const birthdayReservations = useMemo(() => {
@@ -119,14 +130,16 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
   }, [ratings, pendingBirthdayReservations, oneWeekAgoStr]);
 
   const handleCopyEmailText = () => {
-    navigator.clipboard.writeText(mondayReport.body);
+    const report = mondayReport ?? generateMondayEmailReport(ratings, reservations);
+    navigator.clipboard.writeText(report.body);
     setCopiedEmail(true);
     setTimeout(() => setCopiedEmail(false), 3000);
   };
 
   const handleTriggerAutoSend = () => {
+    const report = mondayReport ?? generateMondayEmailReport(ratings, reservations);
     // Open mail client with pre-filled automated report
-    window.location.href = mondayReport.mailtoUrl;
+    window.location.href = report.mailtoUrl;
     setAutoSendSuccess(true);
     setTimeout(() => setAutoSendSuccess(false), 4000);
   };
@@ -136,7 +149,10 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
       <header className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div><h1 className="text-xl font-bold tracking-tight text-slate-900">Calificaciones</h1><p className="mt-1 text-sm text-slate-600">Revisa los préstamos de cumpleaños y registra su evaluación.</p><p className="mt-1 text-xs text-slate-500">Última semana y próximos cumpleaños</p></div>
-          <details className="rounded-xl border border-slate-200 bg-white p-3 sm:max-w-sm">
+          <details
+            className="rounded-xl border border-slate-200 bg-white p-3 sm:max-w-sm"
+            onToggle={(e) => setIsReportOpen(e.currentTarget.open)}
+          >
             <summary className="min-h-6 cursor-pointer text-sm font-semibold text-slate-700">Informe de cumpleaños</summary>
             <p className="mt-3 text-sm text-slate-600">Prepara el reporte semanal para revisarlo en tu aplicación de correo antes de enviarlo.</p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -399,7 +415,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
               </div>
             ) : (
               filteredRatings.map((rating) => {
-                const res = reservations.find(r => r.id === rating.reservationId);
+                const res = reservationById.get(rating.reservationId);
 
                 return (
                   <div

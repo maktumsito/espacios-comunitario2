@@ -24,10 +24,10 @@ const defaultFuseOptions: IFuseOptions<Reservation> = {
 const reservationsFuseCache = new WeakMap<readonly Reservation[], Fuse<Reservation>>();
 const bigramIndexCache = new WeakMap<readonly Reservation[], Map<string, number[]>>();
 
-export function getReservationsFuse(reservations: Reservation[]): Fuse<Reservation> {
+export function getReservationsFuse(reservations: readonly Reservation[]): Fuse<Reservation> {
   const cached = reservationsFuseCache.get(reservations);
   if (cached) return cached;
-  const fuse = new Fuse(reservations, defaultFuseOptions);
+  const fuse = new Fuse(reservations as Reservation[], defaultFuseOptions);
   reservationsFuseCache.set(reservations, fuse);
   return fuse;
 }
@@ -97,7 +97,7 @@ function getBigramIndex(reservations: readonly Reservation[]): Map<string, numbe
   return index;
 }
 
-function selectFuzzyCandidates(reservations: Reservation[], normQ: string): Reservation[] {
+function selectFuzzyCandidates(reservations: readonly Reservation[], normQ: string): Reservation[] {
   const index = getBigramIndex(reservations);
   const seenQ = new Set<string>();
   const queryBigrams: string[] = [];
@@ -108,7 +108,7 @@ function selectFuzzyCandidates(reservations: Reservation[], normQ: string): Rese
       queryBigrams.push(bg);
     }
   }
-  if (queryBigrams.length === 0) return reservations;
+  if (queryBigrams.length === 0) return [...reservations];
 
   const counts = new Int32Array(reservations.length);
   const matchedIndices: number[] = [];
@@ -144,11 +144,11 @@ function selectFuzzyCandidates(reservations: Reservation[], normQ: string): Rese
  * with multi-token matching and pre-filtered Fuse.js fallback for typo tolerance.
  */
 export function fuzzySearchReservations(
-  reservations: Reservation[],
+  reservations: readonly Reservation[],
   query: string
 ): Reservation[] {
   const trimmed = query.trim();
-  if (!trimmed) return reservations;
+  if (!trimmed) return [...reservations];
 
   const cleanRutQ = trimmed.replace(/[^0-9kK]/g, '').toLowerCase();
   const normQ = normalizeText(trimmed);
@@ -156,7 +156,10 @@ export function fuzzySearchReservations(
   const isMultiToken = queryTokens.length > 1;
   const isYearOrDateQuery = /^\d{4}$/.test(trimmed) || /^\d{4}-\d{2}/.test(trimmed) || /^\d{2}-\d{2}-\d{4}/.test(trimmed);
 
-  const exactMatches: { res: Reservation; priority: number }[] = [];
+  const p1: Reservation[] = [];
+  const p2: Reservation[] = [];
+  const p3: Reservation[] = [];
+  const p4: Reservation[] = [];
   const exactMatchedIds = new Set<string>();
 
   for (let i = 0; i < reservations.length; i++) {
@@ -171,7 +174,7 @@ export function fuzzySearchReservations(
       normTipo === normQ ||
       normFecha === normQ
     ) {
-      exactMatches.push({ res: r, priority: 1 });
+      p1.push(r);
       exactMatchedIds.add(r.id);
       continue;
     }
@@ -184,7 +187,7 @@ export function fuzzySearchReservations(
       normId.startsWith(normQ) ||
       normFecha.startsWith(normQ)
     ) {
-      exactMatches.push({ res: r, priority: 2 });
+      p2.push(r);
       exactMatchedIds.add(r.id);
       continue;
     }
@@ -198,22 +201,22 @@ export function fuzzySearchReservations(
       (cleanRutQ.length >= 3 && cleanR.includes(cleanRutQ)) ||
       normId.includes(normQ)
     ) {
-      exactMatches.push({ res: r, priority: 3 });
+      p3.push(r);
       exactMatchedIds.add(r.id);
       continue;
     }
 
     if (isMultiToken && queryTokens.every((tok) => combined.includes(tok))) {
-      exactMatches.push({ res: r, priority: 4 });
+      p4.push(r);
       exactMatchedIds.add(r.id);
     }
   }
 
-  exactMatches.sort((a, b) => a.priority - b.priority);
-  const prioritizedResults: Reservation[] = exactMatches.map((m) => m.res);
+  const exactCount = p1.length + p2.length + p3.length + p4.length;
+  const prioritizedResults: Reservation[] = [...p1, ...p2, ...p3, ...p4];
 
   // Fallback to Fuse.js for typo tolerance when exact/substring matches are limited.
-  if (!isYearOrDateQuery && exactMatches.length < 25 && trimmed.length >= 3 && !(isMultiToken && exactMatches.length > 0)) {
+  if (!isYearOrDateQuery && exactCount < 25 && trimmed.length >= 3 && !(isMultiToken && exactCount > 0)) {
     let fuseResults: { item: Reservation }[];
     if (reservations.length > 300) {
       const candidates = selectFuzzyCandidates(reservations, normQ);
@@ -237,7 +240,7 @@ export function fuzzySearchReservations(
  * Returns a Set of matching IDs for high performance filtering within filter pipelines
  */
 export function getFuzzyMatchIds(
-  reservations: Reservation[],
+  reservations: readonly Reservation[],
   query: string
 ): Set<string> {
   const matches = fuzzySearchReservations(reservations, query);
@@ -245,6 +248,25 @@ export function getFuzzyMatchIds(
 }
 
 const genericFuseCache = new WeakMap<readonly any[], Map<string, Fuse<any>>>();
+const genericItemFieldCache = new WeakMap<object, Map<string, { raw: string; norm: string }>>();
+
+function getNormalizedGenericField(item: unknown, key: string, rawVal: string): string {
+  if (!item || typeof item !== 'object') {
+    return normalizeText(rawVal);
+  }
+  let fieldMap = genericItemFieldCache.get(item);
+  if (!fieldMap) {
+    fieldMap = new Map();
+    genericItemFieldCache.set(item, fieldMap);
+  }
+  const cached = fieldMap.get(key);
+  if (cached && cached.raw === rawVal) {
+    return cached.norm;
+  }
+  const norm = normalizeText(rawVal);
+  fieldMap.set(key, { raw: rawVal, norm });
+  return norm;
+}
 
 function getGenericFuse<T>(items: readonly T[], keys: string[], threshold: number): Fuse<T> {
   const sig = `${keys.join(',')}|${threshold}`;
@@ -281,41 +303,53 @@ export function fuzzySearchItems<T>(
   const trimmed = (query || '').trim();
   if (!trimmed) return [...items];
 
-  const normQ = trimmed.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const normQ = normalizeText(trimmed);
 
-  const exactMatches: { item: T; priority: number }[] = [];
+  const p1: T[] = [];
+  const p2: T[] = [];
+  const p3: T[] = [];
   const exactMatchedSet = new Set<T>();
 
-  for (const item of items) {
-    let bestPriority = Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    let bestPriority = 4;
 
-    for (const key of keys) {
-      const val = (item as any)[key];
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
+      const val = (item as Record<string, unknown>)[key];
       if (typeof val !== 'string') continue;
-      const normVal = val.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const normVal = getNormalizedGenericField(item, key, val);
 
       if (normVal === normQ) {
-        bestPriority = Math.min(bestPriority, 1);
+        bestPriority = 1;
+        break;
       } else if (normVal.startsWith(normQ)) {
-        bestPriority = Math.min(bestPriority, 2);
+        if (bestPriority > 2) bestPriority = 2;
       } else if (normVal.includes(normQ)) {
-        bestPriority = Math.min(bestPriority, 3);
+        if (bestPriority > 3) bestPriority = 3;
       }
     }
 
-    if (bestPriority < Infinity) {
-      exactMatches.push({ item, priority: bestPriority });
+    if (bestPriority === 1) {
+      p1.push(item);
+      exactMatchedSet.add(item);
+    } else if (bestPriority === 2) {
+      p2.push(item);
+      exactMatchedSet.add(item);
+    } else if (bestPriority === 3) {
+      p3.push(item);
       exactMatchedSet.add(item);
     }
   }
 
-  exactMatches.sort((a, b) => a.priority - b.priority);
-  const result: T[] = exactMatches.map((m) => m.item);
+  const exactCount = p1.length + p2.length + p3.length;
+  const result: T[] = [...p1, ...p2, ...p3];
 
-  if (exactMatches.length < 25 && trimmed.length >= 3) {
+  if (exactCount < 25 && trimmed.length >= 3) {
     const fuse = getGenericFuse(items, keys, threshold);
     const fuseResults = fuse.search(trimmed);
-    for (const res of fuseResults) {
+    for (let i = 0; i < fuseResults.length; i++) {
+      const res = fuseResults[i];
       if (!exactMatchedSet.has(res.item)) {
         result.push(res.item);
       }

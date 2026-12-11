@@ -589,6 +589,7 @@ export function useReservationConflictResolution({
 
   return {
     availability,
+    availabilityIndex,
     reservationsById,
     reviewSlots,
     getDateSlotConflict,

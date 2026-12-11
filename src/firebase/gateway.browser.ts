@@ -1,4 +1,5 @@
 import { SESSION_REJECTED_EVENT, readBrowserSessionToken } from '../services/browserSession';
+import { optimisticOverlay } from '../services/optimisticOverlay';
 import { DataViewPoller } from './dataViewPoller';
 
 export type {
@@ -403,7 +404,7 @@ export const onSnapshot = ((ref: any, ...args: any[]) => {
           }));
         records.forEach((r, i) => {
           const old = previousById.get(r.id);
-          if (!old || (old.data !== r.data && JSON.stringify(old.data) !== JSON.stringify(r.data))) {
+          if (!old || old.index !== i || (old.data !== r.data && JSON.stringify(old.data) !== JSON.stringify(r.data))) {
             changes.push({
               type: old ? 'modified' : 'added',
               id: r.id,
@@ -438,6 +439,7 @@ function getDataViewPoller() {
   const changed = (e: Event) => {
     if (e instanceof StorageEvent && e.key !== 'espacios_auth_token_v2') return;
     cache.clear();
+    optimisticOverlay.clearAll();
     poller.refresh(true);
   };
   const focus = () => {

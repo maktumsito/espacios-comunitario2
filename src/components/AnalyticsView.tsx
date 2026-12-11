@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useState, useTransition } from 'react';
 import { Reservation, SpaceInfo, ActivityTypeItem } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { computeAnalyticsSummary } from '../utils/reservationMetrics';
+import { isReservationActiveForAvailability } from '../utils/conflictDetector';
 import {
   Users,
   Calendar,
@@ -12,11 +13,64 @@ import {
   Activity,
   Sparkles
 } from 'lucide-react';
-import {
-  D3SpaceBarChart,
-  D3ActivityDonutChart,
-  D3HourlyOccupancyChart
-} from './D3AnalyticsCharts';
+
+const D3SpaceBarChart = lazy(() =>
+  import('./D3AnalyticsCharts').then(m => ({ default: m.D3SpaceBarChart }))
+);
+const D3ActivityDonutChart = lazy(() =>
+  import('./D3AnalyticsCharts').then(m => ({ default: m.D3ActivityDonutChart }))
+);
+const D3HourlyOccupancyChart = lazy(() =>
+  import('./D3AnalyticsCharts').then(m => ({ default: m.D3HourlyOccupancyChart }))
+);
+
+function parseMinutesFast(timeStr: string): number {
+  const colon = timeStr.indexOf(':');
+  if (colon === -1) return Number(timeStr) * 60 || 0;
+  const h = Number(timeStr.slice(0, colon)) || 0;
+  const m = Number(timeStr.slice(colon + 1)) || 0;
+  return h * 60 + m;
+}
+
+function computeHourlyOccupancy(reservations: readonly Reservation[]) {
+  const diff = new Int32Array(16);
+  const seenIds = new Set<string>();
+  for (let i = 0; i < reservations.length; i++) {
+    const r = reservations[i];
+    if (!r || !r.horaInicio || !r.horaFin) continue;
+    if (r.id) {
+      if (seenIds.has(r.id)) continue;
+      seenIds.add(r.id);
+    }
+    if (!isReservationActiveForAvailability(r)) continue;
+    const sMin = parseMinutesFast(r.horaInicio);
+    let eMin = parseMinutesFast(r.horaFin);
+    if (r.terminaDiaSiguiente || eMin <= sMin) eMin += 1440;
+    const firstHour = Math.max(8, Math.floor(sMin / 60));
+    const lastHour = Math.min(22, Math.floor((eMin - 1) / 60));
+    if (firstHour <= lastHour) {
+      diff[firstHour - 8] += 1;
+      diff[lastHour - 8 + 1] -= 1;
+    }
+  }
+  const result: { hour: string; count: number }[] = new Array(15);
+  let running = 0;
+  for (let i = 0; i < 15; i++) {
+    running += diff[i];
+    const hour = i + 8;
+    result[i] = {
+      hour: `${hour < 10 ? '0' : ''}${hour}:00`,
+      count: running,
+    };
+  }
+  return result;
+}
+
+const ChartSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-[260px]' }) => (
+  <div role="status" aria-label="Cargando gráfico" className={`w-full ${heightClass} rounded-xl bg-slate-100 animate-pulse flex items-center justify-center text-xs font-medium text-slate-500`}>
+    Cargando visualización…
+  </div>
+);
 
 interface AnalyticsViewProps {
   reservations: Reservation[];
@@ -38,6 +92,24 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   onOpenSpaceAgenda,
 }) => {
   const [chartMode, setChartMode] = useState<'d3' | 'list'>('d3');
+  const [pendingChartMode, setPendingChartMode] = useState<'d3' | 'list'>('d3');
+  const [isModePending, startModeTransition] = useTransition();
+
+  const handleChartModeChange = (nextMode: 'd3' | 'list') => {
+    setPendingChartMode(nextMode);
+    if (nextMode === 'list') {
+      setChartMode('list');
+      return;
+    }
+    startModeTransition(() => {
+      setChartMode('d3');
+    });
+  };
+
+  const hourlyData = useMemo(
+    () => (chartMode === 'list' ? computeHourlyOccupancy(reservations) : []),
+    [chartMode, reservations]
+  );
 
   const {
     total,
@@ -126,10 +198,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div role="group" aria-label="Presentación del informe" className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 border border-slate-200 text-sm font-semibold">
           <button
             type="button"
-            aria-pressed={chartMode === 'd3'}
-            onClick={() => setChartMode('d3')}
+            aria-pressed={pendingChartMode === 'd3'}
+            onClick={() => handleChartModeChange('d3')}
             className={`min-h-11 px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
-              chartMode === 'd3'
+              pendingChartMode === 'd3'
                 ? 'bg-white text-indigo-700 shadow-xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
@@ -139,10 +211,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </button>
           <button
             type="button"
-            aria-pressed={chartMode === 'list'}
-            onClick={() => setChartMode('list')}
+            aria-pressed={pendingChartMode === 'list'}
+            onClick={() => handleChartModeChange('list')}
             className={`min-h-11 px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
-              chartMode === 'list'
+              pendingChartMode === 'list'
                 ? 'bg-white text-indigo-700 shadow-xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
@@ -152,6 +224,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {isModePending && pendingChartMode === 'd3' && (
+        <div role="status" className="text-xs font-medium text-indigo-700 px-1">
+          Actualizando vista del informe…
+        </div>
+      )}
 
       {/* Hourly Occupancy Area Chart (D3.js) */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-3">
@@ -166,7 +244,26 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             </div>
           </div>
         </div>
-        <D3HourlyOccupancyChart reservations={reservations} showTable={chartMode === 'list'} />
+        {chartMode === 'd3' ? (
+          <Suspense fallback={<ChartSkeleton heightClass="h-[180px]" />}>
+            <D3HourlyOccupancyChart reservations={reservations} showTable={false} />
+          </Suspense>
+        ) : (
+          <table className="w-full max-w-md text-sm text-slate-700">
+            <caption className="sr-only">Cantidad de reservas por hora</caption>
+            <thead className="border-b border-slate-300">
+              <tr><th scope="col" className="p-2 text-left">Hora</th><th scope="col" className="p-2 text-right">Reservas</th></tr>
+            </thead>
+            <tbody>
+              {hourlyData.map(({ hour, count }) => (
+                <tr key={hour} className="border-b border-slate-200">
+                  <th scope="row" className="p-2 text-left font-normal">{hour}</th>
+                  <td className="p-2 text-right tabular-nums">{count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {/* Analytics Charts Grid */}
@@ -181,7 +278,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
 
           {chartMode === 'd3' ? (
-            <D3SpaceBarChart data={spaceCounts} />
+            <Suspense fallback={<ChartSkeleton />}>
+              <D3SpaceBarChart data={spaceCounts} />
+            </Suspense>
           ) : (
             <div className="space-y-3.5">
               {spaceCounts.map((s) => (
@@ -231,7 +330,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
 
           {chartMode === 'd3' ? (
-            <D3ActivityDonutChart data={activityCounts} />
+            <Suspense fallback={<ChartSkeleton />}>
+              <D3ActivityDonutChart data={activityCounts} />
+            </Suspense>
           ) : (
             <div className="space-y-3.5">
               {activityCounts.map((a) => (

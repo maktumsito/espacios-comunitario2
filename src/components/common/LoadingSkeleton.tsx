@@ -65,7 +65,7 @@ export const ModalLoadingFallback: React.FC<{ label?: string; onClose?: () => vo
       onClose={onClose}
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4 animate-fadeIn"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/55 p-4 transition-opacity duration-100 [animation-duration:100ms] motion-reduce:transition-none motion-reduce:animate-none animate-fadeIn"
     >
       <div className="bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-xl flex items-center gap-3 text-sm font-semibold text-slate-700">
         <span className="h-4 w-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin shrink-0" />
@@ -82,7 +82,7 @@ export const RevalidationBanner: React.FC<{ isRevalidating: boolean }> = ({ isRe
     <div
       role="status"
       aria-live="polite"
-      className="bg-blue-600 text-white text-xs font-semibold py-1.5 px-4 text-center flex items-center justify-center space-x-2 shadow-inner animate-in fade-in duration-200"
+      className="bg-blue-600 text-white text-xs font-semibold py-1.5 px-4 text-center flex items-center justify-center space-x-2 shadow-inner animate-in fade-in duration-100 [animation-duration:100ms] motion-reduce:animate-none"
     >
       <span className="w-2 h-2 rounded-full bg-white animate-ping" />
       <span>Actualizando datos en tiempo real con la nube municipal...</span>

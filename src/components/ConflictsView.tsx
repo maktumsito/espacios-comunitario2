@@ -1,6 +1,6 @@
 import type { SuggestedReservationSlot } from '../utils/conflictRecommender';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import React, { useState, useMemo } from 'react';
+import React, { useDeferredValue, useState, useMemo } from 'react';
 import { usePagination } from '../hooks/usePagination';
 import { PaginationControls } from './common/PaginationControls';
 import { Reservation, SpaceBlock, SpaceInfo, EquipmentItem } from '../types';
@@ -44,20 +44,24 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
   onEditReservation
 }) => {
   const [expandedSuggestions, setExpandedSuggestions] = useState<Record<string, boolean>>({});
+  const deferredReservations = useDeferredValue(reservations);
+  const deferredSpaceBlocks = useDeferredValue(spaceBlocks);
+  const deferredEquipmentList = useDeferredValue(equipmentList);
+  const isComputing = deferredReservations !== reservations;
   const enabledSpaces = useMemo(() => (spaces ? getEnabledSpaces(spaces) : undefined), [spaces]);
   const resolveSpaceColor = (spaceName: string): string => {
     const match = spaces?.find((s) => s.name.toUpperCase() === spaceName.toUpperCase());
     return match?.color || getSpaceColor(spaceName);
   };
-  const conflicts = useMemo(()=>detectAllConflicts(reservations),[reservations]);
-  const maintenanceCollisions = useMemo(()=>spaceBlocks ? detectReservationsBlockedByMaintenance(reservations, spaceBlocks) : [],[reservations,spaceBlocks]);
+  const conflicts = useMemo(()=>detectAllConflicts(deferredReservations),[deferredReservations]);
+  const maintenanceCollisions = useMemo(()=>deferredSpaceBlocks ? detectReservationsBlockedByMaintenance(deferredReservations, deferredSpaceBlocks) : [],[deferredReservations,deferredSpaceBlocks]);
   const equipmentShortages = useMemo(
     () =>
       detectAllEquipmentShortages(
-        reservations,
-        equipmentList && equipmentList.length > 0 ? equipmentList : getStoredEquipment()
+        deferredReservations,
+        deferredEquipmentList && deferredEquipmentList.length > 0 ? deferredEquipmentList : getStoredEquipment()
       ),
-    [reservations, equipmentList]
+    [deferredReservations, deferredEquipmentList]
   );
 
   const pagination = usePagination(conflicts, { initialPageSize: 20 });
@@ -81,6 +85,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Conflictos de reservas</h1>
           <p className="mt-1 text-sm text-slate-700">Revisa las reservas activas cargadas que comparten espacio, coinciden con un bloqueo o superan el equipamiento disponible.</p>
+          {isComputing && <p role="status" className="mt-1 text-xs font-medium text-blue-700">Actualizando análisis de conflictos…</p>}
         </div>
         {groups.length > 0 && (
           <nav aria-label="Ir a un tipo de conflicto" className="flex flex-wrap gap-2">
@@ -425,7 +430,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                           espacio: conflict.reservaB.espacio,
                           cantidadParticipantes: conflict.reservaB.cantidadParticipantes
                         }}
-                        allReservations={reservations}
+                        allReservations={deferredReservations}
                         customSpacesList={enabledSpaces}
                         excludeReservationId={conflict.reservaB.id}
                         onApplyRecommendation={rec => onEditReservation(conflict.reservaB, rec)}
@@ -438,7 +443,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
           })}
         </section>
       )}
-      <DuplicateReview reservations={reservations} onReview={onSelectReservation} />
+      <DuplicateReview reservations={deferredReservations} onReview={onSelectReservation} />
     </div>
   );
 };

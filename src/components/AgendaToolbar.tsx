@@ -1,6 +1,7 @@
 import React from "react";
 import { Filter, ChevronLeft, ChevronRight, CalendarDays, RefreshCw, Clock } from "lucide-react";
 import { ViewMode } from "../types";
+import { prefetchTarget } from "../utils/prefetchViews";
 
 interface AgendaToolbarProps {
   view: ViewMode;
@@ -135,6 +136,8 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
                 id={id}
                 type="button"
                 aria-pressed={active}
+                onMouseEnter={() => prefetchTarget(value)}
+                onFocus={() => prefetchTarget(value)}
                 onClick={() => value === "calendar" && view !== "calendar" && onBackToMonth ? onBackToMonth() : onViewChange(value)}
                 className={`min-h-11 rounded-md px-2.5 text-xs font-semibold transition-all active:scale-[0.98] ${
                   active
@@ -152,6 +155,8 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
           <button
             type="button"
             onClick={onOpenAvailability}
+            onMouseEnter={() => prefetchTarget("SpaceAvailabilityModal")}
+            onFocus={() => prefetchTarget("SpaceAvailabilityModal")}
             aria-haspopup="dialog"
             className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 transition-colors active:scale-[0.98]"
           >

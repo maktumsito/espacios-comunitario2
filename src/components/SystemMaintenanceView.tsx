@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '../services/authService';
 import { isCristianShute } from '../services/authService';
 import { readSystemDiagnostics } from '../services/systemMaintenanceService';
@@ -47,13 +47,24 @@ export function SystemMaintenanceView({
   const locked = useRef(false);
   const revision = useRef(0);
   const owner = isCristianShute(currentUser);
+  const deferredReservations = useDeferredValue(reservations);
+  const deferredSpaceBlocks = useDeferredValue(spaceBlocks);
+  const deferredRatings = useDeferredValue(ratings);
+  const isAuditing = deferredReservations !== reservations;
   const auditReport = useMemo(
-    () => runComprehensiveDataAudit({ reservations, spaces, activityTypes, equipment, spaceBlocks, ratings }),
-    [reservations, spaces, activityTypes, equipment, spaceBlocks, ratings]
+    () => runComprehensiveDataAudit({
+      reservations: deferredReservations,
+      spaces,
+      activityTypes,
+      equipment,
+      spaceBlocks: deferredSpaceBlocks,
+      ratings: deferredRatings
+    }),
+    [deferredReservations, spaces, activityTypes, equipment, deferredSpaceBlocks, deferredRatings]
   );
   const normalizationPlan = useMemo(
-    () => buildControlledNormalizationPlan(reservations),
-    [reservations]
+    () => buildControlledNormalizationPlan(deferredReservations),
+    [deferredReservations]
   );
   useEffect(() => {
     let active = true;
@@ -144,7 +155,9 @@ export function SystemMaintenanceView({
           <h3 className="font-semibold text-slate-900">Auditoría integral de calidad de datos</h3>
           <p className="mt-1 text-xs text-slate-600">Diagnóstico no destructivo diferenciado en errores confirmados, inconsistencias referenciales y advertencias de normalización.</p>
         </div>
-        <span className="text-xs font-mono text-slate-500">{auditReport.totalEntitiesScanned} entidades analizadas</span>
+        <span className="text-xs font-mono text-slate-500">
+          {isAuditing ? 'Analizando… · ' : ''}{auditReport.totalEntitiesScanned} entidades analizadas
+        </span>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="rounded-lg border border-rose-200 bg-rose-50 p-3"><div className="font-bold text-base text-rose-900">{auditReport.confirmedErrors.length}</div><div className="text-rose-800">Errores confirmados</div></div>
@@ -172,7 +185,7 @@ export function SystemMaintenanceView({
         </div>
       ))}
     </section>
-    <DuplicateReview reservations={reservations} onReview={onReviewReservation} />
+    <DuplicateReview reservations={deferredReservations} onReview={onReviewReservation} />
     <section className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="font-semibold text-slate-900">Índices de disponibilidad</h3>
       {remote && <p className="mt-2 text-sm text-slate-700">{remote.slotCleanup ? `${remote.slotCleanup.ok ? 'Última comprobación correcta' : 'Última comprobación fallida'}: ${date(remote.slotCleanup.checkedAt)} · ${remote.slotCleanup.purgedCount} índices vacíos retirados.` : 'Todavía no hay una comprobación registrada en esta instancia del servidor.'}</p>}
       <p className="mt-2 text-sm text-slate-600">El servidor comprueba periódicamente los índices antiguos y elimina únicamente los que están vacíos. Los índices ocupados y las reservas históricas se conservan. La reconstrucción requiere una intervención supervisada.</p></section>

@@ -1,6 +1,6 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { ModalOverlay } from './common/ModalOverlay';
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Reservation, SpaceInfo, ViewMode } from '../types';
 import {
   Search,
@@ -99,6 +99,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   hasActiveFilters = false
 }) => {
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -129,8 +130,10 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     }
   }, [isOpen]);
 
-  // Unique applicants index derived from reservations
+  // Unique applicants index derived lazily only when query has >= 2 characters
+  const needsApplicants = isOpen && normalizeStr(deferredQuery).length >= 2;
   const applicantsList = useMemo(() => {
+    if (!needsApplicants) return [];
     const map = new Map<string, { responsable: string; rut?: string; phone?: string; count: number }>();
     for (const r of reservations) {
       const resp = (r.responsable || '').trim();
@@ -151,11 +154,12 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
       }
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
-  }, [reservations]);
+  }, [needsApplicants, reservations]);
 
-  // Categorized items based on query
-  const { actions, reservationItems, applicantItems, spaceItems, flattenedItems } = useMemo(() => {
-    const normQ = normalizeStr(query);
+  // Categorized items based on deferred query
+  const { actions, reservationItems, applicantItems, spaceItems, flattenedItems, itemIndexMap, hasSearchQuery } = useMemo(() => {
+    const activeQuery = deferredQuery;
+    const normQ = normalizeStr(activeQuery);
 
     // 1. SYSTEM ACTIONS
     const systemActions: PaletteCommandItem[] = [
@@ -395,13 +399,13 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
 
     // 1. SYSTEM ACTIONS (Typo-tolerant matching e.g. "calednario", "topamiento")
     const filteredActions = normQ
-      ? fuzzySearchItems(systemActions, query, ['title', 'subtitle', 'badge'], 0.45)
+      ? fuzzySearchItems(systemActions, activeQuery, ['title', 'subtitle', 'badge'], 0.45)
       : systemActions;
 
     // 2. RESERVATIONS SEARCH (up to 8 matches, with Fuse.js fuzzy search)
     let matchedReservations: PaletteCommandItem[] = [];
     if (normQ.length >= 2) {
-      const results = fuzzySearchReservations(Array.from(reservations), query).slice(0, 8);
+      const results = fuzzySearchReservations(Array.from(reservations), activeQuery).slice(0, 8);
 
       matchedReservations = results.map((r) => {
         let dateLabel = r.fecha;
@@ -440,7 +444,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     // 3. APPLICANTS SEARCH (up to 4 matches, typo-tolerant)
     let matchedApplicants: PaletteCommandItem[] = [];
     if (normQ.length >= 2) {
-      const fuzzyApps = fuzzySearchItems(applicantsList, query, ['responsable', 'rut', 'phone'], 0.4);
+      const fuzzyApps = fuzzySearchItems(applicantsList, activeQuery, ['responsable', 'rut', 'phone'], 0.4);
       const matchingApps = fuzzyApps.slice(0, 4);
 
       matchedApplicants = matchingApps.map((app) => ({
@@ -464,7 +468,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     const enabledSpacesList = getEnabledSpaces(spaces);
     const matchedSpaces: PaletteCommandItem[] = (
       normQ
-        ? fuzzySearchItems(enabledSpacesList, query, ['name', 'description'], 0.45).slice(0, 4)
+        ? fuzzySearchItems(enabledSpacesList, activeQuery, ['name', 'description'], 0.45).slice(0, 4)
         : enabledSpacesList.slice(0, 5)
     ).map((s) => ({
       id: `space-${s.id}`,
@@ -483,23 +487,29 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     }));
 
 
-    // Flatten all for keyboard navigation
+    // Flatten all for keyboard navigation + O(1) index lookup map
     const allItems = [
       ...filteredActions,
       ...matchedReservations,
       ...matchedApplicants,
       ...(normQ ? matchedSpaces : [])
     ];
+    const indexMap = new Map<string, number>();
+    for (let i = 0; i < allItems.length; i++) {
+      indexMap.set(allItems[i].id, i);
+    }
 
     return {
       actions: filteredActions,
       reservationItems: matchedReservations,
       applicantItems: matchedApplicants,
       spaceItems: matchedSpaces,
-      flattenedItems: allItems
+      flattenedItems: allItems,
+      itemIndexMap: indexMap,
+      hasSearchQuery: Boolean(normQ)
     };
   }, [
-    query,
+    deferredQuery,
     reservations,
     spaces,
     applicantsList,
@@ -508,7 +518,9 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     onClose,
     onNewReservation,
     onNavigateToView,
+    onOpenAvailability,
     onOpenPrintModal,
+    onOpenFilteredSchedule,
     onOpenGmailDispatch,
     onOpenAuditLog,
     onOpenImportExport,
@@ -522,7 +534,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   // Adjust selection when query changes
   useEffect(() => {
     setSelectedIndex(0);
-  }, [query]);
+  }, [deferredQuery]);
 
   const handleSelectItem = useCallback((item: PaletteCommandItem) => {
     if (item.isDestructive) {
@@ -583,7 +595,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Buscador rápido global y comandos"
-      className="fixed inset-0 flex items-start justify-center pt-16 sm:pt-24 px-3 sm:px-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 flex items-start justify-center pt-16 sm:pt-24 px-3 sm:px-4 bg-slate-900/55 animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -652,7 +664,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
                   </div>
                   <div className="space-y-1">
                     {reservationItems.map((item) => {
-                      const itemIdx = flattenedItems.findIndex((f) => f.id === item.id);
+                      const itemIdx = itemIndexMap.get(item.id) ?? -1;
                       const isSelected = itemIdx === selectedIndex;
                       return (
                         <button
@@ -717,7 +729,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
                   </div>
                   <div className="space-y-1">
                     {applicantItems.map((item) => {
-                      const itemIdx = flattenedItems.findIndex((f) => f.id === item.id);
+                      const itemIdx = itemIndexMap.get(item.id) ?? -1;
                       const isSelected = itemIdx === selectedIndex;
                       return (
                         <button
@@ -762,14 +774,14 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
               )}
 
               {/* Categoría: Espacios Físicos (si hay query o como atajo) */}
-              {query && spaceItems.length > 0 && (
+              {hasSearchQuery && spaceItems.length > 0 && (
                 <div className="pt-2">
                   <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
                     <span>Espacios Físicos</span>
                   </div>
                   <div className="space-y-1">
                     {spaceItems.map((item) => {
-                      const itemIdx = flattenedItems.findIndex((f) => f.id === item.id);
+                      const itemIdx = itemIndexMap.get(item.id) ?? -1;
                       const isSelected = itemIdx === selectedIndex;
                       return (
                         <button
@@ -817,11 +829,11 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
               {actions.length > 0 && (
                 <div className="pt-2">
                   <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                    <span>{query ? 'Comandos y Vistas' : 'Acciones Rápidas del Sistema'}</span>
+                    <span>{hasSearchQuery ? 'Comandos y Vistas' : 'Acciones Rápidas del Sistema'}</span>
                   </div>
                   <div className="space-y-1">
                     {actions.map((item) => {
-                      const itemIdx = flattenedItems.findIndex((f) => f.id === item.id);
+                      const itemIdx = itemIndexMap.get(item.id) ?? -1;
                       const isSelected = itemIdx === selectedIndex;
                       return (
                         <button

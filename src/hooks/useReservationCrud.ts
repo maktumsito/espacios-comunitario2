@@ -1,7 +1,13 @@
 import { selectReservationsToDelete } from '../utils/reservationDeletion';
-import { getDraftStorageKey, removeStoredDraft } from './useReservationAutosave';
+import {
+  ACTIVE_CONTEXT_KEY,
+  getDraftStorageKey,
+  getStoredDraft,
+  removeStoredDraft,
+  type AutosavedReservationDraft
+} from './useReservationAutosave';
 import type { DeleteScope } from '../types';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { addWeeks, format, parseISO } from 'date-fns';
 import { Reservation, BatchUpdateInfo, isSingleDayMultiSpaceReservation, SpaceBlock, SpaceInfo, EquipmentItem } from '../types';
 import { normalizeSpaceName, SPACES_LIST } from '../data/spacesData';
@@ -10,8 +16,8 @@ import {
   canRequestDeletion,
   validateReservationBusinessRules
 } from '../utils/businessRulesEngine';
-import { humanizeSystemError } from '../utils/humanErrorPrevention';
-import { buildReplacementBatch, preserveReplacementExceptions } from '../utils/reservationReplacement';
+import { humanizeSystemError, sanitizeDraftForLocalStorage } from '../utils/humanErrorPrevention';
+import { buildReplacementBatch, preserveReplacementExceptions, setReplacementActive } from '../utils/reservationReplacement';
 import { buildMergedReservation } from '../utils/mergeReservations';
 import { applyChangedSeriesFields, scopedScheduleSlots } from '../utils/recurringSchedule';
 import { calculateEquipmentAvailability, getStoredEquipment } from '../services/equipmentService';
@@ -22,6 +28,7 @@ import { checkLoanScheduleLimit } from '../utils/validationUtils';
 import {
   saveReservation,
   commitReservationChanges,
+  fetchReservationById,
   queryReservationsBySeries,
   queryReservationsForDayDeletion,
   getLocalCache,
@@ -37,9 +44,11 @@ import {
   hasReservationOccupancyChange,
   compareReservationsByDate
 } from '../services/reservationService';
+import { optimisticOverlay } from '../services/optimisticOverlay';
 import { recordAuditEntry, computeReservationDiff } from '../services/auditLogService';
 import { notifyTopamiento, notifyImportantActivity, notifyReplacementActivity } from '../services/notificationService';
 import {
+  checkSingleConflict,
   detectBatchConflicts,
   formatConflictMessage,
   DetectedConflictDetail,
@@ -54,6 +63,8 @@ import {
   userCanEditReservations,
   userCanDeleteReservations
 } from '../services/authService';
+
+const inMemoryPreservedDrafts = new Map<string, AutosavedReservationDraft>();
 
 export interface UseReservationCrudProps {
   spaceBlocks?: readonly SpaceBlock[];
@@ -120,6 +131,10 @@ export interface UseReservationCrudReturn {
   handleDeleteAllHolidays: () => Promise<{ deletedCount: number }>;
   handleDuplicateReservation: (sourceReserva: Reservation) => void;
   handleMergeReservations: (targetReservationId: string, sourceReservationIds: string[]) => Promise<boolean>;
+  handleUpdateReservation: (updated: Reservation) => Promise<boolean>;
+  handleSetReplacementActive: (selected: Reservation, active: boolean) => Promise<void>;
+  crudErrorAlert: string | null;
+  clearCrudErrorAlert: () => void;
 }
 
 export function useReservationCrud({
@@ -149,7 +164,10 @@ export function useReservationCrud({
   setLastSyncTime
 }: UseReservationCrudProps): UseReservationCrudReturn {
 
-  const saveInFlight = useRef(false);
+  const [crudErrorAlert, setCrudErrorAlert] = useState<string | null>(null);
+  const clearCrudErrorAlert = useCallback(() => setCrudErrorAlert(null), []);
+  const inFlightSubmissions = useRef(new Set<string>());
+  const optimisticOpSeq = useRef(0);
   const deleteSelection = useRef<Reservation[]>([]);
   const dayDeleteInFlight = useRef(false);
   const safeAudit: typeof recordAuditEntry = async (...args) => {
@@ -217,15 +235,46 @@ export function useReservationCrud({
     const expectedVersions = targets.length
       ? Object.fromEntries(targets.map(r => [r.id, r.version || 0]))
       : { [id]: mergedPool.find(r => r.id === id)?.version || 0 };
+    const useOptimisticSingleDelete = !isSeries;
+    const prevSelected = selectedReservation;
+    const wasDetailOpen = Boolean(prevSelected && deleteIds.includes(prevSelected.id));
+    const handle = useOptimisticSingleDelete
+      ? optimisticOverlay.applyReservationPatch({
+          opId: `res:delete:${id}:${++optimisticOpSeq.current}`,
+          upserts: [],
+          deletedIds: deleteIds,
+        })
+      : null;
+    if (useOptimisticSingleDelete) {
+      setCrudErrorAlert(null);
+      setIsReservationModalOpen(false);
+      setEditingReservation(null);
+      if (wasDetailOpen) {
+        setIsDetailModalOpen(false);
+        setSelectedReservation(null);
+      }
+    }
     try {
-      applyConfirmed(await commitReservationChanges([], { deletedIds: deleteIds, expectedVersions }));
+      const confirmed = await commitReservationChanges([], { deletedIds: deleteIds, expectedVersions });
+      applyConfirmed(confirmed);
+      handle?.commit();
       deleteIds.forEach(delId => removeStoredDraft(getDraftStorageKey({ id: delId } as Reservation, false)));
       setIsReservationModalOpen(false);
       setEditingReservation(null);
       if (selectedReservation && deleteIds.includes(selectedReservation.id)) { setIsDetailModalOpen(false); setSelectedReservation(null); }
       triggerSyncToast('Eliminación confirmada.', 'success');
       void safeAudit({ action: isSeries ? 'DELETE_SERIES' : 'DELETE', description: `Eliminadas ${deleteIds.length} reservas`, reservaId: seriesId || id, user: currentUser, previousState: isSeries ? targets : targets[0] });
-    } catch (err: any) { triggerSyncToast(humanizeSystemError(err, { operation: 'eliminar la reserva', dataPreserved: false }), 'error'); throw err; }
+    } catch (err: any) {
+      handle?.rollback();
+      if (useOptimisticSingleDelete && wasDetailOpen && prevSelected) {
+        setSelectedReservation(prevSelected);
+        setIsDetailModalOpen(true);
+      }
+      const errMsg = humanizeSystemError(err, { operation: 'eliminar la reserva', dataPreserved: false });
+      setCrudErrorAlert(errMsg);
+      triggerSyncToast(errMsg, 'error');
+      throw err;
+    }
   }, [currentUser, reservations, selectedReservation, setReservations, setIsDetailModalOpen, setSelectedReservation, setIsReservationModalOpen, setEditingReservation, triggerSyncToast, handleRequestDelete]);
 
   const handleDeleteDay = useCallback(async (fecha: string, selection: readonly Reservation[]) => {
@@ -639,8 +688,11 @@ export function useReservationCrud({
       cantidadParticipantes: 0
     };
 
-    // Optimistic state update for sub-100ms feedback; reverted automatically if persistence fails.
-    setReservations(prev => prev.map(r => (r.id === reserva.id ? optimisticUpdated : r)));
+    const handle = optimisticOverlay.applyReservationPatch({
+      opId: `res:clearPart:${reserva.id}:${++optimisticOpSeq.current}`,
+      upserts: [optimisticUpdated],
+      deletedIds: [],
+    });
     if (selectedReservation?.id === reserva.id) {
       setSelectedReservation(optimisticUpdated);
     }
@@ -648,6 +700,7 @@ export function useReservationCrud({
     try {
       const confirmedWrite = await saveReservation(optimisticUpdated);
       applyConfirmed(confirmedWrite);
+      handle.commit();
       triggerSyncToast('Aforo restablecido a 0', 'success');
       void safeAudit({
         action: 'CLEAR_PARTICIPANTS',
@@ -664,7 +717,7 @@ export function useReservationCrud({
         newStateIsConfirmed: true
       });
     } catch (err: any) {
-      setReservations(prev => prev.map(r => (r.id === reserva.id ? previousSnapshot : r)));
+      handle.rollback();
       if (selectedReservation?.id === reserva.id) {
         setSelectedReservation(previousSnapshot);
       }
@@ -689,8 +742,11 @@ export function useReservationCrud({
       realizada: nextVal
     };
 
-    // Optimistic state update with rollback on error keeps UI interaction instantaneous.
-    setReservations(prev => prev.map(r => (r.id === reserva.id ? optimisticUpdated : r)));
+    const handle = optimisticOverlay.applyReservationPatch({
+      opId: `res:toggleRealizada:${reserva.id}:${++optimisticOpSeq.current}`,
+      upserts: [optimisticUpdated],
+      deletedIds: [],
+    });
     if (selectedReservation?.id === reserva.id) {
       setSelectedReservation(optimisticUpdated);
     }
@@ -698,6 +754,7 @@ export function useReservationCrud({
     try {
       const confirmedWrite = await saveReservation(optimisticUpdated);
       applyConfirmed(confirmedWrite);
+      handle.commit();
       triggerSyncToast(`Marcada como ${nextVal === 'Sí' ? 'Realizada' : 'Pendiente'}`, 'success');
       void safeAudit({
         action: 'TOGGLE_REALIZADA',
@@ -715,7 +772,7 @@ export function useReservationCrud({
       });
       return confirmedWrite.reservations[0] || null;
     } catch (err: any) {
-      setReservations(prev => prev.map(r => (r.id === reserva.id ? previousSnapshot : r)));
+      handle.rollback();
       if (selectedReservation?.id === reserva.id) {
         setSelectedReservation(previousSnapshot);
       }
@@ -839,8 +896,30 @@ export function useReservationCrud({
     allowConflictOverride?: boolean,
     allowBirthdayLimitOverride?: boolean
   ): Promise<boolean> => {
-    if (saveInFlight.current) return false;
-    saveInFlight.current = true;
+    const submissionKey = JSON.stringify({
+      id: reserva.id || '',
+      fecha: reserva.fecha,
+      horaInicio: reserva.horaInicio,
+      horaFin: reserva.horaFin,
+      espacio: reserva.espacio,
+      descripcion: reserva.descripcion,
+      tipoActividad: reserva.tipoActividad,
+      responsable: reserva.responsable,
+      estado: reserva.estado || 'activa',
+      generateSeries: Boolean(generateSeries),
+      seriesCount: seriesDates?.length || 0,
+      updateWholeSeries: Boolean(updateWholeSeries),
+      batchScope: batchUpdateInfo?.scope || '',
+      batchCount: batchUpdateInfo?.updatedReservations?.length || 0,
+      replacementId: batchUpdateInfo?.replacementOriginal?.id || '',
+      allowConflictOverride: Boolean(allowConflictOverride),
+      allowBirthdayLimitOverride: Boolean(allowBirthdayLimitOverride),
+    });
+    if (inFlightSubmissions.current.has(submissionKey)) return false;
+    inFlightSubmissions.current.add(submissionKey);
+    setCrudErrorAlert(null);
+    let activeOptimisticHandle: ReturnType<typeof optimisticOverlay.applyReservationPatch> | null = null;
+    let draftContextToRestore: { storageKey: string; draft: AutosavedReservationDraft } | null = null;
     try {
       const today = getChileLocalDateString();
       const seriesIdForExceptions = reserva.serieRecurrente || reserva.recurrenteId;
@@ -1543,6 +1622,48 @@ export function useReservationCrud({
           throw new Error(singleRuleCheck.errors[0]?.message || 'La reserva incumple una regla de negocio.');
         }
 
+        const useOptimisticSingle = !allowConflictOverride && !allowBirthdayLimitOverride;
+        if (useOptimisticSingle) {
+          const draftStorageKey = getDraftStorageKey(isEditing ? existingRes : null, false);
+          const existingStored = getStoredDraft(draftStorageKey);
+          const summaryLabel = (cleanReserva.tipoActividad ? `${cleanReserva.tipoActividad}: ` : '') +
+            (cleanReserva.responsable?.trim() || cleanReserva.descripcion?.trim() || 'Reserva sin título');
+          const preservedDraft: AutosavedReservationDraft = existingStored
+            ? { ...existingStored, savedAt: Date.now(), formData: cleanReserva, summaryLabel }
+            : {
+                version: 1,
+                savedAt: Date.now(),
+                contextKey: draftStorageKey,
+                isEditing,
+                isDuplicating: false,
+                targetId: isEditing ? cleanReserva.id : undefined,
+                summaryLabel,
+                formData: cleanReserva,
+                bookingMode: 'single',
+                specificDates: [cleanReserva.fecha],
+                selectedDays: [],
+                recurrenceStartDate: cleanReserva.fecha,
+                recurrenceEndDate: cleanReserva.fecha,
+                useCustomSchedulesPerDate: false,
+                dateSchedules: {},
+                useCustomSchedulesPerDay: false,
+                daySchedules: {},
+                enableSingleSecondSpace: false,
+                singleSecondSpace: '',
+                singleSecondStartTime: '10:00',
+                singleSecondEndTime: '11:00',
+              };
+          inMemoryPreservedDrafts.set(draftStorageKey, preservedDraft);
+          draftContextToRestore = { storageKey: draftStorageKey, draft: preservedDraft };
+          activeOptimisticHandle = optimisticOverlay.applyReservationPatch({
+            opId: `res:upsert:${cleanReserva.id}:${++optimisticOpSeq.current}`,
+            upserts: [cleanReserva],
+            deletedIds: [],
+          });
+          setIsReservationModalOpen(false);
+          setEditingReservation(null);
+        }
+
         const confirmedWrite = await saveReservation(cleanReserva, { allowConflictOverride, allowBirthdayLimitOverride, ...(isEditing ? {} : { intent: 'create' as const }) });
         if (isEditing && existingRes) {
           const diffs = computeReservationDiff(existingRes, cleanReserva);
@@ -1577,10 +1698,21 @@ export function useReservationCrud({
           });
         }
         applyConfirmed(confirmedWrite);
+        activeOptimisticHandle?.commit();
+        activeOptimisticHandle = null;
+        if (draftContextToRestore) {
+          inMemoryPreservedDrafts.delete(draftContextToRestore.storageKey);
+          removeStoredDraft(draftContextToRestore.storageKey);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('reservation-draft-updated'));
+          }
+          draftContextToRestore = null;
+        }
 
-        // Close only after the write confirms all requested changes.
-        setIsReservationModalOpen(false);
-        setEditingReservation(null);
+        if (!useOptimisticSingle) {
+          setIsReservationModalOpen(false);
+          setEditingReservation(null);
+        }
         triggerSyncToast(isEditing ? '✓ Reserva actualizada y confirmada' : '✓ Reserva guardada y confirmada', 'success');
 
 
@@ -1601,6 +1733,18 @@ export function useReservationCrud({
         return true;
       }
     } catch (err: any) {
+      const hadOptimisticRollback = Boolean(activeOptimisticHandle);
+      activeOptimisticHandle?.rollback();
+      if (draftContextToRestore && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+        try {
+          const sanitized = sanitizeDraftForLocalStorage(draftContextToRestore.draft);
+          localStorage.setItem(draftContextToRestore.storageKey, JSON.stringify(sanitized));
+          localStorage.setItem(ACTIVE_CONTEXT_KEY, draftContextToRestore.storageKey);
+          window.dispatchEvent(new Event('reservation-draft-updated'));
+        } catch {
+          // Keep in-memory preserved draft even if storage is unavailable
+        }
+      }
       console.error('Error saving reservation:', err);
       if (err instanceof ReservationWriteError && err.cause instanceof ReservationVersionError && err.cause.current) {
         const current = err.cause.current;
@@ -1611,23 +1755,27 @@ export function useReservationCrud({
         const confirmed = new Map(getLocalCache().map(r => [r.id, r]));
         const ids = new Set(err.result.confirmedIds);
         setReservations(prev => { const map = new Map(prev.map(r => [r.id, r])); ids.forEach(id => { if (confirmed.has(id)) map.set(id, confirmed.get(id)!); else map.delete(id); }); return [...map.values()].sort(compareReservationsByDate); });
-        triggerSyncToast(
-          `Guardado parcial: se confirmaron ${err.result.confirmedIds.length} reserva(s), pero el resto falló (${humanizeSystemError(err, { operation: 'guardar el lote completo' })}).`,
-          'warning'
-        );
+        const partialMsg = `Guardado parcial: se confirmaron ${err.result.confirmedIds.length} reserva(s), pero el resto falló (${humanizeSystemError(err, { operation: 'guardar el lote completo' })}).`;
+        if (hadOptimisticRollback) setCrudErrorAlert(partialMsg);
+        triggerSyncToast(partialMsg, 'warning');
         return false;
       }
-      triggerSyncToast(humanizeSystemError(err, { operation: 'guardar la reserva' }), 'error');
+      const errMsg = humanizeSystemError(err, { operation: 'guardar la reserva' });
+      if (hadOptimisticRollback) setCrudErrorAlert(errMsg);
+      triggerSyncToast(errMsg, 'error');
       return false;
-    } finally { saveInFlight.current = false; }
+    } finally { inFlightSubmissions.current.delete(submissionKey); }
   }, [reservations, currentUser, spaceBlocks, triggerSyncToast, setReservations, setIsReservationModalOpen, setEditingReservation, setConflictReportData]);
 
   const handleMoveReservation = useCallback(async (original: Reservation, target: Reservation, scope: RecurringMoveScope): Promise<boolean> => {
-    if (saveInFlight.current) return false;
+    const moveKey = `move:${scope}:${original.id}:${target.fecha}:${target.horaInicio}:${target.horaFin}:${target.espacio}:${Boolean(target.terminaDiaSiguiente)}`;
+    if (inFlightSubmissions.current.has(moveKey)) return false;
     if (!userCanEditReservations(currentUser)) {
       triggerSyncToast('No tienes permiso para mover reservas.', 'error'); return false;
     }
-    saveInFlight.current = true;
+    inFlightSubmissions.current.add(moveKey);
+    setCrudErrorAlert(null);
+    let moveOptimisticHandle: ReturnType<typeof optimisticOverlay.applyReservationPatch> | null = null;
     try {
       const today = getChileLocalDateString();
       const startDate = getSeriesEditStartDate(scope, original.fecha, today);
@@ -1674,8 +1822,17 @@ export function useReservationCrud({
           }
         }
       }
+      if (scope === 'single') {
+        moveOptimisticHandle = optimisticOverlay.applyReservationPatch({
+          opId: `res:move:${original.id}:${++optimisticOpSeq.current}`,
+          upserts: batch.updatedReservations,
+          deletedIds: [],
+        });
+      }
       const result = await commitReservationChanges(batch.updatedReservations, { requireAtomic: true, allowConflictOverride: false, intent: 'update' });
       applyConfirmed(result);
+      moveOptimisticHandle?.commit();
+      moveOptimisticHandle = null;
       void safeAudit({
         action: 'UPDATE', description: batch.description!, reservaId: original.id, user: currentUser,
         reservaTitle: original.tipoActividad, reservaFecha: original.fecha, reservaEspacio: target.espacio,
@@ -1684,9 +1841,13 @@ export function useReservationCrud({
       triggerSyncToast(`✓ Movimiento confirmado (${result.reservations.length} reservas).${skippedCount ? ` Sesiones omitidas por falta de disponibilidad: ${skippedCount}. Se conservaron sin cambios.` : ''}`, skippedCount ? 'warning' : 'success');
       return true;
     } catch (err: any) {
-      triggerSyncToast(humanizeSystemError(err, { operation: 'mover la actividad' }), 'error');
+      const hadOptimisticRollback = Boolean(moveOptimisticHandle);
+      moveOptimisticHandle?.rollback();
+      const errMsg = humanizeSystemError(err, { operation: 'mover la actividad' });
+      if (hadOptimisticRollback) setCrudErrorAlert(errMsg);
+      triggerSyncToast(errMsg, 'error');
       return false;
-    } finally { saveInFlight.current = false; }
+    } finally { inFlightSubmissions.current.delete(moveKey); }
   }, [reservations, currentUser, spaceBlocks, triggerSyncToast, setReservations]);
 
   const handleMergeReservations = useCallback(async (
@@ -1784,6 +1945,129 @@ export function useReservationCrud({
     return true;
   }, [reservations, spaceBlocks, currentUser, triggerSyncToast, setReservations]);
 
+  const handleUpdateReservation = useCallback(async (updated: Reservation): Promise<boolean> => {
+    if (!userCanEditReservations(currentUser)) {
+      triggerSyncToast('Permiso denegado: No tienes autorización para modificar reservas (gestión controlada por Cristian Shute).', 'error');
+      return false;
+    }
+    const previous = reservations.find((r) => r.id === updated.id) || (selectedReservation?.id === updated.id ? selectedReservation : undefined);
+    const isReactivating = previous?.estado === 'cancelada' && (updated.estado || 'activa') === 'activa';
+    if (isReactivating) {
+      const slotConflicts = checkSingleConflict(updated, reservations, [updated.id]);
+      if (slotConflicts.length > 0) {
+        triggerSyncToast(
+          `No se puede reactivar: horario ocupado por "${slotConflicts[0].tipoActividad}" (${slotConflicts[0].horaInicio}–${slotConflicts[0].horaFin}).`,
+          'error',
+        );
+        return false;
+      }
+      const blockConflicts = findMaintenanceBlockConflicts([updated], spaceBlocks);
+      if (blockConflicts.length > 0) {
+        triggerSyncToast(formatBlockConflictMessage(blockConflicts[0]), 'error');
+        return false;
+      }
+    }
+    const updateKey = `update:${updated.id}:${updated.estado || 'activa'}:${updated.version ?? 0}`;
+    if (inFlightSubmissions.current.has(updateKey)) return false;
+    inFlightSubmissions.current.add(updateKey);
+    setCrudErrorAlert(null);
+    const handle = optimisticOverlay.applyReservationPatch({
+      opId: `res:update:${updated.id}:${++optimisticOpSeq.current}`,
+      upserts: [updated],
+      deletedIds: [],
+    });
+    if (selectedReservation?.id === updated.id) {
+      setSelectedReservation(updated);
+    }
+    try {
+      const result = await saveReservation(updated);
+      const confirmed = result.reservations[0];
+      applyConfirmed(result);
+      handle.commit();
+      if (confirmed && previous?.estado !== confirmed.estado) {
+        triggerSyncToast(
+          confirmed.estado === 'cancelada'
+            ? 'Reserva cancelada y horario liberado.'
+            : 'Reserva reactivada correctamente.',
+          'success',
+        );
+      }
+      return true;
+    } catch (error: any) {
+      handle.rollback();
+      if (selectedReservation?.id === updated.id && previous) {
+        setSelectedReservation(previous);
+      }
+      const errMsg = error?.message || 'No se pudo actualizar la reserva.';
+      setCrudErrorAlert(errMsg);
+      triggerSyncToast(errMsg, 'error');
+      return false;
+    } finally {
+      inFlightSubmissions.current.delete(updateKey);
+    }
+  }, [currentUser, reservations, selectedReservation, spaceBlocks, triggerSyncToast, setReservations, setSelectedReservation]);
+
+  const handleSetReplacementActive = useCallback(async (selected: Reservation, active: boolean): Promise<void> => {
+    if (!userCanEditReservations(currentUser)) return;
+    const linkedId = selected.reemplazaReservaId || selected.reemplazadaPorReservaId;
+    if (!linkedId) return;
+    const ids = [selected.id, linkedId];
+    const replaceKey = `replacement:${ids.slice().sort().join(':')}:${active ? '1' : '0'}`;
+    if (inFlightSubmissions.current.has(replaceKey)) return;
+    inFlightSubmissions.current.add(replaceKey);
+    setCrudErrorAlert(null);
+    let handle: ReturnType<typeof optimisticOverlay.applyReservationPatch> | null = null;
+    const previousSelected = selectedReservation;
+    const updatePair = (rows: (Reservation | null)[]) => {
+      const byId = new Map(rows.filter((r): r is Reservation => !!r).map(r => [r.id, r]));
+      setReservations(prev => [...prev.filter(r => !ids.includes(r.id)), ...byId.values()].sort(compareReservationsByDate));
+      if (previousSelected && ids.includes(previousSelected.id)) {
+        setSelectedReservation(byId.get(previousSelected.id) || null);
+      }
+    };
+    try {
+      const related = reservations.find(r => r.id === linkedId) || await fetchReservationById(linkedId);
+      const pair = setReplacementActive(selected, related, active);
+      const target = active ? pair[1] : pair[0];
+      if (checkSingleConflict(target, reservations, ids).length) {
+        throw new Error(`Horario ocupado en ${target.espacio}, ${target.fecha}, de ${target.horaInicio} a ${target.horaFin}.`);
+      }
+      handle = optimisticOverlay.applyReservationPatch({
+        opId: `res:replacement:${selected.id}:${++optimisticOpSeq.current}`,
+        upserts: pair,
+        deletedIds: [],
+      });
+      if (previousSelected && ids.includes(previousSelected.id)) {
+        const nextSel = pair.find(r => r.id === previousSelected.id);
+        if (nextSel) setSelectedReservation(nextSel);
+      }
+      const result = await saveReservationsBatch(pair, {
+        intent: 'update', requireAtomic: true,
+        expectedVersions: Object.fromEntries(pair.map(r => [r.id, r.version ?? 0])),
+      });
+      updatePair(result.reservations);
+      handle.commit();
+      handle = null;
+      triggerSyncToast(active ? 'Reemplazo reactivado.' : 'Reserva original reactivada.', 'success');
+    } catch (error) {
+      const hadOptimisticRollback = Boolean(handle);
+      handle?.rollback();
+      if (previousSelected && ids.includes(previousSelected.id)) {
+        setSelectedReservation(previousSelected);
+      }
+      const errMsg = error instanceof Error ? error.message : 'No se pudo cambiar el reemplazo.';
+      if (hadOptimisticRollback) setCrudErrorAlert(errMsg);
+      triggerSyncToast(errMsg, 'error');
+      try {
+        updatePair(await Promise.all(ids.map(fetchReservationById)));
+      } catch {
+        // A failed refresh must preserve the last known agenda.
+      }
+    } finally {
+      inFlightSubmissions.current.delete(replaceKey);
+    }
+  }, [currentUser, reservations, selectedReservation, triggerSyncToast, setReservations, setSelectedReservation]);
+
   return {
     handleMoveReservation,
     handleCreateOrUpdate,
@@ -1802,6 +2086,10 @@ export function useReservationCrud({
     handleImportReservations,
     handleDeleteAllHolidays,
     handleDuplicateReservation,
-    handleMergeReservations
+    handleMergeReservations,
+    handleUpdateReservation,
+    handleSetReplacementActive,
+    crudErrorAlert,
+    clearCrudErrorAlert
   };
 }

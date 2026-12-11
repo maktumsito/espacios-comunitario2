@@ -84,55 +84,49 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
 
   const dateIndex = useReservationDateIndex(reservations);
 
-  const reservationsByRoom = useMemo(() => {
-    const map = new Map<string, Reservation[]>();
+  const reservationCountByRoom = useMemo(() => {
+    const counts = new Map<string, number>();
+    const compositeSpaces = enabledSpaces
+      .map((s) => ({ key: s.name.toUpperCase(), parts: getConstituentSpaces(s.name) }))
+      .filter((s) => s.parts.length > 1)
+      .map((s) => ({ key: s.key, parts: new Set(s.parts) }));
+
     for (let i = 0; i < reservations.length; i++) {
-      const r = reservations[i];
-      const parts = getConstituentSpaces(r.espacio);
+      const parts = getConstituentSpaces(reservations[i].espacio);
       for (let c = 0; c < parts.length; c++) {
         const room = parts[c];
-        let bucket = map.get(room);
-        if (!bucket) {
-          bucket = [];
-          map.set(room, bucket);
+        counts.set(room, (counts.get(room) || 0) + 1);
+      }
+      for (let k = 0; k < compositeSpaces.length; k++) {
+        const comp = compositeSpaces[k];
+        for (let c = 0; c < parts.length; c++) {
+          if (comp.parts.has(parts[c])) {
+            counts.set(comp.key, (counts.get(comp.key) || 0) + 1);
+            break;
+          }
         }
-        bucket.push(r);
       }
     }
-    return map;
-  }, [reservations]);
+    return counts;
+  }, [reservations, enabledSpaces]);
 
   const allSpaceItems = useMemo(() => {
     const dayBucket = dateIndex.get(selectedDateStr) || [];
     const summaries = computeAllRoomsDaySummary(enabledSpaces, selectedDateStr, dayBucket, spaceBlocks, { minSlotMinutes: 30 });
     return enabledSpaces.map((space) => {
       const constituents = getConstituentSpaces(space.name);
-      let spaceReservations: Reservation[];
-      if (constituents.length <= 1) {
-        spaceReservations = reservationsByRoom.get(constituents[0] || space.name.toUpperCase()) || [];
-      } else {
-        const seen = new Set<string>();
-        spaceReservations = [];
-        for (let c = 0; c < constituents.length; c++) {
-          const list = reservationsByRoom.get(constituents[c]);
-          if (!list) continue;
-          for (let j = 0; j < list.length; j++) {
-            const row = list[j];
-            if (!seen.has(row.id)) {
-              seen.add(row.id);
-              spaceReservations.push(row);
-            }
-          }
-        }
-      }
+      const historyCount =
+        constituents.length <= 1
+          ? reservationCountByRoom.get(constituents[0] || space.name.toUpperCase()) || 0
+          : reservationCountByRoom.get(space.name.toUpperCase()) || 0;
       const dayEvents = dayBucket
         .filter((r) => r.fecha === selectedDateStr && doSpacesConflict(r.espacio, space.name) && isReservationActiveForAvailability(r))
         .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
       const summary = summaries.get(space.name)!;
       const live = getRoomLiveStatus(space.name, selectedDateStr, nowMinutes, dayBucket, spaceBlocks);
-      return { space, spaceReservations, dayEvents, summary, live };
+      return { space, historyCount, dayEvents, summary, live };
     });
-  }, [enabledSpaces, dateIndex, reservationsByRoom, spaceBlocks, selectedDateStr, nowMinutes]);
+  }, [enabledSpaces, dateIndex, reservationCountByRoom, spaceBlocks, selectedDateStr, nowMinutes]);
 
   const enrichedSpaces = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -326,7 +320,7 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {enrichedSpaces.map(({ space, spaceReservations, dayEvents, summary, live }) => (
+          {enrichedSpaces.map(({ space, historyCount, dayEvents, summary, live }) => (
             <div
               key={space.id}
               className="bg-white border border-slate-200 hover:border-slate-300 hover:shadow-md rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between space-y-3.5 transition group"
@@ -433,7 +427,7 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
               <div className="space-y-2 pt-2.5 border-t border-slate-100">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-bold text-emerald-800">Tramos libres ({summary.slots.length}):</span>
-                  <span className="text-slate-400">Histórico: {spaceReservations.length}</span>
+                  <span className="text-slate-400">Histórico: {historyCount}</span>
                 </div>
                 {summary.slots.length === 0 ? (
                   <p className="text-xs text-slate-400 bg-slate-50 rounded-xl px-3 py-2 border border-dashed border-slate-200 text-center">

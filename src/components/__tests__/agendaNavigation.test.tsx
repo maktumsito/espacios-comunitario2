@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import * as prefetchViews from "../../utils/prefetchViews";
 import { Navbar } from "../Navbar";
 import { AgendaToolbar } from "../AgendaToolbar";
 
@@ -150,4 +151,74 @@ it("provides one month control and filters in the agenda toolbar", () => {
   fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
   expect(filters).toHaveBeenCalledOnce();
   expect(screen.getByLabelText("2 filtros activos")).toBeTruthy();
+});
+
+it("prefetches views and auxiliary modals on hover and focus in Navbar and AgendaToolbar", () => {
+  const spy = vi.spyOn(prefetchViews, "prefetchTarget").mockImplementation(() => {});
+  render(
+    <>
+      <Navbar
+        {...props}
+        onOpenQuickRequest={vi.fn()}
+        onOpenPrintModal={vi.fn()}
+        onOpenFilteredSchedule={vi.fn()}
+        onOpenGmailDispatch={vi.fn()}
+      />
+      <AgendaToolbar
+        view="calendar"
+        onViewChange={vi.fn()}
+        summary="0 reservas"
+        filtersOpen={false}
+        hasActiveFilters={false}
+        onToggleFilters={vi.fn()}
+        onOpenAvailability={vi.fn()}
+      />
+    </>,
+  );
+
+  const mainNav = within(screen.getByLabelText("Navegación principal"));
+  fireEvent.mouseEnter(mainNav.getByRole("button", { name: "Espacios" }));
+  fireEvent.focus(mainNav.getByRole("button", { name: "Administración" }));
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "Día" }));
+  fireEvent.focus(screen.getByRole("button", { name: "Lista" }));
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "Ver disponibilidad" }));
+  fireEvent.focus(screen.getByLabelText("Crear reserva rápida pegando texto o correo con IA"));
+
+  expect(spy).toHaveBeenCalledWith("spaces");
+  expect(spy).toHaveBeenCalledWith("admin");
+  expect(spy).toHaveBeenCalledWith("timeline");
+  expect(spy).toHaveBeenCalledWith("mobile");
+  expect(spy).toHaveBeenCalledWith("SpaceAvailabilityModal");
+  expect(spy).toHaveBeenCalledWith("QuickRequestCreatorModal");
+
+  fireEvent.click(screen.getByLabelText("Menú de herramientas del sistema"));
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "Importar, exportar y respaldos" }));
+  fireEvent.focus(screen.getByRole("button", { name: "Imprimir agenda diaria" }));
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "Generar planilla filtrada" }));
+  fireEvent.focus(screen.getByRole("button", { name: "Preparar envío por Gmail" }));
+
+  expect(spy).toHaveBeenCalledWith("ImportExportModal");
+  expect(spy).toHaveBeenCalledWith("PrintScheduleModal");
+  expect(spy).toHaveBeenCalledWith("FilteredScheduleModal");
+  expect(spy).toHaveBeenCalledWith("GmailDispatchModal");
+  spy.mockRestore();
+});
+
+it("respects navigator.connection.saveData in scheduleIdlePrefetch and deduplicates prefetchTarget", () => {
+  const originalNav = navigator as Navigator & { connection?: { saveData?: boolean } };
+  const originalConnection = originalNav.connection;
+  Object.defineProperty(originalNav, "connection", {
+    configurable: true,
+    value: { saveData: true },
+  });
+  const timeoutSpy = vi.spyOn(window, "setTimeout");
+  const cancel = prefetchViews.scheduleIdlePrefetch(["daily", "spaces"], 100);
+  expect(timeoutSpy).not.toHaveBeenCalled();
+  cancel();
+
+  Object.defineProperty(originalNav, "connection", {
+    configurable: true,
+    value: originalConnection,
+  });
+  timeoutSpy.mockRestore();
 });

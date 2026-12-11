@@ -46,6 +46,7 @@ import {
 import { es } from 'date-fns/locale';
 import { validateStrictCalendarDate, clampAndFixCalendarDate } from '../utils/validationUtils';
 import { getNextDayIsoString, useReservationDateIndex } from '../utils/reservationIndex';
+import type { AgendaReadState } from '../utils/agendaPeriod';
 import { formatActivitiesCount } from '../utils/pluralUtils';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 
@@ -79,10 +80,12 @@ interface DailyUsageViewProps {
   onComparisonSpacesChange?: (names: string[] | null) => void;
   onNavigateToMaintenance?: () => void;
   onDateChange?: (date: Date) => void;
+  agendaReadState?: AgendaReadState;
+  isRevalidating?: boolean;
 }
 
 const EMPTY_BLOCKS: readonly SpaceBlock[] = [];
-const EMPTY_RESERVATIONS: readonly Reservation[] = [];
+const EMPTY_RESERVATIONS: Reservation[] = [];
 
 const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   reservations: suppliedReservations,
@@ -109,11 +112,15 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   comparisonSpaces,
   onComparisonSpacesChange,
   onNavigateToMaintenance,
-  onDateChange
+  onDateChange,
+  agendaReadState = 'confirmed',
+  isRevalidating = false
 }) => {
+  const isAgendaConfirmed = agendaReadState === 'confirmed';
+  const showRevalidatingStatus = isRevalidating || agendaReadState === 'updating' || agendaReadState === 'loading';
   const spaces = useMemo(() => getEnabledSpaces(spaceCatalog), [spaceCatalog]);
   const reservations = useMemo(
-    () => (suppliedDateIndex ? [] : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
+    () => (suppliedDateIndex ? EMPTY_RESERVATIONS : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
     [suppliedDateIndex, suppliedReservations, spaceCatalog]
   );
   const enabledSpaceBlocks = useMemo(() => spaceBlocks.filter(block => hasEnabledSpace(block.espacio, spaceCatalog)), [spaceBlocks, spaceCatalog]);
@@ -251,10 +258,10 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   const [isCompact, setIsCompact] = useState(false);
   const [localComparisonSpaces, setLocalComparisonSpaces] = useState<string[] | null>(null);
   const selectedComparisonSpaces = comparisonSpaces === undefined ? localComparisonSpaces : comparisonSpaces;
-  const changeComparisonSpaces = (names: string[] | null) => {
+  const changeComparisonSpaces = useCallback((names: string[] | null) => {
     if (onComparisonSpacesChange) onComparisonSpacesChange(names);
     else setLocalComparisonSpaces(names);
-  };
+  }, [onComparisonSpacesChange]);
   const START_HOUR = startHour;
   const END_HOUR = endHour;
   const HOUR_HEIGHT = 56; // px per hour (compacta de fábrica)
@@ -347,12 +354,12 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   }, [searchQuery, globalFilters, onFilterChange]);
 
   // Handle search changes in DailyUsageView
-  const handleDailySearchChange = (val: string) => {
+  const handleDailySearchChange = useCallback((val: string) => {
     setSearchQuery(val);
-  };
+  }, []);
 
   // Clear all filters handler (recovering all hidden activities)
-  const handleClearAllFilters = () => {
+  const handleClearAllFilters = useCallback(() => {
     setSearchQuery('');
     if (onClearGlobalFilters) {
       onClearGlobalFilters();
@@ -369,7 +376,48 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         soloConTopamiento: false
       });
     }
-  };
+  }, [onClearGlobalFilters, onFilterChange, globalFilters]);
+
+  const handleResetComparisonSpaces = useCallback(() => {
+    changeComparisonSpaces(null);
+  }, [changeComparisonSpaces]);
+
+  const handleClearComparisonSpaces = useCallback(() => {
+    changeComparisonSpaces([]);
+  }, [changeComparisonSpaces]);
+
+  const handleShowAllComparisonSpaces = useCallback(() => {
+    changeComparisonSpaces(null);
+    if (globalFilters?.espacio && onFilterChange) {
+      onFilterChange({ ...globalFilters, espacio: '' });
+    }
+  }, [changeComparisonSpaces, globalFilters, onFilterChange]);
+
+  const handleToggleCompact = useCallback(() => {
+    setIsCompact(value => !value);
+  }, []);
+
+  const handleOpenPrintModal = useCallback(() => {
+    setIsPrintModalOpen(true);
+  }, []);
+
+  const handleClosePrintModal = useCallback(() => {
+    setIsPrintModalOpen(false);
+  }, []);
+
+  const handleGuardedNewReservationWithSlot = useCallback(
+    (space: string, date: string, startTime: string, endTime: string) => {
+      if (!isAgendaConfirmed) {
+        setToastMessage({
+          text: 'Confirmando disponibilidad de la agenda',
+          sub: 'Espera un momento a que finalice la sincronización para evitar topamientos.'
+        });
+        return;
+      }
+      onNewReservationWithSlot(space, date, startTime, endTime);
+    },
+    [isAgendaConfirmed, onNewReservationWithSlot]
+  );
 
   // Total unfiltered reservations registered for this day (retrieved directly from index)
   const allReservationsForToday = useMemo(() => {
@@ -484,8 +532,11 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     return getConflictReservationIds(dayReservations);
   }, [conflictReservationIds, dayReservations]);
 
-  const localAvailabilityIndex = useReservationDateIndex(suppliedAllDateIndex ? EMPTY_RESERVATIONS : (allReservations ?? reservations));
-  const availabilityIndex = suppliedAllDateIndex ?? localAvailabilityIndex;
+  const availabilitySource = suppliedAllDateIndex
+    ? EMPTY_RESERVATIONS
+    : (allReservations ?? (suppliedDateIndex ? EMPTY_RESERVATIONS : reservations));
+  const localAvailabilityIndex = useReservationDateIndex(availabilitySource);
+  const availabilityIndex = suppliedAllDateIndex ?? (!allReservations && suppliedDateIndex ? suppliedDateIndex : localAvailabilityIndex);
   // Normalize intervals once per data change/drag, including bookings hidden by filters.
   const dragAvailability = useMemo(() => {
     const dates = draggedReservation ? getTimeIntervalsForReservation(draggedReservation).map(slot => slot.date) : [];
@@ -739,12 +790,12 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   // Quick navigation handlers
   const hasInitialAutoScrolledRef = useRef(false);
   const shouldScrollToNowRef = useRef(false);
-  const handlePrevDay = () => updateSelectedDate(subDays(selectedDate, 1));
-  const handleNextDay = () => updateSelectedDate(addDays(selectedDate, 1));
-  const handleToday = () => {
+  const handlePrevDay = useCallback(() => updateSelectedDate(subDays(selectedDate, 1)), [updateSelectedDate, selectedDate]);
+  const handleNextDay = useCallback(() => updateSelectedDate(addDays(selectedDate, 1)), [updateSelectedDate, selectedDate]);
+  const handleToday = useCallback(() => {
     shouldScrollToNowRef.current = true;
     updateSelectedDate(new Date());
-  };
+  }, [updateSelectedDate]);
 
   // Compute overlap lanes once per data change in O(D + S), never once per scroll frame.
   const bookingsBySpace = useMemo(() => {
@@ -898,9 +949,9 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     const activeDayBlocks = enabledSpaceBlocks.filter(
       (b) => b.activo && deferredDateStr >= b.fechaInicio && deferredDateStr <= b.fechaFin
     );
-    const map = new Map<string, SpaceBlock[]>();
+    const map = new Map<string, readonly SpaceBlock[]>();
     if (activeDayBlocks.length === 0) {
-      for (const space of activeSpaces) map.set(space.id, []);
+      for (const space of activeSpaces) map.set(space.id, EMPTY_BLOCKS);
       return map;
     }
     for (const space of activeSpaces) {
@@ -913,7 +964,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
           (b.bloquearSubEspacios && bNorm.includes(sNorm))
         );
       });
-      map.set(space.id, matching);
+      map.set(space.id, matching.length > 0 ? matching : EMPTY_BLOCKS);
     }
     return map;
   }, [enabledSpaceBlocks, activeSpaces, deferredDateStr]);
@@ -1138,9 +1189,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             <button
               type="button"
               aria-pressed={selectedComparisonSpaces === null}
-              onClick={() => {
-                changeComparisonSpaces(null);
-              }}
+              onClick={handleResetComparisonSpaces}
               className={`min-h-7 rounded-md border px-2 text-xs font-semibold transition ${
                 selectedComparisonSpaces === null
                   ? 'border-slate-800 bg-slate-800 text-white'
@@ -1153,12 +1202,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             {activeSpaces.length < availableScheduleSpaces.length && availableScheduleSpaces.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  changeComparisonSpaces(null);
-                  if (globalFilters?.espacio && onFilterChange) {
-                    onFilterChange({ ...globalFilters, espacio: '' });
-                  }
-                }}
+                onClick={handleShowAllComparisonSpaces}
                 className="inline-flex min-h-7 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition"
                 title="Algunos espacios activos están ocultos por un filtro. Haz clic para ver todos."
               >
@@ -1234,7 +1278,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsPrintModalOpen(true)}
+                  onClick={handleOpenPrintModal}
                   className="w-full px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1278,8 +1322,8 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             </summary>
             <div className="mt-1.5 space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:absolute sm:right-0 sm:z-40 sm:w-[460px]">
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => changeComparisonSpaces(null)} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50">Todos</button>
-                <button type="button" onClick={() => changeComparisonSpaces([])} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">Limpiar selección</button>
+                <button type="button" onClick={handleResetComparisonSpaces} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50">Todos</button>
+                <button type="button" onClick={handleClearComparisonSpaces} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">Limpiar selección</button>
                 <label className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">Grupo
                   <select aria-label="Seleccionar grupo de espacios" value="" onChange={event => { if (event.target.value) changeComparisonSpaces(availableScheduleSpaces.filter(space => space.category === event.target.value).map(space => space.name)); }} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"><option value="">Elegir categoría</option>{[...new Set(availableScheduleSpaces.map(space => space.category))].map(category => <option key={category} value={category}>{category}</option>)}</select>
                 </label>
@@ -1301,7 +1345,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             aria-pressed={isCompact}
             aria-label={isCompact ? 'Ampliar columnas' : 'Compactar columnas'}
             title={isCompact ? 'Ampliar columnas' : 'Compactar columnas'}
-            onClick={() => setIsCompact(value => !value)}
+            onClick={handleToggleCompact}
             className="min-h-7 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             {isCompact ? 'Ampliar' : 'Compactar'}
@@ -1309,6 +1353,20 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
         </div>
       </section>
+      {showRevalidatingStatus && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-blue-200/80 bg-blue-50/90 px-3 py-1.5 text-xs font-semibold text-blue-800 flex items-center justify-between gap-2"
+        >
+          <span>Actualizando disponibilidad de la agenda…</span>
+          {!isAgendaConfirmed && (
+            <span className="text-[11px] font-medium text-blue-700">
+              Las reservas en horarios libres se habilitarán al confirmar.
+            </span>
+          )}
+        </div>
+      )}
       {activeSpaces.length === 0 && <p role="status" className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-600">No hay espacios visibles. Selecciona al menos uno o revisa el filtro de espacio de la agenda.</p>}
 
       {/* Active Global / Daily Filters Notification Bar */}
@@ -1392,14 +1450,16 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNewReservationWithSlot(activeSpaces[0]?.name || 'AUDITORIO', dateStr, '10:00', '11:00')}
-              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs transition shadow-2xs flex items-center space-x-1.5 cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Agendar Reserva</span>
-            </button>
+            {isAgendaConfirmed && (
+              <button
+                type="button"
+                onClick={() => handleGuardedNewReservationWithSlot(activeSpaces[0]?.name || 'AUDITORIO', dateStr, '10:00', '11:00')}
+                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs transition shadow-2xs flex items-center space-x-1.5 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Agendar Reserva</span>
+              </button>
+            )}
           </div>
         )
       )}
@@ -1638,7 +1698,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                       onColumnDragOver={handleColumnDragOver}
                       onColumnDragLeave={handleColumnDragLeave}
                       onColumnDrop={handleColumnDrop}
-                      onNewReservationWithSlot={onNewReservationWithSlot}
+                      onNewReservationWithSlot={handleGuardedNewReservationWithSlot}
                       onNavigateToMaintenance={onNavigateToMaintenance}
                       onSelectReservation={onSelectReservation}
                       onReplaceReservation={onReplaceReservation}
@@ -1696,7 +1756,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         <Suspense fallback={null}>
           <PrintScheduleModal
             isOpen={isPrintModalOpen}
-            onClose={() => setIsPrintModalOpen(false)}
+            onClose={handleClosePrintModal}
             reservations={suppliedReservations}
             spaces={spaces}
             initialDate={dateStr}

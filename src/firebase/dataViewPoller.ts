@@ -24,6 +24,71 @@ interface Entry {
   retryAt: number;
   blocked: boolean;
   failed: boolean;
+  serverConfirmed: boolean;
+}
+
+interface WarmEntry {
+  query: DataViewQuery;
+  last: DataViewMessage;
+  cachedAt: number;
+  serverConfirmed: boolean;
+  token: string;
+}
+
+const WARM_CACHE_TTL_MS = 15_000;
+const MAX_WARM_CACHE_ENTRIES = 32;
+
+function parseReservasRange(constraints?: unknown[]): { start: string; end: string | null } | null {
+  if (!constraints || !constraints.length) return { start: '', end: null };
+  if (!Array.isArray(constraints)) return null;
+  const range: { start: string | null; end: string | null } = { start: null, end: null };
+  for (const raw of constraints) {
+    const c = raw as { type?: string; field?: string; op?: string; direction?: string; value?: unknown } | undefined;
+    if (!c) return null;
+    if (c.type === 'orderBy') {
+      if (c.field !== 'fecha' || (c.direction && c.direction !== 'asc')) return null;
+      continue;
+    }
+    if (c.type === 'where' && c.field === 'fecha') {
+      if (typeof c.value !== 'string' || !c.value) return null;
+      if (c.op === '>=') {
+        range.start = range.start === null || c.value > range.start ? c.value : range.start;
+        continue;
+      }
+      if (c.op === '<=') {
+        range.end = range.end === null || c.value < range.end ? c.value : range.end;
+        continue;
+      }
+    }
+    return null;
+  }
+  if (range.start !== null && range.end !== null && range.end < range.start) return null;
+  return { start: range.start ?? '', end: range.end };
+}
+
+function parseBlocksRange(constraints?: unknown[]): { start: string | null } | null {
+  if (!constraints || !constraints.length) return { start: null };
+  if (!Array.isArray(constraints)) return null;
+  const range: { start: string | null } = { start: null };
+  for (const raw of constraints) {
+    const c = raw as { type?: string; field?: string; op?: string; value?: unknown } | undefined;
+    if (!c) return null;
+    if (c.type === 'where' && c.field === 'fechaFin' && c.op === '>=' && typeof c.value === 'string' && c.value) {
+      range.start = range.start === null || c.value > range.start ? c.value : range.start;
+      continue;
+    }
+    return null;
+  }
+  return range;
+}
+
+function compareDocsByFechaAsc(a: any, b: any): number {
+  const fa = a?.data?.fecha || '';
+  const fb = b?.data?.fecha || '';
+  if (fa !== fb) return fa < fb ? -1 : 1;
+  const ha = a?.data?.horaInicio || '';
+  const hb = b?.data?.horaInicio || '';
+  return ha < hb ? -1 : ha > hb ? 1 : 0;
 }
 
 function matchesQueryConstraints(data: Record<string, any> | undefined, id: string, constraints?: unknown[]): boolean {
@@ -65,6 +130,7 @@ function matchesQueryConstraints(data: Record<string, any> | undefined, id: stri
 /** One authenticated request serves all live views in this browser tab. */
 export class DataViewPoller {
   private entries = new Map<string, Entry>();
+  private warmCache = new Map<string, WarmEntry>();
   private timer?: ReturnType<typeof setTimeout>;
   private controller?: AbortController;
   private generation = 0;
@@ -79,41 +145,126 @@ export class DataViewPoller {
     private visible: () => boolean,
   ) {}
 
+  private pruneWarmCache(now = Date.now(), currentToken = this.token()) {
+    for (const [key, warm] of this.warmCache) {
+      if (!currentToken || warm.token !== currentToken || now - warm.cachedAt > WARM_CACHE_TTL_MS) {
+        this.warmCache.delete(key);
+      }
+    }
+    while (this.warmCache.size > MAX_WARM_CACHE_ENTRIES) {
+      const oldestKey = this.warmCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.warmCache.delete(oldestKey);
+    }
+  }
+
+  getCoveredSnapshot(query: DataViewQuery): DataViewMessage | undefined {
+    const currentToken = this.token();
+    if (!currentToken || query.kind !== 'query') return undefined;
+    const now = Date.now();
+    this.pruneWarmCache(now, currentToken);
+
+    const candidates: Array<{ query: DataViewQuery; last: DataViewMessage }> = [];
+    for (const entry of this.entries.values()) {
+      if (entry.serverConfirmed && !entry.failed && !entry.blocked && entry.last?.docs) {
+        candidates.push({ query: entry.query, last: entry.last });
+      }
+    }
+    for (const warm of this.warmCache.values()) {
+      if (warm.serverConfirmed && warm.token === currentToken && warm.last?.docs) {
+        candidates.push({ query: warm.query, last: warm.last });
+      }
+    }
+
+    if (query.path === 'reservas' && query.light === true) {
+      const targetRange = parseReservasRange(query.constraints);
+      if (!targetRange) return undefined;
+      for (const candidate of candidates) {
+        if (candidate.query.path !== 'reservas' || candidate.query.kind !== 'query' || candidate.query.light !== true) continue;
+        const sourceRange = parseReservasRange(candidate.query.constraints);
+        if (!sourceRange) continue;
+        if (
+          sourceRange.start <= targetRange.start &&
+          (sourceRange.end === null || (targetRange.end !== null && sourceRange.end >= targetRange.end))
+        ) {
+          const docs = candidate.last.docs!
+            .filter((doc: any) => {
+              const fecha = doc?.data?.fecha;
+              return (
+                typeof fecha === 'string' &&
+                fecha >= targetRange.start &&
+                (targetRange.end === null || fecha <= targetRange.end)
+              );
+            })
+            .slice()
+            .sort(compareDocsByFechaAsc);
+          return { docs };
+        }
+      }
+      return undefined;
+    }
+
+    if (query.path === 'bloqueos_espacios') {
+      const targetRange = parseBlocksRange(query.constraints);
+      if (!targetRange) return undefined;
+      for (const candidate of candidates) {
+        if (candidate.query.path !== 'bloqueos_espacios' || candidate.query.kind !== 'query') continue;
+        const sourceRange = parseBlocksRange(candidate.query.constraints);
+        if (!sourceRange) continue;
+        if (sourceRange.start === null || (targetRange.start !== null && sourceRange.start <= targetRange.start)) {
+          const docs = targetRange.start === null
+            ? [...candidate.last.docs!]
+            : candidate.last.docs!.filter((doc: any) => String(doc?.data?.fechaFin || '') >= targetRange.start!);
+          return { docs };
+        }
+      }
+      return undefined;
+    }
+
+    return undefined;
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.generation++;
+    this.controller?.abort();
+    this.controller = undefined;
+    this.dirty = false;
+    this.entries.clear();
+    this.warmCache.clear();
+  }
+
   applyReservationProgress(detail: { reservations?: any[]; deletedIds?: string[] }) {
     const reservations = Array.isArray(detail?.reservations) ? detail.reservations : [];
     const deletedIds = new Set(Array.isArray(detail?.deletedIds) ? detail.deletedIds : []);
     if (!reservations.length && !deletedIds.size) return;
 
-    for (const entry of this.entries.values()) {
-      if (entry.query.path !== 'reservas' || !entry.last?.docs) continue;
+    const patchDocs = (docs: any[], constraints?: unknown[]) => {
       const byId = new Map<string, { id: string; data: any }>(
-        entry.last.docs.map((doc: any) => [doc.id, doc]),
+        docs.map((doc: any) => [doc.id, doc]),
       );
       let changed = false;
-
       for (const delId of deletedIds) {
         if (byId.delete(delId)) changed = true;
       }
-
       for (const res of reservations) {
         if (!res?.id) continue;
-        if (matchesQueryConstraints(res, res.id, entry.query.constraints)) {
+        if (matchesQueryConstraints(res, res.id, constraints)) {
           byId.set(res.id, { id: res.id, data: res });
           changed = true;
         } else if (byId.delete(res.id)) {
           changed = true;
         }
       }
+      if (!changed) return null;
+      return [...byId.values()].sort(compareDocsByFechaAsc);
+    };
 
-      if (changed) {
-        const nextDocs = [...byId.values()].sort((a, b) => {
-          const fa = a.data?.fecha || '';
-          const fb = b.data?.fecha || '';
-          if (fa !== fb) return fa < fb ? -1 : 1;
-          const ha = a.data?.horaInicio || '';
-          const hb = b.data?.horaInicio || '';
-          return ha < hb ? -1 : ha > hb ? 1 : 0;
-        });
+    for (const entry of this.entries.values()) {
+      if (entry.query.path !== 'reservas' || !entry.last?.docs) continue;
+      const nextDocs = patchDocs(entry.last.docs, entry.query.constraints);
+      if (nextDocs) {
         const nextMessage: DataViewMessage = {
           ...entry.last,
           unchanged: false,
@@ -128,14 +279,50 @@ export class DataViewPoller {
         }
       }
     }
+
+    this.pruneWarmCache();
+    for (const warm of this.warmCache.values()) {
+      if (warm.query.path !== 'reservas' || !warm.last?.docs) continue;
+      const nextDocs = patchDocs(warm.last.docs, warm.query.constraints);
+      if (nextDocs) {
+        warm.last = { ...warm.last, unchanged: false, docs: nextDocs };
+        warm.query.version = undefined;
+      }
+    }
   }
 
   subscribe(query: DataViewQuery, next: Listener['next'], error: Listener['error']) {
     const key = JSON.stringify(query);
+    const currentToken = this.token();
+    const now = Date.now();
+    this.pruneWarmCache(now, currentToken);
     let entry = this.entries.get(key);
     const listener = { next, error };
     if (!entry) {
-      entry = { query: { ...query }, listeners: new Set(), retryAt: 0, blocked: false, failed: false };
+      const warm = currentToken ? this.warmCache.get(key) : undefined;
+      if (warm && warm.token === currentToken && warm.serverConfirmed && now - warm.cachedAt <= WARM_CACHE_TTL_MS) {
+        this.warmCache.delete(key);
+        entry = {
+          query: { ...query, version: warm.query.version },
+          listeners: new Set(),
+          last: warm.last,
+          retryAt: 0,
+          blocked: false,
+          failed: false,
+          serverConfirmed: true,
+        };
+      } else {
+        const covered = this.getCoveredSnapshot(query);
+        entry = {
+          query: { ...query },
+          listeners: new Set(),
+          last: covered,
+          retryAt: 0,
+          blocked: false,
+          failed: false,
+          serverConfirmed: false,
+        };
+      }
       this.entries.set(key, entry);
       this.dirty = true;
     }
@@ -144,9 +331,23 @@ export class DataViewPoller {
     this.schedule(25);
     return () => {
       entry!.listeners.delete(listener);
-      if (!entry!.listeners.size) this.entries.delete(key);
+      if (!entry!.listeners.size) {
+        const activeToken = this.token();
+        if (entry!.last?.docs && entry!.serverConfirmed && !entry!.failed && !entry!.blocked && activeToken) {
+          this.warmCache.set(key, {
+            query: { ...entry!.query },
+            last: entry!.last,
+            cachedAt: Date.now(),
+            serverConfirmed: true,
+            token: activeToken,
+          });
+          this.pruneWarmCache(Date.now(), activeToken);
+        }
+        this.entries.delete(key);
+      }
       if (!this.entries.size) {
         clearTimeout(this.timer);
+        this.timer = undefined;
         this.generation++;
         this.controller?.abort();
         this.controller = undefined;
@@ -163,11 +364,13 @@ export class DataViewPoller {
       this.controller = undefined;
       this.retryAt = 0;
       this.failures = 0;
+      this.warmCache.clear();
       for (const entry of this.entries.values()) {
         entry.query.version = undefined;
         entry.last = undefined;
         entry.blocked = false;
         entry.failed = false;
+        entry.serverConfirmed = false;
         entry.retryAt = 0;
       }
     }
@@ -254,6 +457,7 @@ export class DataViewPoller {
           }
           const recovered = entry.failed;
           entry.failed = false;
+          entry.serverConfirmed = true;
           entry.query.version = message.version;
           if (message.unchanged) {
             if (recovered && entry.last) {

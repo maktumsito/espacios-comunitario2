@@ -39,39 +39,49 @@ export default defineConfig(() => {
         output: {
           onlyExplicitManualChunks: true,
           manualChunks(id) {
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
+            const normalizedId = id.replace(/\\/g, '/');
+            if (normalizedId.includes('node_modules/react/') || normalizedId.includes('node_modules/react-dom/') || normalizedId.includes('node_modules/scheduler/')) {
               return 'vendor-react';
             }
-            if (id.includes('node_modules/@firebase/firestore') || id.includes('node_modules/firebase/firestore')) {
+            if (normalizedId.includes('node_modules/@firebase/firestore') || normalizedId.includes('node_modules/firebase/firestore')) {
               return 'vendor-firebase-firestore';
             }
-            if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+            if (normalizedId.includes('node_modules/firebase') || normalizedId.includes('node_modules/@firebase')) {
               return 'vendor-firebase-core';
             }
-            if (id.includes('node_modules/d3') || id.includes('node_modules/d3-')) {
+            if (normalizedId.includes('node_modules/d3') || normalizedId.includes('node_modules/d3-')) {
               return 'vendor-d3';
             }
-            if (id.includes('node_modules/jspdf') || id.includes('node_modules/jspdf-autotable')) {
+            if (normalizedId.includes('node_modules/jspdf') || normalizedId.includes('node_modules/jspdf-autotable')) {
               return 'vendor-pdf';
             }
-            if (id.includes('node_modules/sonner')) return 'vendor-feedback';
-            if (id.includes('node_modules/lucide-react')) {
+            if (normalizedId.includes('node_modules/sonner')) return 'vendor-feedback';
+            if (normalizedId.includes('node_modules/lucide-react')) {
               return 'vendor-lucide';
             }
-            if (id.includes('node_modules/date-fns')) {
+            if (normalizedId.includes('node_modules/date-fns')) {
               return 'vendor-date-fns';
             }
-            if (id.includes('node_modules/zod') || id.includes('node_modules/fuse.js') || id.includes('node_modules/@tanstack/react-virtual')) {
+            if (normalizedId.includes('node_modules/zod') || normalizedId.includes('node_modules/fuse.js') || normalizedId.includes('node_modules/@tanstack/react-virtual')) {
               return 'vendor-helpers';
             }
-            if (id.includes('src/components/ReservationModal') || id.includes('src/components/ReservationStep')) {
+            if (normalizedId.includes('src/components/ReservationModal') || normalizedId.includes('src/components/ReservationStep')) {
               return 'chunk-reservation-modal';
             }
-            if (id.includes('src/components/ReservationDetailModal')) {
+            if (normalizedId.includes('src/components/ReservationDetailModal')) {
               return 'chunk-detail-modal';
             }
-            if (id.includes('src/components/GlobalCommandPalette')) {
+            if (normalizedId.includes('src/components/GlobalCommandPalette')) {
               return 'chunk-command-palette';
+            }
+            if (normalizedId.includes('src/components/AdminView')) {
+              return 'chunk-admin';
+            }
+            if (normalizedId.includes('src/components/AnalyticsView')) {
+              return 'chunk-analytics';
+            }
+            if (normalizedId.includes('src/components/D3AnalyticsCharts')) {
+              return 'chunk-d3-analytics';
             }
           },
         },

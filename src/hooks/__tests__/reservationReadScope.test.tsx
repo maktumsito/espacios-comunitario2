@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useReservationsState } from '../useReservationsState';
+import { optimisticOverlay } from '../../services/optimisticOverlay';
 import type { Reservation } from '../../types';
 
 const mock = vi.hoisted(() => ({ full: vi.fn(), range: vi.fn(), retryDataViews: vi.fn(), stops: [] as ReturnType<typeof vi.fn>[],
@@ -20,6 +21,7 @@ vi.mock('../../services/toastNotificationService', () => ({ triggerSonnerToast: 
 const october = { startDate: '2026-10-01', endDate: '2026-10-31' };
 const november = { startDate: '2026-11-01', endDate: '2026-11-30' };
 beforeEach(() => {
+  optimisticOverlay.clearAll();
   vi.clearAllMocks(); mock.stops = []; mock.listeners = [];
   const listen = (next: any, error: any) => {
     const stop = vi.fn(); mock.stops.push(stop); mock.listeners.push({ next, error }); next([], false, true); return stop;
@@ -28,7 +30,7 @@ beforeEach(() => {
   mock.range.mockImplementation((_start, _end, next, error) => listen(next, error));
   mock.migration.mockResolvedValue(undefined);
 });
-afterEach(cleanup);
+afterEach(() => { optimisticOverlay.clearAll(); cleanup(); });
 
 it('creates no reservation listener or maintenance writes before login', () => {
   renderHook(() => useReservationsState({ enabled: false }));
@@ -90,4 +92,29 @@ it('revokes coverage on cache or error until the current scope confirms again', 
   expect(result.current.isReadScopeReady).toBe(false);
   act(() => mock.listeners[0].next([], true, false));
   expect(result.current.isReadScopeReady).toBe(true);
+});
+
+it('projects optimistic patches over confirmed snapshots, survives poll updates, and rolls back cleanly', () => {
+  const { result } = renderHook(() => useReservationsState({ dateRange: october, allowMaintenance: false }));
+  const confirmedRow = { id: 'r1', fecha: '2026-10-05', horaInicio: '09:00', espacio: 'SALA 1' } as Reservation;
+  act(() => mock.listeners[0].next([confirmedRow], true, false));
+  expect(result.current.isReadScopeReady).toBe(true);
+
+  let handle!: ReturnType<typeof optimisticOverlay.applyReservationPatch>;
+  act(() => {
+    handle = optimisticOverlay.applyReservationPatch({
+      opId: 'op-opt',
+      upserts: [{ ...confirmedRow, espacio: 'SALA 3' }],
+      deletedIds: [],
+    });
+  });
+  expect(result.current.reservations[0].espacio).toBe('SALA 3');
+
+  // Background poll tick with stale confirmed data does not revert in-flight optimistic UI
+  act(() => mock.listeners[0].next([confirmedRow], true, false));
+  expect(result.current.reservations[0].espacio).toBe('SALA 3');
+
+  // Rollback restores exact confirmed state
+  act(() => handle.rollback());
+  expect(result.current.reservations[0].espacio).toBe('SALA 1');
 });

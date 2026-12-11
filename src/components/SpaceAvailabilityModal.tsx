@@ -3,6 +3,10 @@ import { eachDayOfInterval, format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Clock, Printer, RefreshCw, Users, Sparkles } from 'lucide-react';
 import { loadDistributionSnapshot } from '../services/distributionService';
+import { getLocalCache } from '../services/reservationService';
+import { getStoredSpaces } from '../services/adminConfigService';
+import { getLocalCachedBlocks } from '../services/spaceBlockService';
+import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
 import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
 import { getChileanHolidayInfo } from '../utils/holidayUtils';
 import { timeToMinutes } from '../utils/conflictDetector';
@@ -20,12 +24,22 @@ type DateRange = { start: string; end: string };
 type AvailabilityDay = { date: string; rooms: ReturnType<typeof getDailySpaceAvailability> };
 type AvailabilityResult = { days: AvailabilityDay[] } | { error: string };
 
+const AVAILABILITY_SWR_TTL_MS = 30_000;
+
+function availabilityCacheKey(start: string, end: string): string {
+  return `planning-snapshot:${start}:${end}`;
+}
+
 export function SpaceAvailabilityModal({ initialDate, onClose, onReserve }: SpaceAvailabilityModalProps) {
   const today = getChileLocalDateString();
   const firstDate = initialDate >= today ? initialDate : today;
   const [range, setRange] = useState<DateRange>(() => ({ start: firstDate, end: firstDate }));
   const [request, setRequest] = useState<DateRange | null>(range);
-  const [result, setResult] = useState<AvailabilityResult | null>(null);
+  const [result, setResult] = useState<AvailabilityResult | null>(() => {
+    const cached = readSwrCache<AvailabilityDay[]>(availabilityCacheKey(firstDate, firstDate), AVAILABILITY_SWR_TTL_MS);
+    return cached ? { days: cached.data } : null;
+  });
+  const [revalidating, setRevalidating] = useState(false);
   const [minDurationMin, setMinDurationMin] = useState<number>(0);
   const [timeBand, setTimeBand] = useState<'all' | 'morning' | 'afternoon' | 'evening'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -34,6 +48,12 @@ export function SpaceAvailabilityModal({ initialDate, onClose, onReserve }: Spac
   useEffect(() => {
     if (!request) return;
     const { start, end } = request;
+    const cacheKey = availabilityCacheKey(start, end);
+    const cached = readSwrCache<AvailabilityDay[]>(cacheKey, AVAILABILITY_SWR_TTL_MS);
+    if (cached) {
+      setResult({ days: cached.data });
+    }
+    setRevalidating(true);
     const controller = new AbortController();
     loadDistributionSnapshot(start, controller.signal, end === start ? undefined : end)
       .then(snapshot => {
@@ -42,10 +62,16 @@ export function SpaceAvailabilityModal({ initialDate, onClose, onReserve }: Spac
           const date = format(day, 'yyyy-MM-dd');
           return { date, rooms: getDailySpaceAvailability({ ...snapshot, fecha: date }) };
         });
+        writeSwrCache(cacheKey, days);
         setResult({ days });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({ error: 'No se pudo confirmar la disponibilidad. Vuelve a consultar.' });
+        if (!controller.signal.aborted && !cached) {
+          setResult({ error: 'No se pudo confirmar la disponibilidad. Vuelve a consultar.' });
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRevalidating(false);
       });
     return () => controller.abort();
   }, [request]);
@@ -54,9 +80,35 @@ export function SpaceAvailabilityModal({ initialDate, onClose, onReserve }: Spac
     setRange(next);
     setRequest(null);
     setResult(null);
+    setRevalidating(false);
   };
   const validRange = range.start >= today && isSpaceAvailabilityRangeValid(range.start, range.end);
   const loading = Boolean(request && !result);
+
+  const preliminaryDays = useMemo<AvailabilityDay[] | null>(() => {
+    if (!request || result || !validRange) return null;
+    const localReservations = getLocalCache();
+    const localBlocks = getLocalCachedBlocks();
+    if (localReservations.length === 0 && localBlocks.length === 0) return null;
+    const localSpaces = getStoredSpaces();
+    try {
+      return eachDayOfInterval({ start: parseISO(request.start), end: parseISO(request.end) }).map(day => {
+        const date = format(day, 'yyyy-MM-dd');
+        return {
+          date,
+          rooms: getDailySpaceAvailability({
+            fecha: date,
+            spaces: localSpaces,
+            reservations: localReservations,
+            blocks: localBlocks,
+          }),
+        };
+      });
+    } catch {
+      return null;
+    }
+  }, [request, result, validRange]);
+
   const hasSpaces = result && 'days' in result && result.days.some(day => day.rooms.length > 0);
 
   const availableCategories = useMemo(() => {
@@ -99,7 +151,7 @@ export function SpaceAvailabilityModal({ initialDate, onClose, onReserve }: Spac
             className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm" />
         </div>
         <button type="button" disabled={!validRange || loading}
-          onClick={() => { setResult(null); setRequest({ ...range }); }}
+          onClick={() => { invalidateSwrCache(availabilityCacheKey(range.start, range.end)); setResult(null); setRequest({ ...range }); }}
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
           <RefreshCw aria-hidden="true" className="h-4 w-4" /> Consultar disponibilidad
         </button>
@@ -190,7 +242,48 @@ export function SpaceAvailabilityModal({ initialDate, onClose, onReserve }: Spac
         </div>
       )}
       {!validRange && <p role="status" className="mt-4 text-sm text-rose-700">Elige un rango válido, con término igual o posterior al inicio.</p>}
-      {loading && <p role="status" className="mt-4 text-sm">Consultando todos los espacios…</p>}
+      {loading && !preliminaryDays && <p role="status" className="mt-4 text-sm">Consultando todos los espacios…</p>}
+      {loading && preliminaryDays && (
+        <div className="mt-4 space-y-4">
+          <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+            Vista preliminar con datos locales · Confirmando disponibilidad actualizada con el servidor…
+          </p>
+          {preliminaryDays.map(({ date, rooms }) => {
+            const headingId = `space-availability-preview-${date}`;
+            const weekday = format(parseISO(date), 'EEEE', { locale: es });
+            const dayLabel = `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatDateDDMMYYYY(date)}`;
+            return (
+              <section key={date} aria-labelledby={headingId} className="opacity-85">
+                <h4 id={headingId} className="text-sm font-bold text-slate-800">{dayLabel} <span className="text-xs font-normal text-amber-700">(preliminar)</span></h4>
+                <ul className="mt-2 divide-y divide-slate-200 rounded-xl border border-dashed border-amber-200 bg-amber-50/20">
+                  {rooms.map(({ space, slots }) => (
+                    <li key={space.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:items-center">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: space.color || '#64748b' }} aria-hidden="true" />
+                        <span className="text-sm font-semibold text-slate-900 truncate">{space.name}</span>
+                      </div>
+                      {slots.length === 0 ? (
+                        <p className="text-sm text-slate-500">Sin tramos disponibles</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {slots.map(slot => (
+                            <span key={slot.startTime} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-700">
+                              <span>{slot.startTime} - {slot.endTime}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {!loading && revalidating && result && 'days' in result && (
+        <p role="status" className="mt-4 text-xs font-medium text-blue-700">Actualizando disponibilidad en segundo plano…</p>
+      )}
       {result && 'error' in result && <p role="alert" className="mt-4 text-sm text-rose-700">{result.error}</p>}
       {result && 'days' in result && !hasSpaces && <p className="mt-4 text-sm">No hay espacios activos.</p>}
       {result && 'days' in result && hasSpaces && result.days.map(({ date, rooms }) => {

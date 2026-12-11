@@ -153,7 +153,7 @@ export interface AppModalsContainerProps {
   onCloseGmailDispatch: () => void;
 }
 
-export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
+export const AppModalsContainer: React.FC<AppModalsContainerProps> = React.memo(({
   currentUser,
   reservations,
   spaces,
@@ -233,7 +233,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
     <>
       {/* Modal de Calificación de Espacios */}
       {isRatingModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseRatingModal} />}>
           <SpaceRatingModal
             isOpen={isRatingModalOpen}
             reservation={ratingTargetReservation}
@@ -247,7 +247,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Confirmación de Eliminación */}
       {isDeleteModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseDeleteModal} />}>
           <DeleteConfirmationModal
             isOpen={isDeleteModalOpen}
             reservation={deleteTargetReservation}
@@ -266,7 +266,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Solicitudes de Eliminación en Espera */}
       {isPendingDeletionsModalOpen && isCoordinatorOrAdmin(currentUser) && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onClosePendingDeletionsModal} />}>
           <PendingDeletionsModal
             isOpen={isPendingDeletionsModalOpen && isCoordinatorOrAdmin(currentUser)}
             onClose={onClosePendingDeletionsModal}
@@ -280,7 +280,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Importar / Exportar / Respaldo */}
       {isImportExportModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseImportExportModal} />}>
           <ImportExportModal
             isOpen={isImportExportModalOpen}
             spaces={spaces}
@@ -301,7 +301,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Registro de Auditoría & Control de Restauración */}
       {isAuditLogOpen && isCoordinatorOrAdmin(currentUser) && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseAuditLog} />}>
           <AuditLogModal
             isOpen={isAuditLogOpen && isCoordinatorOrAdmin(currentUser)}
             onClose={onCloseAuditLog}
@@ -317,7 +317,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Reporte de Conflictos / Topamientos */}
       {conflictReportData.isOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseConflictReport} />}>
           <ConflictReportModal
             isOpen={conflictReportData.isOpen}
             onClose={onCloseConflictReport}
@@ -329,7 +329,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Impresión / PDF */}
       {isGlobalPrintModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onClosePrintModal} />}>
           <PrintScheduleModal
             isOpen={isGlobalPrintModalOpen}
             onClose={onClosePrintModal}
@@ -342,7 +342,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Generador de Planillas Filtradas (CSV / Excel / PDF) */}
       {isFilteredScheduleModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseFilteredScheduleModal} />}>
           <FilteredScheduleModal
             isOpen={isFilteredScheduleModalOpen}
             onClose={onCloseFilteredScheduleModal}
@@ -355,7 +355,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Centro de Notificaciones */}
       {isNotificationCenterOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseNotificationCenter} />}>
           <NotificationCenterModal
             isOpen={isNotificationCenterOpen}
             onClose={onCloseNotificationCenter}
@@ -367,7 +367,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Contraseña / Desbloqueo de Edición */}
       {isPasswordPromptOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onClosePasswordPrompt} />}>
           <PasswordPromptModal
             isOpen={isPasswordPromptOpen}
             onClose={onClosePasswordPrompt}
@@ -379,7 +379,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Cambio de Contraseña */}
       {isChangePasswordOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseChangePassword} />}>
           <ChangePasswordModal
             isOpen={isChangePasswordOpen}
             onClose={onCloseChangePassword}
@@ -392,7 +392,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
 
       {/* Modal de Despacho de Correo Gmail */}
       {isGmailDispatchModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
+        <Suspense fallback={<ModalLoadingFallback onClose={onCloseGmailDispatch} />}>
           <GmailDispatchModal
             isOpen={isGmailDispatchModalOpen}
             onClose={onCloseGmailDispatch}
@@ -409,4 +409,4 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = ({
       )}
     </>
   );
-};
+});

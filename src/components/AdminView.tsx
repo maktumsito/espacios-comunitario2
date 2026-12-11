@@ -1,7 +1,8 @@
 import { ACTIVITY_COLOR_PALETTE } from '../data/activityTypes';
 import { getAvailableActivityColor } from '../utils/reservationVisuals';
 import { ModalOverlay } from './common/ModalOverlay';
-import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useTransition, Suspense } from 'react';
+import { PageLoadingSkeleton } from './common/LoadingSkeleton';
 import { SpaceInfo, LoanType, ActivityTypeItem, EquipmentItem, Reservation, SpaceBlock, SpaceRating, ApplicantSummary } from '../types';
 import {
   UserAccount,
@@ -53,6 +54,14 @@ const AdminRecurringView = lazyWithRetry(
   'AdminRecurringView'
 );
 const SystemMaintenanceView = lazyWithRetry(() => import('./SystemMaintenanceView').then(m => ({ default: m.SystemMaintenanceView })), 'SystemMaintenanceView');
+const AdminCakeStock = lazyWithRetry(
+  () => import('./AdminCakeStock').then(m => ({ default: m.AdminCakeStock })),
+  'AdminCakeStock'
+);
+const AdminInventory = lazyWithRetry(
+  () => import('./AdminInventory').then(m => ({ default: m.AdminInventory })),
+  'AdminInventory'
+);
 import {
   Building2,
   Sparkles,
@@ -83,9 +92,6 @@ import {
   ShieldAlert,
   CalendarPlus
 } from 'lucide-react';
-
-import { AdminCakeStock } from './AdminCakeStock';
-import { AdminInventory } from './AdminInventory';
 
 export type AdminTab = 'spaces' | 'activities' | 'equipment' | 'inventory' | 'cakes' | 'users' | 'maintenance' | 'applicants' | 'gmail' | 'recurring' | 'health';
 
@@ -285,20 +291,39 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setAdminError(err?.message || 'No se pudo guardar. Tus datos se conservaron.');
   };
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [highlightedTab, setHighlightedTab] = useState<AdminTab>(initialTab);
+  const [isTabPending, startTabTransition] = useTransition();
   const [spaceSearch, setSpaceSearch] = useState('');
   const [spaceStatusFilter, setSpaceStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [compactSpaces, setCompactSpaces] = useState(true);
   const activeSpacesCount = useMemo(() => spaces.filter(space => space.activo !== false).length, [spaces]);
   const inactiveSpacesCount = spaces.length - activeSpacesCount;
+  const filteredSpaces = useMemo(() => {
+    const query = spaceSearch.trim().toLocaleLowerCase('es');
+    return spaces
+      .map((space, index) => ({ space, index }))
+      .filter(({ space }) => {
+        const matchesStatus =
+          spaceStatusFilter === 'all' ||
+          (spaceStatusFilter === 'active' ? space.activo !== false : space.activo === false);
+        if (!matchesStatus) return false;
+        if (!query) return true;
+        return `${space.name} ${space.category}`.toLocaleLowerCase('es').includes(query);
+      });
+  }, [spaces, spaceStatusFilter, spaceSearch]);
 
   useEffect(() => {
     if (initialTab) {
+      setHighlightedTab(initialTab);
       setActiveTab(initialTab);
     }
   }, [initialTab]);
 
   const handleTabChange = (tab: AdminTab) => {
-    setActiveTab(tab);
+    setHighlightedTab(tab);
+    startTabTransition(() => {
+      setActiveTab(tab);
+    });
     if (onTabChange) {
       onTabChange(tab);
     }
@@ -1010,6 +1035,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
     });
   }, [effectiveUsers, userRoleFilter, userSearchQuery]);
 
+  const userStats = useMemo(() => {
+    let admins = 0;
+    let coordinators = 0;
+    let others = 0;
+    for (const u of effectiveUsers) {
+      if (u.role === 'Administrador') admins += 1;
+      else if (u.role === 'Coordinador' || u.role === 'Gestión') coordinators += 1;
+      else others += 1;
+    }
+    return { total: effectiveUsers.length, admins, coordinators, others };
+  }, [effectiveUsers]);
+
   // Role Badge Helper
   const getRoleBadge = (role: string) => {
     switch (role) {
@@ -1104,7 +1141,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       </header>
 
       <label className="block text-sm font-medium text-slate-700 sm:hidden">Sección de administración
-        <select value={activeTab} onChange={event => handleTabChange(event.target.value as AdminTab)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+        <select value={highlightedTab} onChange={event => handleTabChange(event.target.value as AdminTab)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
           <optgroup label="Catálogos"><option value="spaces">Espacios y salas</option><option value="activities">Tipos de actividad</option><option value="equipment">Equipamiento y recursos</option>{showCategories && <option value="inventory">Inventario</option>}</optgroup>
           <optgroup label="Operación"><option value="maintenance">Bloqueos y Obras de Salas</option><option value="recurring">Actividades recurrentes</option>{showCategories && <option value="cakes">Tortas</option>}</optgroup>
           <optgroup label="Personas"><option value="applicants">Registro de solicitantes</option><option value="users">Usuarios y accesos</option></optgroup>
@@ -1131,11 +1168,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
           { label: 'Sistema', items: [{ tab: 'gmail', label: 'Despacho Gmail' }, ...(showCategories ? [{ tab: 'health' as AdminTab, label: 'Copias y Mantenimiento Técnico' }] : [])] },
         ] as { label: string; items: { tab: AdminTab; label: string }[] }[]).map(group => <div key={group.label} className="min-w-0">
           <h2 className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</h2>
-          <div className="space-y-1">{group.items.map(item => <button key={item.tab} id={`admin-tab-${item.tab}`} type="button" onClick={() => handleTabChange(item.tab)} aria-current={activeTab === item.tab ? 'page' : undefined} className={`flex min-h-11 w-full items-center rounded-lg px-2 py-2 text-left text-sm ${activeTab === item.tab ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-600 hover:bg-slate-50'}`}>{item.label}</button>)}</div>
+          <div className="space-y-1">{group.items.map(item => <button key={item.tab} id={`admin-tab-${item.tab}`} type="button" onClick={() => handleTabChange(item.tab)} aria-current={highlightedTab === item.tab ? 'page' : undefined} className={`flex min-h-11 w-full items-center rounded-lg px-2 py-2 text-left text-sm ${highlightedTab === item.tab ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-600 hover:bg-slate-50'}`}>{item.label}</button>)}</div>
         </div>)}
       </nav>
 
-      {activeTab === 'health' && showCategories && <Suspense fallback={<p role="status" className="p-6 text-sm text-slate-500">Cargando herramientas de mantención…</p>}>
+      {isTabPending && (
+        <PageLoadingSkeleton label="Cambiando sección de administración…" />
+      )}
+
+      {activeTab === 'health' && showCategories && <Suspense fallback={<PageLoadingSkeleton label="Cargando herramientas de mantención…" />}>
         <SystemMaintenanceView
           currentUser={currentUser}
           reservations={reservations}
@@ -1150,8 +1191,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
         />
       </Suspense>}
 
-      {activeTab === 'cakes' && showCategories && <AdminCakeStock />}
-      {activeTab === 'inventory' && showCategories && <AdminInventory />}
+      {activeTab === 'cakes' && showCategories && (
+        <Suspense fallback={<PageLoadingSkeleton label="Cargando gestión de tortas…" />}>
+          <AdminCakeStock />
+        </Suspense>
+      )}
+      {activeTab === 'inventory' && showCategories && (
+        <Suspense fallback={<PageLoadingSkeleton label="Cargando inventario…" />}>
+          <AdminInventory />
+        </Suspense>
+      )}
 
       {/* TAB 1: SPACES MANAGEMENT */}
       {activeTab === 'spaces' && (
@@ -1253,10 +1302,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
             </div>
           </div>
-          {!spaces.some(space => (spaceStatusFilter === 'all' || (spaceStatusFilter === 'active' ? space.activo !== false : space.activo === false)) && `${space.name} ${space.category}`.toLocaleLowerCase('es').includes(spaceSearch.trim().toLocaleLowerCase('es'))) && <p role="status" className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-600">No hay espacios que coincidan. <button type="button" onClick={() => { setSpaceSearch(''); setSpaceStatusFilter('all'); }} className="min-h-11 font-semibold text-blue-700 underline">Limpiar búsqueda</button></p>}
+          {filteredSpaces.length === 0 && <p role="status" className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-600">No hay espacios que coincidan. <button type="button" onClick={() => { setSpaceSearch(''); setSpaceStatusFilter('all'); }} className="min-h-11 font-semibold text-blue-700 underline">Limpiar búsqueda</button></p>}
           {/* Spaces Grid (Draggable Cards) */}
           <div className={compactSpaces ? "space-y-2" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
-            {spaces.map((space, index) => ({ space, index })).filter(({ space }) => (spaceStatusFilter === 'all' || (spaceStatusFilter === 'active' ? space.activo !== false : space.activo === false)) && `${space.name} ${space.category}`.toLocaleLowerCase('es').includes(spaceSearch.trim().toLocaleLowerCase('es'))).map(({ space, index }) => {
+            {filteredSpaces.map(({ space, index }) => {
               const isDragged = draggedSpaceIndex === index;
               const isDropTarget = dragOverSpaceIndex === index;
 
@@ -1615,24 +1664,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
                 <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Usuarios</div>
-                <div className="text-2xl font-black text-slate-900 mt-1">{effectiveUsers.length}</div>
+                <div className="text-2xl font-black text-slate-900 mt-1">{userStats.total}</div>
               </div>
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
                 <div className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Administradores</div>
                 <div className="text-2xl font-black text-blue-700 mt-1">
-                  {effectiveUsers.filter((u) => u.role === 'Administrador').length}
+                  {userStats.admins}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
                 <div className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Coordinación</div>
                 <div className="text-2xl font-black text-emerald-700 mt-1">
-                  {effectiveUsers.filter((u) => u.role === 'Coordinador' || u.role === 'Gestión').length}
+                  {userStats.coordinators}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
                 <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Recepción / Otros</div>
                 <div className="text-2xl font-black text-indigo-700 mt-1">
-                  {effectiveUsers.filter((u) => u.role !== 'Administrador' && u.role !== 'Coordinador' && u.role !== 'Gestión').length}
+                  {userStats.others}
                 </div>
               </div>
             </div>
@@ -2281,7 +2330,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL FORM: CREATE / EDIT USER --- */}
       {isUserFormOpen && (
-        <ModalOverlay onClose={() => setIsUserFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto animate-fadeIn">
+        <ModalOverlay onClose={() => setIsUserFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto animate-fadeIn">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto my-8 animate-scaleUp">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -2589,7 +2638,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL CONFIRM DELETE USER --- */}
       {userToDelete && (
-        <ModalOverlay onClose={() => setUserToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fadeIn">
+        <ModalOverlay onClose={() => setUserToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 animate-fadeIn">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-scaleUp">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 mx-auto">
               <Trash2 className="w-6 h-6" />
@@ -2622,7 +2671,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL FORM: CREATE / EDIT SPACE --- */}
       {isSpaceFormOpen && (
-        <ModalOverlay onClose={() => setIsSpaceFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+        <ModalOverlay onClose={() => setIsSpaceFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-8">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-2.5">
@@ -2727,7 +2776,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL FORM: CREATE / EDIT ACTIVITY & LOAN TYPE --- */}
       {isActivityFormOpen && (
-        <ModalOverlay onClose={() => setIsActivityFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+        <ModalOverlay onClose={() => setIsActivityFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-8">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-2.5">
@@ -2817,7 +2866,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL FORM: CREATE / EDIT EQUIPMENT --- */}
       {isEquipmentFormOpen && (
-        <ModalOverlay onClose={() => setIsEquipmentFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto animate-fadeIn">
+        <ModalOverlay onClose={() => setIsEquipmentFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto animate-fadeIn">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-8 animate-scaleUp">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-2.5">
@@ -2914,7 +2963,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL CONFIRM DELETE EQUIPMENT --- */}
       {equipmentToDelete && (
-        <ModalOverlay onClose={() => setEquipmentToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fadeIn">
+        <ModalOverlay onClose={() => setEquipmentToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 animate-fadeIn">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-scaleUp">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 mx-auto">
               <Trash2 className="w-6 h-6" />

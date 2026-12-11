@@ -409,22 +409,52 @@ export function registerDataApi(
   const VIEW_IDLE_TTL_MS = 300000;
   const HTTP_VIEW_WAIT_MS = 22_000;
   const VIEW_INIT_TIMEOUT_MS = 60_000;
-  const views = new Map<
-    string,
-    {
-      docs: any[];
-      docsByteSize: number;
-      version: string;
-      history: { baseVersion: string; version: string; upserts: any[]; removedIds: string[]; bytes: number }[];
-      historyBytes: number;
-      cachedListenBuffer?: { version: string; content: Buffer; gzip?: Promise<Buffer> };
-      lastUse: number;
-      owners: Set<string>;
-      stop: () => void;
-      ready: Promise<void>;
-      failReady?: (error: any) => void;
+  type ActiveViewEntry = {
+    path: string;
+    kind: string;
+    light: boolean;
+    dateRange: { start: string; end: string | null } | null;
+    readySettled: boolean;
+    docs: any[];
+    docsByteSize: number;
+    version: string;
+    history: { baseVersion: string; version: string; upserts: any[]; removedIds: string[]; bytes: number }[];
+    historyBytes: number;
+    cachedListenBuffer?: { version: string; content: Buffer; gzip?: Promise<Buffer> };
+    lastUse: number;
+    owners: Set<string>;
+    stop: () => void;
+    ready: Promise<void>;
+    failReady?: (error: any) => void;
+  };
+  const views = new Map<string, ActiveViewEntry>();
+  const parseReservasLightDateRange = (constraints: unknown): { start: string; end: string | null } | null => {
+    if (!constraints) return { start: '', end: null };
+    if (!Array.isArray(constraints)) return null;
+    const range: { start: string | null; end: string | null } = { start: null, end: null };
+    for (const raw of constraints) {
+      const c = raw as { type?: string; field?: string; op?: string; direction?: string; value?: unknown } | undefined;
+      if (!c) return null;
+      if (c.type === 'orderBy') {
+        if (c.field !== 'fecha' || (c.direction && c.direction !== 'asc')) return null;
+        continue;
+      }
+      if (c.type === 'where' && c.field === 'fecha') {
+        if (typeof c.value !== 'string' || !c.value) return null;
+        if (c.op === '>=') {
+          range.start = range.start === null || c.value > range.start ? c.value : range.start;
+          continue;
+        }
+        if (c.op === '<=') {
+          range.end = range.end === null || c.value < range.end ? c.value : range.end;
+          continue;
+        }
+      }
+      return null;
     }
-  >();
+    if (range.start !== null && range.end !== null && range.end < range.start) return null;
+    return { start: range.start ?? '', end: range.end };
+  };
   const disposeView = (key: string, view: { stop: () => void; failReady?: (error: any) => void }, reason?: any) => {
     if (views.get(key) !== view) return;
     views.delete(key);
@@ -464,11 +494,12 @@ export function registerDataApi(
   const readView = async (body: any, user: any) => {
       // Revalidate access even when the native snapshot is already shared.
       const ref = reference(db, body, user),
+        isLightReservas = body.light === true && body.path === "reservas" && body.kind === "query",
         key = JSON.stringify({
           path: body.path,
           kind: body.kind,
           constraints: body.constraints || [],
-          light: body.light === true && body.path === "reservas" && body.kind === "query",
+          light: isLightReservas,
         });
       for (const [id, v] of views)
         if (Date.now() - v.lastUse > VIEW_IDLE_TTL_MS) {
@@ -476,6 +507,63 @@ export function registerDataApi(
         }
       let view = views.get(key);
       const username = String(user?.username || "");
+      const targetRange = isLightReservas ? parseReservasLightDateRange(body.constraints) : null;
+      if (!view && isLightReservas && targetRange) {
+        let supersetView: ActiveViewEntry | undefined;
+        for (const candidate of views.values()) {
+          if (
+            candidate.path === "reservas" &&
+            candidate.kind === "query" &&
+            candidate.light &&
+            candidate.readySettled &&
+            candidate.version &&
+            candidate.dateRange &&
+            candidate.dateRange.start <= targetRange.start &&
+            (candidate.dateRange.end === null ||
+              (targetRange.end !== null && candidate.dateRange.end >= targetRange.end))
+          ) {
+            if (body.version === `${candidate.version}:slice`) {
+              supersetView = candidate;
+              break;
+            }
+            if (!supersetView || candidate.lastUse > supersetView.lastUse) {
+              supersetView = candidate;
+            }
+          }
+        }
+        if (supersetView) {
+          supersetView.owners.add(username);
+          supersetView.lastUse = Date.now();
+          const sliceVersion = `${supersetView.version}:slice`;
+          if (body.version === sliceVersion) {
+            return { view: supersetView, isSlice: true, message: { version: sliceVersion, unchanged: true } };
+          }
+          const slicedDocs = supersetView.docs
+            .filter((doc: any) => {
+              const fecha = doc?.data?.fecha;
+              return (
+                typeof fecha === "string" &&
+                fecha >= targetRange.start &&
+                (targetRange.end === null || fecha <= targetRange.end)
+              );
+            })
+            .slice()
+            .sort((a: any, b: any) => {
+              const fa = a?.data?.fecha || "";
+              const fb = b?.data?.fecha || "";
+              if (fa !== fb) return fa < fb ? -1 : 1;
+              return 0;
+            });
+          return {
+            view: supersetView,
+            isSlice: true,
+            message: {
+              version: sliceVersion,
+              docs: projectUserDocsForCaller(slicedDocs, body.path, user),
+            },
+          };
+        }
+      }
       if (!view) {
         let userViewCount = 0;
         for (const existing of views.values()) {
@@ -491,6 +579,11 @@ export function registerDataApi(
         const epoch = randomUUID();
         let sequence = 0;
         view = {
+          path: body.path,
+          kind: body.kind,
+          light: isLightReservas,
+          dateRange: targetRange,
+          readySettled: false,
           docs: [],
           docsByteSize: 2,
           history: [],
@@ -560,6 +653,7 @@ export function registerDataApi(
                 if (dropped) current.historyBytes = Math.max(2, current.historyBytes - dropped.bytes);
               }
             }
+            current.readySettled = true;
             ready();
           },
           (error: any) => {
@@ -591,7 +685,7 @@ export function registerDataApi(
           const delta = { baseVersion: body.version, upserts: projectUserDocsForCaller([...upserts.values()], body.path, user), removedIds: [...removed],
             orderedIds: view.docs.map(doc => doc.id) };
           if (Buffer.byteLength(JSON.stringify(delta)) < view.docsByteSize)
-            return { view, message: { version: view.version, delta } };
+            return { view, isSlice: false, message: { version: view.version, delta } };
         }
       }
       const message =
@@ -601,16 +695,16 @@ export function registerDataApi(
               version: view.version,
               docs: projectUserDocsForCaller(view.docs, body.path, user),
             };
-      return { view, message };
+      return { view, isSlice: false, message };
   };
   app.post(
     "/api/data/listen",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const { view, message } = await readView(req.body, (req as any).user);
+      const { view, message, isSlice } = await readView(req.body, (req as any).user);
       let content: Buffer;
       let precompressed: Buffer | undefined;
-      if ('docs' in message) {
+      if ('docs' in message && !isSlice) {
         const isUserCollection = String(req.body?.path || '').startsWith('usuarios_sistema');
         if (isUserCollection) {
           content = Buffer.from(JSON.stringify(message) + "\n");

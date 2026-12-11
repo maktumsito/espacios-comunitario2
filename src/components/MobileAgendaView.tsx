@@ -10,8 +10,9 @@ import {
   hasEnabledSpace,
 } from '../utils/spaceAvailability';
 import { useReservationDateIndex } from '../utils/reservationIndex';
+import type { AgendaReadState } from '../utils/agendaPeriod';
 import { VirtualCardGrid } from './common/VirtualCardGrid';
-import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback } from 'react';
 import { Reservation, SpaceInfo, SpaceBlock, SpaceRating } from '../types';
 import {
   AuthUser,
@@ -70,6 +71,8 @@ interface MobileAgendaViewProps {
   ratings?: SpaceRating[];
   currentUser?: AuthUser | null;
   onSwitchToDesktopView?: () => void;
+  agendaReadState?: AgendaReadState;
+  isRevalidating?: boolean;
 }
 
 const DAY_NAMES_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -78,7 +81,7 @@ const MONTH_NAMES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ];
 
-const EMPTY_MOBILE_RESERVATIONS: readonly Reservation[] = [];
+const EMPTY_MOBILE_RESERVATIONS: Reservation[] = [];
 
 const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   reservations: suppliedReservations,
@@ -100,11 +103,15 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   onOpenRating,
   ratings = [],
   currentUser,
-  onSwitchToDesktopView
+  onSwitchToDesktopView,
+  agendaReadState = 'confirmed',
+  isRevalidating = false
 }) => {
+  const isAgendaConfirmed = agendaReadState === 'confirmed';
+  const showRevalidatingStatus = isRevalidating || agendaReadState === 'updating' || agendaReadState === 'loading';
   const spaces = useMemo(() => getEnabledSpaces(spaceCatalog), [spaceCatalog]);
   const reservations = useMemo(
-    () => (suppliedDateIndex ? [] : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
+    () => (suppliedDateIndex ? EMPTY_MOBILE_RESERVATIONS : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
     [suppliedDateIndex, suppliedReservations, spaceCatalog]
   );
   const { getReservationTypeVisual, legend } = useReservationVisuals();
@@ -124,13 +131,13 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     onlyImportant ||
     onlyConflicts ||
     Boolean(searchQuery.trim());
-  const resetMobileFilters = () => {
+  const resetMobileFilters = useCallback(() => {
     setSelectedSpaceFilter('ALL');
     setSelectedTypeFilter('ALL');
     setOnlyImportant(false);
     setOnlyConflicts(false);
     setSearchQuery('');
-  };
+  }, []);
   const [mobileTab, setMobileTab] = useState<'bookings' | 'free'>('bookings');
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
   const [activeActionMenuId, setActiveActionMenuId] = useState<string | null>(null);
@@ -166,9 +173,11 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
 
   const localFilteredIndex = useReservationDateIndex(suppliedDateIndex ? EMPTY_MOBILE_RESERVATIONS : reservations);
   const filteredIndex = suppliedDateIndex ?? localFilteredIndex;
-  const allSourceReservations = allReservations || reservations;
-  const localAllIndex = useReservationDateIndex(suppliedAllDateIndex ? EMPTY_MOBILE_RESERVATIONS : allSourceReservations);
-  const allIndex = suppliedAllDateIndex ?? localAllIndex;
+  const allIndexSource = suppliedAllDateIndex
+    ? EMPTY_MOBILE_RESERVATIONS
+    : (allReservations ?? (suppliedDateIndex ? EMPTY_MOBILE_RESERVATIONS : reservations));
+  const localAllIndex = useReservationDateIndex(allIndexSource);
+  const allIndex = suppliedAllDateIndex ?? (!allReservations && suppliedDateIndex ? suppliedDateIndex : localAllIndex);
 
   // Generate 16-day window around selectedDate using prebuilt O(1) date index
   const dayStripItems = useMemo(() => {
@@ -209,7 +218,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   useEffect(() => {
     if (!dayStripRef.current) return;
     const selectedEl = dayStripRef.current.querySelector('[data-selected="true"]');
-    if (selectedEl) {
+    if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
       selectedEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
     }
   }, [selectedDayIso]);
@@ -293,30 +302,30 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   }, [dayReservations, selectedSpaceFilter, selectedTypeFilter, onlyImportant, onlyConflicts, conflictReservationIds, deferredSearchQuery]);
 
   // Navigation handlers
-  const handlePrevDay = () => {
+  const handlePrevDay = useCallback(() => {
     const prev = new Date(selectedDate);
     prev.setDate(prev.getDate() - 1);
     onDateChange(prev);
-  };
+  }, [selectedDate, onDateChange]);
 
-  const handleNextDay = () => {
+  const handleNextDay = useCallback(() => {
     const next = new Date(selectedDate);
     next.setDate(next.getDate() + 1);
     onDateChange(next);
-  };
+  }, [selectedDate, onDateChange]);
 
-  const handleGoToday = () => {
+  const handleGoToday = useCallback(() => {
     onDateChange(new Date());
-  };
+  }, [onDateChange]);
 
-  const handleDateInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDateInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.value) {
       const parsed = parseDateToNoon(e.target.value);
       onDateChange(parsed);
     }
-  };
+  }, [onDateChange]);
 
-  const toggleCardExpand = (id: string, e: React.MouseEvent) => {
+  const toggleCardExpand = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setExpandedCards((prev) => {
       const next = new Set(prev);
@@ -327,7 +336,10 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
       }
       return next;
     });
-  };
+  }, []);
+
+  const handleClearSearch = useCallback(() => setSearchQuery(''), []);
+  const handleToggleFilterPanel = useCallback(() => setIsFilterPanelOpen((open) => !open), []);
 
   const todayIso = formatDateYYYYMMDD(new Date());
   const isTodayActive = selectedDayIso === todayIso;
@@ -354,15 +366,20 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
     return { status: 'passed', label: 'Finalizada' };
   };
 
+  const dayRoomSummaries = useMemo(() => {
+    if (!isAgendaConfirmed) return null;
+    const daySource = allIndex.get(deferredDayIso) || [];
+    return computeAllRoomsDaySummary(spaces, deferredDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
+  }, [isAgendaConfirmed, spaces, deferredDayIso, allIndex, spaceBlocks]);
+
   const freeSpacesToday = useMemo(() => {
-    if (mobileTab !== 'free') return [];
+    if (mobileTab !== 'free' || !dayRoomSummaries) return [];
     const daySource = allIndex.get(deferredDayIso) || [];
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
-    const summaries = computeAllRoomsDaySummary(spaces, deferredDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
     return spaces
       .map((space) => {
-        const summary = summaries.get(space.name)!;
+        const summary = dayRoomSummaries.get(space.name)!;
         const live = getRoomLiveStatus(space.name, deferredDayIso, nowMin, daySource, spaceBlocks);
         return { space, summary, live };
       })
@@ -374,20 +391,16 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
         }
         return b.summary.freeMinutes - a.summary.freeMinutes;
       });
-  }, [mobileTab, spaces, deferredDayIso, allIndex, spaceBlocks, isDeferredToday]);
+  }, [mobileTab, dayRoomSummaries, spaces, deferredDayIso, allIndex, spaceBlocks, isDeferredToday]);
 
   const roomsWithFreeSlotsCount = useMemo(() => {
-    if (mobileTab === 'free') {
-      return freeSpacesToday.filter((item) => item.summary.slots.length > 0).length;
-    }
-    const daySource = allIndex.get(deferredDayIso) || [];
-    const summaries = computeAllRoomsDaySummary(spaces, deferredDayIso, daySource, spaceBlocks, { minSlotMinutes: 30 });
+    if (!dayRoomSummaries) return 0;
     let count = 0;
     for (const sp of spaces) {
-      if ((summaries.get(sp.name)?.slots.length ?? 0) > 0) count++;
+      if ((dayRoomSummaries.get(sp.name)?.slots.length ?? 0) > 0) count++;
     }
     return count;
-  }, [mobileTab, freeSpacesToday, spaces, deferredDayIso, allIndex, spaceBlocks]);
+  }, [dayRoomSummaries, spaces]);
 
   const renderReservation = (res: Reservation) => {
             const spaceInfo = spaceMap.get(normalizeSpaceName(res.espacio));
@@ -681,10 +694,10 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
       id="mobile-agenda-view-container"
       data-calendar-surface="mobile"
       data-calendar-date={selectedDayIso}
-      className="w-full max-w-3xl mx-auto pb-24 text-slate-900 animate-fadeIn"
+      className="w-full max-w-3xl mx-auto pb-24 text-slate-900"
     >
       {/* 1. TOP MOBILE HEADER & DATE CONTROLS */}
-      <header className="relative z-20 bg-[#f7f9fc]/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 py-2.5">
+      <header className="relative z-20 bg-[#f7f9fc] border-b border-slate-200/80 px-3.5 py-2.5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-base font-semibold text-slate-900">
             {DAY_NAMES_SHORT[selectedDate.getDay()]} · {selectedDate.getDate()} {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()}
@@ -881,7 +894,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={handleClearSearch}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -892,7 +905,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
           <button
             type="button"
             id="mobile-filter-panel-toggle"
-            onClick={() => setIsFilterPanelOpen((open) => !open)}
+            onClick={handleToggleFilterPanel}
             aria-expanded={isFilterPanelOpen}
             className={`min-w-[44px] min-h-[44px] px-3 rounded-xl flex items-center justify-center gap-1.5 border transition cursor-pointer ${
               isFilterPanelOpen || hasActiveMobileFilters
@@ -1061,7 +1074,21 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
 
       {/* 6. LIST OF RESERVATION CARDS OR FREE SPACES VIEW */}
       <div className="px-3 pt-3 space-y-3">
+        {showRevalidatingStatus && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-blue-200/80 bg-blue-50/90 px-3 py-2 text-xs font-semibold text-blue-800"
+          >
+            Actualizando reservas y disponibilidad para este día…
+          </div>
+        )}
         {mobileTab === 'free' ? (
+          !isAgendaConfirmed ? (
+            <div role="status" className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs font-semibold text-blue-900 text-center">
+              Confirmando disponibilidad en vivo para evitar reservas duplicadas…
+            </div>
+          ) : (
           <div className="space-y-2.5">
             {freeSpacesToday.map(({ space, summary, live }) => (
               <article
@@ -1135,6 +1162,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
               </article>
             ))}
           </div>
+          )
         ) : filteredDayReservations.length === 0 ? (
           /* EMPTY STATE */
           <div className="py-12 px-4 text-center bg-white rounded-3xl border border-slate-200 shadow-2xs">
@@ -1160,7 +1188,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
                 </button>
               </div>
             )}
-            {onNewReservationForDate && canCreate && (
+            {onNewReservationForDate && canCreate && isAgendaConfirmed && (
               <button
                 type="button"
                 id="btn-mobile-empty-add-reservation"

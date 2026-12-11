@@ -25,3 +25,15 @@ it('does not recreate a cleared successful draft from a pending timer or unload'
   act(()=> { vi.advanceTimersByTime(1000); window.dispatchEvent(new Event('beforeunload')); });
   expect(getStoredDraft(`${STORAGE_PREFIX}create`)).toBeNull();
 });
+it('defers JSON.stringify until debounce timer fires and flushes pending edits on unmount',()=> {
+  const {rerender,unmount}=renderHook(props=>useReservationAutosave(props),{initialProps:base});
+  act(()=>vi.advanceTimersByTime(1));
+  const stringifySpy=vi.spyOn(JSON,'stringify');
+  rerender({...base,formData:{...base.formData,descripcion:'Tecla 1'}});
+  rerender({...base,formData:{...base.formData,descripcion:'Tecla 12'}});
+  expect(stringifySpy).not.toHaveBeenCalled();
+  unmount();
+  expect(stringifySpy).toHaveBeenCalled();
+  stringifySpy.mockRestore();
+  expect(getStoredDraft(`${STORAGE_PREFIX}create`)?.formData.descripcion).toBe('Tecla 12');
+});

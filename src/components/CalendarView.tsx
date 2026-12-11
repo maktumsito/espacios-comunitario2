@@ -5,7 +5,7 @@ import { Reservation, SpaceInfo, isSingleDayMultiSpaceReservation, SpaceBlock } 
 import { SPACES_LIST } from '../data/spacesData';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
 import { getChileanHolidayInfo, ChileanHoliday } from '../utils/holidayUtils';
-import { useReservationDateIndex } from '../utils/reservationIndex';
+import { getNextDayIsoString, useReservationDateIndex } from '../utils/reservationIndex';
 import { getActiveWindowStartDate } from '../services/reservationService';
 import { formatDisplayTitle, ReservationTypeVisual } from '../utils/reservationVisuals';
 import {
@@ -206,7 +206,7 @@ const CalendarEventTag = memo<CalendarEventTagProps>(({
       onBlur={() => setShowTooltip(false)}
       onContextMenu={() => setShowTooltip(false)}
       aria-label={`Actividad: ${displayTitle} a las ${reservation.horaInicio} en ${formatDisplayTitle(reservation.espacio)}`}
-      className={`w-full text-left relative min-h-7 text-xs px-2 py-1 rounded-md truncate font-semibold flex items-center gap-1.5 transition-[background-color,transform,box-shadow] hover:brightness-[0.98] hover:shadow-xs active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 cursor-pointer border ${
+      className={`w-full text-left relative min-h-7 text-xs px-2 py-1 rounded-md truncate font-semibold flex items-center gap-1.5 transition-colors hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 cursor-pointer border ${
         isCancelled ? 'opacity-55 line-through grayscale-[40%]' : ''
       }`}
       style={{
@@ -229,7 +229,7 @@ const CalendarEventTag = memo<CalendarEventTagProps>(({
 
       {/* Floating Detailed Hover Tooltip */}
       {showTooltip && (
-        <div className="fixed z-50 pointer-events-none bg-slate-900 text-white rounded-xl p-3 shadow-2xl border border-slate-700 text-xs w-64 space-y-1.5 animate-fadeIn -translate-y-full -translate-x-4 mt-[-8px]">
+        <div className="fixed z-50 pointer-events-none bg-slate-900 text-white rounded-xl p-3 shadow-2xl border border-slate-700 text-xs w-64 space-y-1.5 -translate-y-full -translate-x-4 mt-[-8px]">
           {isCancelled && (
             <div className="text-xs text-rose-300 font-bold bg-rose-950/80 px-2 py-1 rounded border border-rose-500/50">
               🚫 Reserva Cancelada (Horario liberado para disponibilidad)
@@ -400,7 +400,7 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
         <div className="flex gap-1" aria-hidden="true">{dayReservations.slice(0, 3).map(reservation => <span key={reservation.id} className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: getReservationTypeVisual(reservation).accent }} />)}</div>
       </div>
       {/* Detailed tags have space to remain legible from the tablet breakpoint. */}
-      <div className="hidden sm:block mt-1 space-y-1 flex-1 overflow-hidden animate-in fade-in duration-200">
+      <div className="hidden sm:block mt-1 space-y-1 flex-1 overflow-hidden">
         {dayBlocks.slice(0, 1).map((block) => (
           <div
             key={block.id}
@@ -471,7 +471,7 @@ const AgendaReservationCard = memo<AgendaReservationCardProps>(({
       aria-label={`Ver detalles de reserva: ${displayTitle}, ${reservation.horaInicio} a ${reservation.horaFin} en ${formatDisplayTitle(reservation.espacio)}, solicitante ${formatDisplayTitle(reservation.responsable)}`}
       title={`${displayTitle}\nTipo de actividad: ${formatDisplayTitle(reservation.tipoActividad || typeVisual.label)}\nResponsable: ${formatDisplayTitle(reservation.responsable || 'No especificado')}\nHorario: ${reservation.horaInicio} – ${reservation.horaFin}\nEspacio: ${formatDisplayTitle(reservation.espacio)}\n\n(Haz clic para abrir detalles completos)`}
       style={isCancelled ? undefined : { backgroundColor: typeVisual.background, borderColor: typeVisual.border }}
-      className={`w-full text-left border rounded-xl p-2.5 sm:p-3 space-y-1.5 transition-all shadow-xs cursor-pointer relative overflow-hidden group focus:outline-none focus:ring-2 focus:ring-blue-500 focus:z-10 ${
+      className={`w-full text-left border rounded-xl p-2.5 sm:p-3 space-y-1.5 transition-colors shadow-xs cursor-pointer relative overflow-hidden group focus:outline-none focus:ring-2 focus:ring-blue-500 focus:z-10 ${
         isCancelled ? 'opacity-60 bg-slate-100/80' : ''
       }`}
     >
@@ -761,6 +761,7 @@ interface CalendarViewProps {
 }
 
 const EMPTY_SPACE_BLOCKS: SpaceBlock[] = [];
+const EMPTY_DAY_RESERVATIONS: Reservation[] = [];
 
 const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   reservations: suppliedReservations,
@@ -831,19 +832,78 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   const reservationIndex = useReservationDateIndex(reservations);
   const allReservationIndex = useReservationDateIndex(suppliedAllReservations ?? suppliedReservations);
 
+  // Pre-index active space blocks by date once per spaceBlocks change for O(1) cell lookups
+  const { spaceBlocksByDate, longSpanBlocks } = useMemo(() => {
+    const byDate = new Map<string, SpaceBlock[]>();
+    const longBlocks: SpaceBlock[] = [];
+
+    for (let i = 0; i < spaceBlocks.length; i++) {
+      const block = spaceBlocks[i];
+      if (!block.activo || !block.fechaInicio || !block.fechaFin || block.fechaFin < block.fechaInicio) {
+        continue;
+      }
+
+      let cursor: string | null = block.fechaInicio;
+      let steps = 0;
+      const maxExpandDays = 400;
+      const expandedDates: string[] = [];
+      let exceeded = false;
+
+      while (cursor && cursor <= block.fechaFin) {
+        expandedDates.push(cursor);
+        steps++;
+        if (steps > maxExpandDays) {
+          exceeded = true;
+          break;
+        }
+        if (cursor === block.fechaFin) break;
+        cursor = getNextDayIsoString(cursor);
+      }
+
+      if (exceeded) {
+        longBlocks.push(block);
+      } else {
+        for (let j = 0; j < expandedDates.length; j++) {
+          const d = expandedDates[j];
+          let bucket = byDate.get(d);
+          if (!bucket) {
+            bucket = [block];
+            byDate.set(d, bucket);
+          } else {
+            bucket.push(block);
+          }
+        }
+      }
+    }
+
+    return { spaceBlocksByDate: byDate, longSpanBlocks: longBlocks };
+  }, [spaceBlocks]);
+
   const calendarDaysData = useMemo(() =>
     days.map((day) => {
       const dateStr = format(day, 'yyyy-MM-dd');
+      const indexedBlocks = spaceBlocksByDate.get(dateStr);
+      let dayBlocks: SpaceBlock[];
+      if (longSpanBlocks.length === 0) {
+        dayBlocks = indexedBlocks ?? EMPTY_SPACE_BLOCKS;
+      } else {
+        const extra = longSpanBlocks.filter((b) => dateStr >= b.fechaInicio && dateStr <= b.fechaFin);
+        dayBlocks = extra.length === 0
+          ? (indexedBlocks ?? EMPTY_SPACE_BLOCKS)
+          : indexedBlocks
+            ? [...indexedBlocks, ...extra]
+            : extra;
+      }
       return {
         day,
         dateStr,
-        dayReservations: reservationIndex.get(dateStr) || [],
-        dayBlocks: spaceBlocks.filter((b) => b.activo && dateStr >= b.fechaInicio && dateStr <= b.fechaFin),
+        dayReservations: reservationIndex.get(dateStr) || EMPTY_DAY_RESERVATIONS,
+        dayBlocks,
         isCurrentMonth: day.getMonth() === currentMonth,
         holidayInfo: getChileanHolidayInfo(dateStr)
       };
     }),
-    [days, currentMonth, reservationIndex, spaceBlocks],
+    [days, currentMonth, reservationIndex, spaceBlocksByDate, longSpanBlocks],
   );
 
   const selectedDayStr = useMemo(() => format(selectedDay, 'yyyy-MM-dd'), [selectedDay]);

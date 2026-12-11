@@ -439,3 +439,78 @@ it('validates the applicant when submitting step 3 instead of jumping to resourc
   expect(screen.getByRole('alert').textContent).toContain('Correo electrónico inválido');
   expect(save).not.toHaveBeenCalled();
 });
+
+describe('isSeriesHydrating & modal responsiveness', () => {
+  const first: Reservation = {
+    id: 'hyd-1', fecha: '2026-10-14', horaInicio: '10:00', horaFin: '11:00',
+    espacio: 'SALA 2', responsable: 'Vecino', descripcion: 'Taller inicial',
+    tipoActividad: 'TALLER CCD', actividadRecurrente: 'Sí', serieRecurrente: 'hyd-series',
+    tipoRecurrencia: 'especificas', estado: 'activa', version: 1,
+  };
+  const second: Reservation = { ...first, id: 'hyd-2', fecha: '2026-10-21', horaInicio: '12:00', horaFin: '13:00' };
+
+  it('opens immediately during series hydration, gates only series-wide submit, and reconciles without clobbering edits or falsely triggering concurrency', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const { rerenderForm } = openForm({
+      editingReservation: first,
+      allReservations: [first],
+      isSeriesHydrating: true,
+      onSave,
+    });
+
+    const overlay = document.querySelector('[role="dialog"]')!;
+    expect(overlay.className).toContain('bg-slate-900/55');
+    expect(overlay.className).not.toContain('backdrop-blur-xs');
+
+    expect(screen.getByText(/Cargando sesiones de la serie/)).toBeTruthy();
+    const submitBtn = screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+
+    // Switching to single occurrence unblocks single-item submit even while hydrating
+    fireEvent.click(document.getElementById('btn-scope-single')!);
+    expect(submitBtn.disabled).toBe(false);
+
+    // Switch back to whole series and edit non-schedule field while hydrating
+    fireEvent.click(document.getElementById('btn-scope-series')!);
+    expect(submitBtn.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Nombre de la Actividad/), { target: { value: 'Taller editado en vivo' } });
+
+    // Finish hydration: true -> false with full series rows
+    rerenderForm({
+      editingReservation: first,
+      allReservations: [first, second],
+      isSeriesHydrating: false,
+      onSave,
+    });
+
+    expect((screen.getByLabelText(/Nombre de la Actividad/) as HTMLInputElement).value).toBe('Taller editado en vivo');
+    expect(screen.queryByText(/La serie cambió durante la edición/)).toBeNull();
+    expect(submitBtn.disabled).toBe(false);
+
+    await act(async () => { fireEvent.click(submitBtn); });
+    expect(onSave).toHaveBeenCalledOnce();
+    const batch = onSave.mock.calls[0][4];
+    expect(batch.updatedReservations).toHaveLength(2);
+    expect(batch.updatedReservations.every((r: Reservation) => r.descripcion === 'Taller editado en vivo')).toBe(true);
+    expect(batch.updatedReservations[1]).toMatchObject({ id: second.id, horaInicio: '12:00', horaFin: '13:00' });
+  });
+
+  it('preserves in-progress schedule edits when series hydration completes', () => {
+    const { rerenderForm } = openForm({
+      editingReservation: first,
+      allReservations: [first],
+      isSeriesHydrating: true,
+    });
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Espacio Requerido' }), { target: { value: 'SALA 3' } });
+
+    rerenderForm({
+      editingReservation: first,
+      allReservations: [first, second],
+      isSeriesHydrating: false,
+    });
+
+    expect((screen.getByRole('combobox', { name: 'Espacio Requerido' }) as HTMLSelectElement).value).toBe('SALA 3');
+    expect(screen.queryByText(/La serie cambió durante la edición/)).toBeNull();
+  });
+});

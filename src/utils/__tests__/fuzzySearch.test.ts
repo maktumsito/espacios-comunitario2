@@ -108,4 +108,20 @@ describe('fuzzySearch', () => {
     const typoBulk = fuzzySearchReservations(bulk, 'auditoro');
     expect(typoBulk.some((r) => r.id === 'bulk-420')).toBe(true);
   });
+
+  it('accepts readonly collections and preserves priority ordering with cached normalization', () => {
+    const readonlyList: readonly Reservation[] = sampleReservations;
+    const byId = fuzzySearchReservations(readonlyList, 'res-auditorio');
+    expect(byId[0].id).toBe('res-auditorio');
+
+    const item1 = { id: '1', title: 'Sala Auditorio' };
+    const item2 = { id: '2', title: 'Auditorio' };
+    const first = fuzzySearchItems([item1, item2], 'auditorio', ['title']);
+    expect(first.map((i) => i.id)).toEqual(['2', '1']);
+
+    item1.title = 'Auditorio';
+    item2.title = 'Otro Espacio';
+    const updated = fuzzySearchItems([item1, item2], 'auditorio', ['title']);
+    expect(updated.map((i) => i.id)).toEqual(['1']);
+  });
 });

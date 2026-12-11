@@ -216,17 +216,18 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
   };
 
   const handleExportCsv = async () => {
+    let exportLogs = logs;
     if (hasMoreAuditLogs && onLoadMoreAuditLogs) {
       const all = new Map(logs.map(log => [log.id, log]));
-      let more = hasMoreAuditLogs;
+      let more: boolean = hasMoreAuditLogs;
       while (more) {
         const loaded = await onLoadMoreAuditLogs();
         loaded.forEach(log => all.set(log.id, log));
         more = loaded.length > 0 && loaded.length >= 100;
       }
-      logs = [...all.values()].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      exportLogs = [...all.values()].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     }
-    if (logs.length === 0) {
+    if (exportLogs.length === 0) {
       setFeedbackMessage({
         type: 'error',
         text: 'No hay registros de auditoría para exportar.'
@@ -235,7 +236,7 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
     }
 
     const headers = ['Fecha y Hora', 'Usuario', 'Rol', 'Acción', 'Descripción', 'Fecha Reserva', 'Horario', 'Espacio', 'Responsable', 'Restaurado'];
-    const rows = logs.map((l) => [
+    const rows = exportLogs.map((l) => [
       new Date(l.timestamp).toLocaleString('es-CL'),
       `"${(l.user || '').replace(/"/g, '""')}"`,
       `"${(l.userRole || '').replace(/"/g, '""')}"`,

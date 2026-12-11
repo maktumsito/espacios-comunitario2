@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useDeferredValue, useMemo } from 'react';
 import { Reservation, SpaceRating, UpdateScope, isSingleDayMultiSpaceReservation } from '../types';
 import { generateRecurrenceDates, getChileLocalDateString } from '../utils/dateUtils';
 import { getSeriesEditStartDate } from '../utils/recurringEdits';
@@ -183,10 +183,13 @@ export function useReservationSeriesState({
     return filterOutChileanHolidays(rawPatternDates);
   }, [rawPatternDates]);
 
-  // Applicant ratings history alert
+  // Applicant ratings history alert (deferred so typing in responsable/telefono stays instant)
+  const deferredResponsable = useDeferredValue(formData.responsable || '');
+  const deferredTelefonoContacto = useDeferredValue(formData.telefonoContacto);
+  const deferredRatings = useDeferredValue(ratings);
   const responsibleHistoryAlert = useMemo(() => {
-    return getResponsibleHistoryAlert(formData.responsable || '', formData.telefonoContacto, ratings);
-  }, [formData.responsable, formData.telefonoContacto, ratings]);
+    return getResponsibleHistoryAlert(deferredResponsable, deferredTelefonoContacto, deferredRatings);
+  }, [deferredResponsable, deferredTelefonoContacto, deferredRatings]);
 
   // Chilean holiday analysis for specific dates
   const specificHolidayAnalysis = useMemo(() => {

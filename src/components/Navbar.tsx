@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ModalOverlay } from "./common/ModalOverlay";
 import { ViewMode } from "../types";
+import { prefetchTarget, type PrefetchableTarget } from "../utils/prefetchViews";
 import {
   AuthUser,
   isCoordinatorOrAdmin,
@@ -233,6 +234,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         id={mobile ? id.replace("nav-tab-", "nav-mobile-tab-") : id}
         type="button"
         onClick={() => run(() => onViewChange(view))}
+        onMouseEnter={() => prefetchTarget(view)}
+        onFocus={() => prefetchTarget(view)}
         aria-current={active ? "page" : undefined}
         className={`flex w-full min-h-12 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-left transition-colors ${active ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
       >
@@ -251,6 +254,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
     Icon: typeof Printer,
     id?: string,
     destructive = false,
+    prefetchId?: PrefetchableTarget,
   ) =>
     action && (
       <button
@@ -258,6 +262,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         id={id}
         type="button"
         onClick={() => run(action)}
+        onMouseEnter={prefetchId ? () => prefetchTarget(prefetchId) : undefined}
+        onFocus={prefetchId ? () => prefetchTarget(prefetchId) : undefined}
         className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${destructive ? "text-red-700 hover:bg-red-50" : "text-slate-700 hover:bg-slate-100"}`}
       >
         <Icon className="h-4 w-4 shrink-0" />
@@ -269,19 +275,21 @@ const NavbarComponent: React.FC<NavbarProps> = ({
       {(onOpenPrintModal || onOpenFilteredSchedule || onOpenGmailDispatch) && (
         <section aria-label="Documentos" className="py-2 first:pt-0">
           <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Documentos</h3>
-          {toolButton("Generar planilla filtrada", onOpenFilteredSchedule, FileSpreadsheet, "navbar-btn-filtered-schedule")}
-          {toolButton("Imprimir agenda diaria", onOpenPrintModal, Printer)}
+          {toolButton("Generar planilla filtrada", onOpenFilteredSchedule, FileSpreadsheet, "navbar-btn-filtered-schedule", false, "FilteredScheduleModal")}
+          {toolButton("Imprimir agenda diaria", onOpenPrintModal, Printer, undefined, false, "PrintScheduleModal")}
           {toolButton(
             "Preparar envío por Gmail",
             onOpenGmailDispatch,
             Mail,
             isMobileDrawerOpen ? "mobile-drawer-btn-gmail-dispatch" : "navbar-btn-gmail-dispatch",
+            false,
+            "GmailDispatchModal",
           )}
         </section>
       )}
       <section aria-label="Datos" className="py-2 first:pt-0">
         <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Datos</h3>
-        {toolButton("Importar, exportar y respaldos", onOpenImportExport, Database)}
+        {toolButton("Importar, exportar y respaldos", onOpenImportExport, Database, undefined, false, "ImportExportModal")}
       </section>
       {isCoordinatorOrAdmin(currentUser) && (
         <section aria-label="Administración de datos" className="py-2">
@@ -418,6 +426,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                     id={id.replace("nav-tab-", "nav-header-tab-")}
                     type="button"
                     onClick={() => run(() => onViewChange(view))}
+                    onMouseEnter={() => prefetchTarget(view)}
+                    onFocus={() => prefetchTarget(view)}
                     aria-current={active ? "page" : undefined}
                     className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${active ? "bg-blue-50/90 text-blue-700 ring-1 ring-blue-200/80 shadow-2xs" : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"}`}
                   >
@@ -456,8 +466,14 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 id="btn-navbar-command-palette"
                 type="button"
                 onClick={onOpenCommandPalette}
-                onMouseEnter={onPrefetchCommandPalette}
-                onFocus={onPrefetchCommandPalette}
+                onMouseEnter={() => {
+                  onPrefetchCommandPalette?.();
+                  prefetchTarget("GlobalCommandPalette");
+                }}
+                onFocus={() => {
+                  onPrefetchCommandPalette?.();
+                  prefetchTarget("GlobalCommandPalette");
+                }}
                 aria-label="Buscar reservas o ejecutar comandos (Ctrl+K o Cmd+K)"
                 className={`${iconButton} sm:gap-2 sm:px-3`}
               >
@@ -600,6 +616,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 id="btn-navbar-quick-request"
                 type="button"
                 onClick={onOpenQuickRequest}
+                onMouseEnter={() => prefetchTarget("QuickRequestCreatorModal")}
+                onFocus={() => prefetchTarget("QuickRequestCreatorModal")}
                 aria-label="Crear reserva rápida pegando texto o correo con IA"
                 title="Pegar solicitud de WhatsApp/correo (IA)"
                 className={`${iconButton} sm:gap-1.5 sm:px-2.5 text-indigo-700 hover:bg-indigo-50`}
@@ -613,8 +631,14 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 id="btn-new-reservation"
                 type="button"
                 onClick={onNewReservation}
-                onMouseEnter={onPrefetchNewReservation}
-                onFocus={onPrefetchNewReservation}
+                onMouseEnter={() => {
+                  onPrefetchNewReservation?.();
+                  prefetchTarget("ReservationModal");
+                }}
+                onFocus={() => {
+                  onPrefetchNewReservation?.();
+                  prefetchTarget("ReservationModal");
+                }}
                 className="ml-2 hidden min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 lg:inline-flex"
               >
                 <Plus className="h-4 w-4" />
@@ -633,6 +657,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           id="nav-mobile-tab-mobile"
           type="button"
           onClick={() => onViewChange(lastAgenda.current)}
+          onMouseEnter={() => prefetchTarget(lastAgenda.current)}
+          onFocus={() => prefetchTarget(lastAgenda.current)}
           aria-current={isAgenda ? "page" : undefined}
           className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${isAgenda ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
         >
@@ -643,6 +669,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           id="nav-mobile-bottom-spaces"
           type="button"
           onClick={() => onViewChange("spaces")}
+          onMouseEnter={() => prefetchTarget("spaces")}
+          onFocus={() => prefetchTarget("spaces")}
           aria-current={currentView === "spaces" ? "page" : undefined}
           className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${currentView === "spaces" ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
         >
@@ -654,6 +682,14 @@ const NavbarComponent: React.FC<NavbarProps> = ({
             id="btn-mobile-new-reservation"
             type="button"
             onClick={onNewReservation}
+            onMouseEnter={() => {
+              onPrefetchNewReservation?.();
+              prefetchTarget("ReservationModal");
+            }}
+            onFocus={() => {
+              onPrefetchNewReservation?.();
+              prefetchTarget("ReservationModal");
+            }}
             className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-blue-700 text-[11px] font-bold text-white shadow-xs active:scale-[0.98] transition"
           >
             <Plus className="h-5 w-5" />

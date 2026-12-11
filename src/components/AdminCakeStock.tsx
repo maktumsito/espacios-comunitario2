@@ -3,9 +3,15 @@ import { Cake } from 'lucide-react';
 import { dataRequest } from '../firebase/gateway';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { CAKE_END, CAKE_START, CAKE_STOCK_CHANGED, type CakeStock } from '../utils/reservationCakes';
+import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
+
+const CAKE_STOCK_CACHE_KEY = 'admin-cake-stock';
+const CAKE_STOCK_SWR_TTL_MS = 30_000;
 
 export function AdminCakeStock() {
-  const [stock, setStock] = useState<CakeStock | null>(null);
+  const cachedStock = readSwrCache<CakeStock>(CAKE_STOCK_CACHE_KEY, CAKE_STOCK_SWR_TTL_MS);
+  const [stock, setStock] = useState<CakeStock | null>(() => cachedStock?.data ?? null);
+  const [revalidating, setRevalidating] = useState(() => !cachedStock);
   const [direction, setDirection] = useState<'add' | 'remove'>('add');
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
@@ -20,16 +26,24 @@ export function AdminCakeStock() {
   const exceedsLimit = !Number.isSafeInteger(proposedCapacity);
   const showEstimate = Boolean(stock && delta && !exceedsStock && !exceedsLimit);
   const refresh = useCallback(async () => {
+    setRevalidating(true);
     try {
-      setStock(await dataRequest('/api/reservations/cake-stock', {}));
+      const fresh = await dataRequest('/api/reservations/cake-stock', {});
+      setStock(fresh);
+      writeSwrCache(CAKE_STOCK_CACHE_KEY, fresh);
       setError('');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'No se pudo consultar el stock.');
+    } finally {
+      setRevalidating(false);
     }
   }, []);
   useEffect(() => {
     void refresh();
-    const onChange = () => void refresh();
+    const onChange = () => {
+      invalidateSwrCache(CAKE_STOCK_CACHE_KEY);
+      void refresh();
+    };
     window.addEventListener(CAKE_STOCK_CHANGED, onChange);
     window.addEventListener('focus', onChange);
     return () => {
@@ -50,6 +64,7 @@ export function AdminCakeStock() {
     try {
       const updated = await dataRequest('/api/reservations/cake-stock/adjust', { operationId, delta, reason });
       setStock(updated);
+      writeSwrCache(CAKE_STOCK_CACHE_KEY, updated);
       pending.current = null;
       setQuantity('');
       setReason('');
@@ -74,6 +89,7 @@ export function AdminCakeStock() {
       <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950" aria-live="polite">
         {stock ? <>
           <strong className="text-lg tabular-nums">{stock.available + (showEstimate ? delta : 0)} de {showEstimate ? proposedCapacity : stock.capacity}</strong> tortas disponibles · {stock.capacity - stock.available} asignadas
+          {revalidating && <span className="ml-2 text-xs font-medium text-amber-800">Actualizando…</span>}
           {showEstimate && <span className="block text-xs">Saldo estimado al guardar</span>}
         </> :
           error ? <button type="button" className="font-semibold underline" onClick={() => void refresh()}>Volver a consultar el stock</button> : 'Consultando stock…'}

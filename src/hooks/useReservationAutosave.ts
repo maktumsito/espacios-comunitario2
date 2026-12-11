@@ -307,6 +307,9 @@ export function useReservationAutosave({
 
   // Track initial snapshot when modal opens to detect if user has modified anything
   const initialSnapshotRef = useRef<string | null>(null);
+  const initialComparableRef = useRef<typeof latestStateRef.current | null>(null);
+  const initialStateSettledRef = useRef(false);
+  const hasPendingAutosaveRef = useRef(false);
   const clearedRef = useRef(false);
   const lastPersistedSnapshotRef = useRef<string | null>(null);
 
@@ -317,6 +320,9 @@ export function useReservationAutosave({
       setHasUnsavedChanges(false);
       setDraftData(null);
       initialSnapshotRef.current = null;
+      initialComparableRef.current = null;
+      initialStateSettledRef.current = false;
+      hasPendingAutosaveRef.current = false;
       clearedRef.current = false;
       lastPersistedSnapshotRef.current = null;
       return;
@@ -345,22 +351,34 @@ export function useReservationAutosave({
     }
 
     clearedRef.current = false;
+    hasPendingAutosaveRef.current = false;
+    initialStateSettledRef.current = false;
     lastPersistedSnapshotRef.current = null;
     // The next task runs after the parent's prefill effects have settled.
     const timer = setTimeout(() => {
+      initialComparableRef.current = latestStateRef.current;
       initialSnapshotRef.current = JSON.stringify(latestStateRef.current);
+      initialStateSettledRef.current = true;
     }, 0);
     return () => clearTimeout(timer);
 
   }, [isOpen, storageKey]);
 
   // Method to save state immediately
-  const persistDraftImmediately = useCallback(() => {
+  const persistDraftImmediately = useCallback((skipStateUpdate = false) => {
     if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
     const current = latestStateRef.current;
     if (!current || clearedRef.current) return;
     const snapshot = JSON.stringify(current);
-    if (snapshot === initialSnapshotRef.current || snapshot === lastPersistedSnapshotRef.current) return;
+    if (snapshot === initialSnapshotRef.current) {
+      hasPendingAutosaveRef.current = false;
+      if (!skipStateUpdate) setHasUnsavedChanges(false);
+      return;
+    }
+    if (snapshot === lastPersistedSnapshotRef.current) {
+      hasPendingAutosaveRef.current = false;
+      return;
+    }
 
     // Check if there is meaningful data to save
     const f = current.formData;
@@ -378,6 +396,7 @@ export function useReservationAutosave({
     );
 
     if (!hasMeaningfulData && !current.isEditing) {
+      hasPendingAutosaveRef.current = false;
       return;
     }
 
@@ -416,8 +435,11 @@ export function useReservationAutosave({
       localStorage.setItem(current.storageKey, JSON.stringify(sanitizedDraft));
       localStorage.setItem(ACTIVE_CONTEXT_KEY, current.storageKey);
       lastPersistedSnapshotRef.current = snapshot;
-      setHasUnsavedChanges(true);
-      setLastSavedAt(draft.savedAt);
+      hasPendingAutosaveRef.current = false;
+      if (!skipStateUpdate) {
+        setHasUnsavedChanges(true);
+        setLastSavedAt(draft.savedAt);
+      }
     } catch (err) {
       console.warn('Error al guardar borrador en localStorage:', err);
     }
@@ -425,12 +447,39 @@ export function useReservationAutosave({
 
   // Debounced autosave effect while user is typing or changing fields
   useEffect(() => {
-    if (!isOpen || clearedRef.current) return;
-    if (initialSnapshotRef.current) {
-      const currentSnapshot = JSON.stringify(latestStateRef.current);
-      setHasUnsavedChanges(currentSnapshot !== initialSnapshotRef.current);
+    if (!isOpen || clearedRef.current || !initialStateSettledRef.current) return;
+    const base = initialComparableRef.current;
+    const cur = latestStateRef.current;
+    const hasRefChanges = !base ||
+      cur.formData !== base.formData ||
+      cur.bookingMode !== base.bookingMode ||
+      cur.specificDates !== base.specificDates ||
+      cur.selectedDays !== base.selectedDays ||
+      cur.recurrenceStartDate !== base.recurrenceStartDate ||
+      cur.recurrenceEndDate !== base.recurrenceEndDate ||
+      cur.useCustomSchedulesPerDate !== base.useCustomSchedulesPerDate ||
+      cur.dateSchedules !== base.dateSchedules ||
+      cur.useCustomSchedulesPerDay !== base.useCustomSchedulesPerDay ||
+      cur.daySchedules !== base.daySchedules ||
+      cur.enableSingleSecondSpace !== base.enableSingleSecondSpace ||
+      cur.singleSecondSpace !== base.singleSecondSpace ||
+      cur.singleSecondStartTime !== base.singleSecondStartTime ||
+      cur.singleSecondEndTime !== base.singleSecondEndTime ||
+      cur.additionalSpaces !== base.additionalSpaces ||
+      cur.descargarCartaAlCrear !== base.descargarCartaAlCrear ||
+      cur.editScope !== base.editScope ||
+      cur.settings !== base.settings;
+
+    if (!hasRefChanges) {
+      hasPendingAutosaveRef.current = false;
+      setHasUnsavedChanges(false);
+      setIsSaving(false);
+      return;
     }
-    // Compare the whole state at persistence time, after debounce, not on every keystroke.
+
+    // Serialization runs only inside the debounced timer (>= 400ms) or flush, never on keystrokes.
+    hasPendingAutosaveRef.current = true;
+    setHasUnsavedChanges(true);
     setIsSaving(true);
     const handler = setTimeout(() => {
       persistDraftImmediately();
@@ -461,17 +510,21 @@ export function useReservationAutosave({
     settings
   ]);
 
-  // Window beforeunload listener to flush state to localStorage immediately upon accidental reload/navigation
+  // Window beforeunload & unmount/close listener to flush pending state to localStorage
   useEffect(() => {
     if (!isOpen) return;
 
     const handleBeforeUnload = () => {
-      persistDraftImmediately();
+      persistDraftImmediately(true);
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (hasPendingAutosaveRef.current && !clearedRef.current) {
+        hasPendingAutosaveRef.current = false;
+        persistDraftImmediately(true);
+      }
     };
   }, [isOpen, persistDraftImmediately]);
 
@@ -487,6 +540,7 @@ export function useReservationAutosave({
   // User action: discard draft
   const discardDraft = useCallback(() => {
     recordUxFrictionEvent({ category: 'draft_discarded', fieldOrModule: 'reservation_form' });
+    hasPendingAutosaveRef.current = false;
     removeStoredDraft(storageKey);
     setHasDraft(false);
     setHasUnsavedChanges(false);
@@ -496,12 +550,17 @@ export function useReservationAutosave({
   // Action on successful submission: clear draft and active context
   const clearDraft = useCallback(() => {
     clearedRef.current = true;
+    hasPendingAutosaveRef.current = false;
     setIsSaving(false);
     removeStoredDraft(storageKey);
     setHasDraft(false);
     setHasUnsavedChanges(false);
     setDraftData(null);
   }, [storageKey]);
+
+  const saveNow = useCallback(() => {
+    persistDraftImmediately(false);
+  }, [persistDraftImmediately]);
 
   return {
     hasDraft,
@@ -513,6 +572,6 @@ export function useReservationAutosave({
     restoreDraft,
     discardDraft,
     clearDraft,
-    saveNow: persistDraftImmediately
+    saveNow
   };
 }

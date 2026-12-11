@@ -56,11 +56,11 @@ it('ignores occupancy on a range boundary that is not a selected Wednesday', () 
   fireEvent.change(screen.getByRole('combobox', { name: 'Modalidad de Reserva o Repetición' }), { target: { value: 'pattern' } });
   expect(screen.queryByRole('button', { name: /Solucionar Topamientos/ })).toBeNull();
 });
-it('still detects a real overlapping Wednesday in the new series', () => {
+it('still detects a real overlapping Wednesday in the new series', async () => {
   open([{ ...source, id: 'occupied-wednesday', fecha: '2027-02-03' }]);
   configure();
   fireEvent.click(screen.getByRole('button', { name: /Solucionar Topamientos/ }));
-  expect(screen.getByText('Quedan 1 conflicto(s) sin resolver.')).toBeTruthy();
+  expect(await screen.findByText('Quedan 1 conflicto(s) sin resolver.')).toBeTruthy();
   expect(screen.queryByText('¡Todos los topamientos han sido resueltos!')).toBeNull();
 });
 it('replaces the original selected date when a single clone moves and becomes a specific-date booking', async () => {

@@ -352,7 +352,7 @@ export function isRatingAllowedForReservation(
      * Persists a rating immutably in local cache and Firestore.
      * Performs strict client and server-side validation against future event rating.
      */
-    export async function saveSpaceRating(rating: SpaceRating, reservation?: Reservation): Promise<void> {
+    export async function saveSpaceRating(rating: SpaceRating, reservation?: Reservation): Promise<SpaceRating> {
       const target = reservation || getLocalCache().find(row => row.id === rating.reservationId);
       if (target) {
         const eligibility = isRatingAllowedForReservation(target);
@@ -382,6 +382,7 @@ export function isRatingAllowedForReservation(
         ? current.map(row => row.id === saved.id || row.reservationId === saved.reservationId ? saved : row)
         : [saved, ...current]);
       dequeuePendingRating(rating.id);
+      return saved;
     }
 
     /**

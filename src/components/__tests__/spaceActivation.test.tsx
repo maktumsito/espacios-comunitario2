@@ -7,6 +7,7 @@ import { DailyUsageView } from '../DailyUsageView';
 import { GlobalCommandPalette } from '../GlobalCommandPalette';
 import { AnalyticsView } from '../AnalyticsView';
 import { PrintScheduleModal } from '../PrintScheduleModal';
+import { SpaceDashboard } from '../SpaceDashboard';
 import { findAlternativeFreeSpaces } from '../../utils/conflictRecommender';
 import type { Reservation, SpaceInfo } from '../../types';
 
@@ -134,4 +135,45 @@ it('excludes deactivated spaces from PrintScheduleModal even when showing all sp
   expect(within(report).getByText(/Sala 2/i)).toBeTruthy();
   expect(within(report).getByText(/Sala Audio \/ Video/i)).toBeTruthy();
   expect(within(report).queryByText(/Box 1/i)).toBeNull();
+});
+
+it('counts historical reservations per room in O(N) in SpaceDashboard including shared spaces', () => {
+  render(
+    <SpaceDashboard
+      reservations={[
+        { ...row, id: 'r1', espacio: 'SALA 2' },
+        { ...row, id: 'r2', espacio: 'SALA 2 / SALA AUDIO / VIDEO' },
+      ]}
+      spaces={[room, customActiveRoom]}
+      onSelectSpace={vi.fn()}
+      onNewReservationForSpace={vi.fn()}
+      onSelectReservation={vi.fn()}
+    />
+  );
+  expect(screen.getAllByText('Histórico: 2')).toHaveLength(1);
+  expect(screen.getAllByText('Histórico: 1')).toHaveLength(1);
+});
+
+it('matches applicants lazily in GlobalCommandPalette only when query length >= 2', () => {
+  const onFilterByApplicant = vi.fn();
+  render(
+    <GlobalCommandPalette
+      isOpen
+      onClose={vi.fn()}
+      reservations={[{ ...row, responsable: 'Camila Valdés' }]}
+      spaces={[room]}
+      onSelectReservation={vi.fn()}
+      onNavigateToView={vi.fn()}
+      onNewReservation={vi.fn()}
+      onFilterByApplicant={onFilterByApplicant}
+    />
+  );
+  const input = screen.getByLabelText('Buscar reservas y comandos');
+  expect(screen.queryByText('Vecinos y Solicitantes')).toBeNull();
+  fireEvent.change(input, { target: { value: 'C' } });
+  expect(screen.queryByText('Vecinos y Solicitantes')).toBeNull();
+  fireEvent.change(input, { target: { value: 'Camila' } });
+  expect(screen.getByText('Vecinos y Solicitantes')).toBeTruthy();
+  fireEvent.click(screen.getByText('Camila Valdés'));
+  expect(onFilterByApplicant).toHaveBeenCalledWith('Camila Valdés');
 });

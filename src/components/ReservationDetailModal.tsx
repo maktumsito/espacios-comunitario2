@@ -32,8 +32,7 @@ import {
   GitMerge
 } from 'lucide-react';
 import { format } from 'date-fns';
-import { CommitmentLetterModal } from './CommitmentLetterModal';
-import { MergeReservationsModal } from './MergeReservationsModal';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   buildGoogleCalendarUrl,
   buildReservationReceiptText,
@@ -58,6 +57,37 @@ import { ConfirmationModal } from './common/ConfirmationModal';
 import { BaseModal } from './common/BaseModal';
 import { canReplaceOccurrence } from '../utils/reservationReplacement';
 import { normalizeLifecycleState } from '../utils/businessRulesEngine';
+
+const CommitmentLetterModal = lazyWithRetry(
+  () => import('./CommitmentLetterModal').then((m) => ({ default: m.CommitmentLetterModal })),
+  'CommitmentLetterModal'
+);
+
+const MergeReservationsModal = lazyWithRetry(
+  () => import('./MergeReservationsModal').then((m) => ({ default: m.MergeReservationsModal })),
+  'MergeReservationsModal'
+);
+
+const prefetchCommitmentLetterModal = () => {
+  void import('./CommitmentLetterModal').catch(() => {});
+};
+
+const prefetchMergeReservationsModal = () => {
+  void import('./MergeReservationsModal').catch(() => {});
+};
+
+const DetailSubmodalFallback = () => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+  >
+    <div className="rounded-xl bg-white px-4 py-3 text-xs font-semibold text-slate-700 shadow-xl border border-slate-200 flex items-center gap-2">
+      <span className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <span>Cargando ventana…</span>
+    </div>
+  </div>
+);
 
 
 interface ReservationDetailModalProps {
@@ -107,6 +137,21 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
 
   const [savingReplacement, setSavingReplacement] = React.useState(false);
   const savingReplacementRef = React.useRef(false);
+  const [pendingEstado, setPendingEstado] = React.useState<'activa' | 'cancelada' | null>(null);
+  const [pendingReplacementActive, setPendingReplacementActive] = React.useState<boolean | null>(null);
+  const [pendingImportant, setPendingImportant] = React.useState<'Sí' | 'No' | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  const activeReservationIdRef = React.useRef<string | null>(reservation?.id ?? null);
+  activeReservationIdRef.current = isOpen ? (reservation?.id ?? null) : null;
+
+  React.useEffect(() => {
+    setPendingEstado(null);
+    setPendingReplacementActive(null);
+    setPendingImportant(null);
+    setActionError(null);
+    setShowCommitmentLetter(false);
+    setShowMergeModal(false);
+  }, [isOpen, reservation?.id]);
 
   // Accessible non-blocking confirmation dialog state (D4)
   const [confirmModal, setConfirmModal] = React.useState<{
@@ -152,20 +197,37 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
   const canCreate = userCanCreateReservations(currentUser);
   const hideSensitiveContact = isAuxiliar(currentUser);
   const typeVisual = getReservationTypeVisual(reservation);
+  const effectiveEstado = pendingEstado ?? reservation.estado;
+  const effectiveImportant = pendingImportant ?? reservation.importante;
   const linkedId = reservation.reemplazaReservaId || reservation.reemplazadaPorReservaId;
   const related = linkedId ? allReservations.find(r => r.id === linkedId) : undefined;
   const replacement = reservation.reemplazaReservaId ? reservation : related;
-  const replacementActive = replacement ? replacement.estado !== 'cancelada' : reservation.estado === 'cancelada';
+  const replacementActive = replacement ? replacement.estado !== 'cancelada' : effectiveEstado === 'cancelada';
+  const effectiveReplacementActive = pendingReplacementActive !== null ? pendingReplacementActive : replacementActive;
   const original = reservation.reemplazaReservaId ? related : reservation;
   const toggleReplacement = async () => {
     if (!onSetReplacementActive || savingReplacementRef.current) return;
+    const targetId = reservation.id;
+    const nextActive = !replacementActive;
     savingReplacementRef.current = true;
     setSavingReplacement(true);
+    setPendingReplacementActive(nextActive);
+    setActionError(null);
     try {
-      await onSetReplacementActive(reservation, !replacementActive);
+      const result = await onSetReplacementActive(reservation, nextActive);
+      if ((result as unknown) === false && activeReservationIdRef.current === targetId) {
+        setPendingReplacementActive(null);
+        setActionError('No se pudo actualizar el estado del reemplazo.');
+      }
+    } catch (err: any) {
+      if (activeReservationIdRef.current === targetId) {
+        setPendingReplacementActive(null);
+        setActionError(err?.message || 'No se pudo actualizar el estado del reemplazo.');
+      }
     } finally {
       savingReplacementRef.current = false;
       setSavingReplacement(false);
+      setPendingReplacementActive(null);
     }
   };
 
@@ -186,24 +248,56 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
   };
 
   const handleToggleCancel = () => {
-    if (!reservation) return;
-    const isCurrentlyCancelled = reservation.estado === 'cancelada';
+    if (!reservation || pendingEstado !== null) return;
+    const isCurrentlyCancelled = effectiveEstado === 'cancelada';
+    const nextEstado: 'activa' | 'cancelada' = isCurrentlyCancelled ? 'activa' : 'cancelada';
     const activityLabel = formatDisplayTitle(reservation.descripcion || reservation.tipoActividad);
     const scheduleSummary = `${activityLabel} (${formatDisplayTitle(reservation.espacio)}, ${formatDateDDMMYYYY(reservation.fecha)}, ${reservation.horaInicio}–${reservation.horaFin})`;
+    const runToggle = async () => {
+      const targetId = reservation.id;
+      closeConfirm();
+      setActionError(null);
+      setPendingEstado(nextEstado);
+      try {
+        const result = await onUpdateReservation?.({
+          ...reservation,
+          estado: nextEstado
+        });
+        if (result === false) {
+          if (activeReservationIdRef.current === targetId) {
+            setPendingEstado(null);
+            setActionError(
+              isCurrentlyCancelled
+                ? 'No se pudo reactivar la reserva. Se restauró el estado cancelado.'
+                : 'No se pudo cancelar la reserva. Se restauró el estado activo.'
+            );
+          }
+          return;
+        }
+        if (activeReservationIdRef.current === targetId) {
+          setPendingEstado(null);
+          onClose();
+        }
+      } catch (err: any) {
+        if (activeReservationIdRef.current === targetId) {
+          setPendingEstado(null);
+          setActionError(
+            err?.message ||
+              (isCurrentlyCancelled
+                ? 'No se pudo reactivar la reserva. Se restauró el estado cancelado.'
+                : 'No se pudo cancelar la reserva. Se restauró el estado activo.')
+          );
+        }
+      }
+    };
+
     if (isCurrentlyCancelled) {
       openConfirm({
         title: '¿Reactivar esta reserva?',
         message: `La actividad ${scheduleSummary} volverá a figurar como confirmada y ocupará su horario en la agenda.`,
         confirmLabel: 'Reactivar reserva',
         variant: 'primary',
-        onConfirm: async () => {
-          const result = await onUpdateReservation?.({
-            ...reservation,
-            estado: 'activa'
-          });
-          closeConfirm();
-          if (result !== false) onClose();
-        }
+        onConfirm: runToggle
       });
     } else {
       const attendanceNotice = reservation.realizada === 'Sí'
@@ -214,15 +308,35 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
         message: `La actividad ${scheduleSummary} se marcará como cancelada en el historial y su horario quedará liberado de inmediato para nuevas reservas.${attendanceNotice}`,
         confirmLabel: 'Cancelar esta reserva',
         variant: 'warning',
-        onConfirm: async () => {
-          const result = await onUpdateReservation?.({
-            ...reservation,
-            estado: 'cancelada'
-          });
-          closeConfirm();
-          if (result !== false) onClose();
-        }
+        onConfirm: runToggle
       });
+    }
+  };
+
+  const handleToggleImportant = async () => {
+    if (!reservation || !onUpdateReservation || pendingImportant !== null) return;
+    const targetId = reservation.id;
+    const nextImportant: 'Sí' | 'No' = effectiveImportant === 'Sí' ? 'No' : 'Sí';
+    setActionError(null);
+    setPendingImportant(nextImportant);
+    try {
+      const result = await onUpdateReservation({
+        ...reservation,
+        importante: nextImportant
+      });
+      if (result === false && activeReservationIdRef.current === targetId) {
+        setPendingImportant(null);
+        setActionError('No se pudo actualizar el estado de importancia.');
+        return;
+      }
+      if (activeReservationIdRef.current === targetId) {
+        setPendingImportant(null);
+      }
+    } catch (err: any) {
+      if (activeReservationIdRef.current === targetId) {
+        setPendingImportant(null);
+        setActionError(err?.message || 'No se pudo actualizar el estado de importancia.');
+      }
     }
   };
 
@@ -251,27 +365,27 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: typeVisual.accent }} />
                   <span>{typeVisual.label}</span>
                 </span>
-                {normalizeLifecycleState(reservation.estado) === 'activa' && (
+                {normalizeLifecycleState(effectiveEstado) === 'activa' && (
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    ✓ Confirmada
+                    {pendingEstado === 'activa' ? '⏳ Reactivando…' : '✓ Confirmada'}
                   </span>
                 )}
-                {normalizeLifecycleState(reservation.estado) === 'cancelada' && (
+                {normalizeLifecycleState(effectiveEstado) === 'cancelada' && (
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                    Cancelada
+                    {pendingEstado === 'cancelada' ? '⏳ Cancelando…' : 'Cancelada'}
                   </span>
                 )}
-                {normalizeLifecycleState(reservation.estado) === 'rechazada' && (
+                {normalizeLifecycleState(effectiveEstado) === 'rechazada' && (
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">
                     Rechazada
                   </span>
                 )}
-                {normalizeLifecycleState(reservation.estado) === 'eliminada' && (
+                {normalizeLifecycleState(effectiveEstado) === 'eliminada' && (
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300">
                     Eliminada
                   </span>
                 )}
-                {reservation.importante === 'Sí' && (
+                {effectiveImportant === 'Sí' && (
                   <span className="flex items-center space-x-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                     <Flame className="w-3 h-3 text-amber-500" />
                     <span>Importante</span>
@@ -288,18 +402,25 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                     Fin de Semana
                   </span>
                 )}
-                {reservation.estado === 'cancelada' && (
+                {effectiveEstado === 'cancelada' && (reservation.reemplazadaPorReservaId && effectiveReplacementActive ? (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
-                    {reservation.reemplazadaPorReservaId && replacementActive ? 'Suspendida por reemplazo' : '🚫 Cancelada'}
+                    Suspendida por reemplazo
                   </span>
-                )}
+                ) : pendingEstado !== 'cancelada' ? (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
+                    🚫 Cancelada
+                  </span>
+                ) : null)}
               </div>
               <h3 className="text-base font-bold text-slate-900">
                 {formatDisplayTitle(reservation.descripcion || reservation.tipoActividad)}
               </h3>
               {(reservation.reemplazaReservaId || reservation.reemplazadaPorReservaId) && (
                 <div className="mt-2 text-xs text-indigo-800 space-y-1">
-                  <p>{replacementActive ? 'Reemplazo activo para esta fecha.' : original?.estado === 'cancelada' ? 'La reserva original y el reemplazo están cancelados.' : original ? 'La reserva original está activa para esta fecha.' : 'Reemplazo desactivado para esta fecha.'}</p>
+                  <p>
+                    {effectiveReplacementActive ? 'Reemplazo activo para esta fecha.' : original?.estado === 'cancelada' ? 'La reserva original y el reemplazo están cancelados.' : original ? 'La reserva original está activa para esta fecha.' : 'Reemplazo desactivado para esta fecha.'}
+                    {savingReplacement && <span className="ml-1.5 text-[11px] font-bold text-indigo-600">(Guardando cambio…)</span>}
+                  </p>
                   <p>Motivo: {reservation.motivoReemplazo}</p>
                   {(() => {
                     const relatedRes = related;
@@ -347,6 +468,25 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
         }
         bodyClassName="p-6 sm:p-7 space-y-5 overflow-y-auto max-h-[calc(90vh-100px)]"
       >
+        {actionError && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-semibold flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              aria-label="Cerrar mensaje de error"
+              className="text-rose-700 hover:text-rose-950 p-1 rounded cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Solicitud de Eliminación en Espera de Autorización Banner */}
         {reservation.solicitudEliminacion && (
@@ -834,6 +974,8 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                 id="btn-detail-carta-compromiso"
                 type="button"
                 aria-label="Generar e imprimir Carta de Compromiso oficial"
+                onMouseEnter={prefetchCommitmentLetterModal}
+                onFocus={prefetchCommitmentLetterModal}
                 onClick={() => setShowCommitmentLetter(true)}
                 className="flex items-center space-x-1.5 text-xs text-amber-950 bg-amber-400 hover:bg-amber-300 font-black px-3 py-2 rounded-xl transition shadow-xs cursor-pointer"
                 title="Generar e imprimir Carta de Compromiso oficial"
@@ -930,16 +1072,25 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                 <button
                   id="btn-detail-toggle-cancel"
                   type="button"
+                  disabled={pendingEstado !== null}
                   onClick={handleToggleCancel}
-                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-xs transition cursor-pointer border ${
-                    reservation.estado === 'cancelada'
+                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-xs transition cursor-pointer border disabled:opacity-60 ${
+                    effectiveEstado === 'cancelada'
                       ? 'text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border-emerald-300'
                       : 'text-amber-800 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border-amber-300'
                   }`}
-                  title={reservation.estado === 'cancelada' ? 'Reactivar reserva en la agenda' : 'Marcar como cancelada y liberar el horario'}
+                  title={effectiveEstado === 'cancelada' ? 'Reactivar reserva en la agenda' : 'Marcar como cancelada y liberar el horario'}
                 >
                   <Ban className="w-3.5 h-3.5" />
-                  <span>{reservation.estado === 'cancelada' ? 'Reactivar' : 'Cancelar reserva'}</span>
+                  <span>
+                    {pendingEstado === 'cancelada'
+                      ? 'Cancelando…'
+                      : pendingEstado === 'activa'
+                      ? 'Reactivando…'
+                      : effectiveEstado === 'cancelada'
+                      ? 'Reactivar'
+                      : 'Cancelar reserva'}
+                  </span>
                 </button>
               )}
             </div>
@@ -956,6 +1107,8 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                 <button
                   id="btn-detail-merge-duplicates"
                   type="button"
+                  onMouseEnter={prefetchMergeReservationsModal}
+                  onFocus={prefetchMergeReservationsModal}
                   onClick={() => setShowMergeModal(true)}
                   className="flex items-center space-x-1.5 text-xs text-violet-800 bg-violet-50 hover:bg-violet-100 border border-violet-200 font-bold px-3 py-2 rounded-xl transition shadow-xs cursor-pointer"
                   title="Fusionar reservas duplicadas o contiguas en este registro"
@@ -969,21 +1122,25 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
                 <button
                   id="btn-detail-toggle-important"
                   type="button"
-                  aria-label={reservation.importante === 'Sí' ? 'Desmarcar reserva importante' : 'Marcar reserva como importante'}
-                  aria-pressed={reservation.importante === 'Sí'}
-                  onClick={() => onUpdateReservation({
-                    ...reservation,
-                    importante: reservation.importante === 'Sí' ? 'No' : 'Sí'
-                  })}
-                  className={`flex items-center space-x-1.5 text-xs border font-bold px-3 py-2 rounded-xl transition shadow-xs cursor-pointer ${
-                    reservation.importante === 'Sí'
+                  disabled={pendingImportant !== null}
+                  aria-label={effectiveImportant === 'Sí' ? 'Desmarcar reserva importante' : 'Marcar reserva como importante'}
+                  aria-pressed={effectiveImportant === 'Sí'}
+                  onClick={() => { void handleToggleImportant(); }}
+                  className={`flex items-center space-x-1.5 text-xs border font-bold px-3 py-2 rounded-xl transition shadow-xs cursor-pointer disabled:opacity-60 ${
+                    effectiveImportant === 'Sí'
                       ? 'text-amber-950 bg-amber-100 hover:bg-amber-200 border-amber-300'
                       : 'text-slate-700 bg-slate-50 hover:bg-amber-50 border-slate-200'
                   }`}
-                  title={reservation.importante === 'Sí' ? 'Desmarcar reserva importante' : 'Marcar reserva como importante'}
+                  title={effectiveImportant === 'Sí' ? 'Desmarcar reserva importante' : 'Marcar reserva como importante'}
                 >
                   <Flame className="w-4 h-4 text-amber-600" />
-                  <span>{reservation.importante === 'Sí' ? 'Desmarcar Importante' : 'Marcar Importante'}</span>
+                  <span>
+                    {pendingImportant !== null
+                      ? 'Guardando…'
+                      : effectiveImportant === 'Sí'
+                      ? 'Desmarcar Importante'
+                      : 'Marcar Importante'}
+                  </span>
                 </button>
               )}
 
@@ -1040,37 +1197,41 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
         </div>
       </BaseModal>
 
-      {/* Commitment Letter Modal */}
+      {/* Commitment Letter Modal (Lazy Loaded) */}
       {showCommitmentLetter && (
-        <CommitmentLetterModal
-          isOpen={showCommitmentLetter}
-          onClose={() => setShowCommitmentLetter(false)}
-          reservationData={reservation}
-          allReservations={allReservations}
-          onUpdateReservationData={
-            canModify && onUpdateReservation
-              ? (updatedPartial) => onUpdateReservation({ ...reservation, ...updatedPartial })
-              : undefined
-          }
-        />
+        <React.Suspense fallback={<DetailSubmodalFallback />}>
+          <CommitmentLetterModal
+            isOpen={showCommitmentLetter}
+            onClose={() => setShowCommitmentLetter(false)}
+            reservationData={reservation}
+            allReservations={allReservations}
+            onUpdateReservationData={
+              canModify && onUpdateReservation
+                ? (updatedPartial) => onUpdateReservation({ ...reservation, ...updatedPartial })
+                : undefined
+            }
+          />
+        </React.Suspense>
       )}
 
-      {/* Merge Duplicate Reservations Modal */}
+      {/* Merge Duplicate Reservations Modal (Lazy Loaded) */}
       {showMergeModal && onMergeReservations && (
-        <MergeReservationsModal
-          isOpen={showMergeModal}
-          onClose={() => setShowMergeModal(false)}
-          targetReservation={reservation}
-          allReservations={allReservations}
-          onConfirmMerge={async (targetId, sourceIds) => {
-            const ok = await onMergeReservations(targetId, sourceIds);
-            if (ok !== false) {
-              setShowMergeModal(false);
-              onClose();
-            }
-            return ok;
-          }}
-        />
+        <React.Suspense fallback={<DetailSubmodalFallback />}>
+          <MergeReservationsModal
+            isOpen={showMergeModal}
+            onClose={() => setShowMergeModal(false)}
+            targetReservation={reservation}
+            allReservations={allReservations}
+            onConfirmMerge={async (targetId, sourceIds) => {
+              const ok = await onMergeReservations(targetId, sourceIds);
+              if (ok !== false) {
+                setShowMergeModal(false);
+                onClose();
+              }
+              return ok;
+            }}
+          />
+        </React.Suspense>
       )}
 
       {/* Accessible Confirmation Modal (D4) */}

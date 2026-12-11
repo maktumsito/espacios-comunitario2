@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CalendarView } from '../CalendarView';
+import { MobileAgendaView } from '../MobileAgendaView';
 import type { Reservation, SpaceBlock, SpaceInfo } from '../../types';
 import * as holidayUtils from '../../utils/holidayUtils';
 
@@ -103,4 +104,60 @@ it('reuses the loaded month when selection changes and includes both edges of a 
   fireEvent.click(screen.getByRole('button', { name: 'Mes siguiente' }));
   expect(screen.getByRole('button', { name: /^Día 13 noviembre 2025:/ }).getAttribute('aria-pressed')).toBe('true');
   expect(onHistory).toHaveBeenLastCalledWith(2025, 11);
+});
+
+it('keeps MobileAgendaView cached agenda visible during revalidation while guarding unconfirmed free-slot booking', () => {
+  const room: SpaceInfo = { id: 'AUDITORIO', name: 'AUDITORIO', category: 'General', iconName: 'Layers', color: '#0284c7', description: '' };
+  const cachedRes: Reservation = {
+    id: 'cached-1',
+    fecha: '2026-10-06',
+    horaInicio: '10:00',
+    horaFin: '11:00',
+    espacio: room.name,
+    descripcion: 'Taller en caché',
+    responsable: 'Equipo',
+    tipoActividad: 'Taller',
+    actividadRecurrente: 'No',
+    estado: 'activa',
+  };
+  const onNewMobile = vi.fn();
+  const { rerender: rerenderMobile } = render(
+    <MobileAgendaView
+      reservations={[cachedRes]}
+      spaces={[room]}
+      selectedDate={new Date(2026, 9, 6)}
+      onDateChange={vi.fn()}
+      onSelectReservation={vi.fn()}
+      onEditReservation={vi.fn()}
+      onNewReservationForDate={onNewMobile}
+      currentUser={{ username: 'admin', name: 'Admin', role: 'Administrador', initials: 'A', avatarColor: 'blue', canCreateReservations: true, canEditReservations: true }}
+      agendaReadState="updating"
+      isRevalidating
+    />
+  );
+
+  expect(screen.getByText(/Taller en Caché/i)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toMatch(/Actualizando reservas/i);
+  fireEvent.click(screen.getByRole('tab', { name: /Salas libres/i }));
+  expect(screen.getByText(/Confirmando disponibilidad en vivo/i)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /11:00–/ })).toBeNull();
+
+  rerenderMobile(
+    <MobileAgendaView
+      reservations={[cachedRes]}
+      spaces={[room]}
+      selectedDate={new Date(2026, 9, 6)}
+      onDateChange={vi.fn()}
+      onSelectReservation={vi.fn()}
+      onEditReservation={vi.fn()}
+      onNewReservationForDate={onNewMobile}
+      currentUser={{ username: 'admin', name: 'Admin', role: 'Administrador', initials: 'A', avatarColor: 'blue', canCreateReservations: true, canEditReservations: true }}
+      agendaReadState="confirmed"
+      isRevalidating={false}
+    />
+  );
+
+  const freeSlotBtn = screen.getByRole('button', { name: /11:00–/ });
+  fireEvent.click(freeSlotBtn);
+  expect(onNewMobile).toHaveBeenCalledWith('2026-10-06', room.name, '11:00', expect.any(String));
 });

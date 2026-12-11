@@ -58,6 +58,8 @@ export function buildReservationDateIndex(
   reservations: readonly Reservation[]
 ): Map<string, Reservation[]> {
   const index = new Map<string, Reservation[]>();
+  const len = reservations.length;
+  if (len === 0) return index;
   const idsByDate = new Map<string, Set<string>>();
 
   const appendToDate = (dateKey: string, r: Reservation) => {
@@ -77,7 +79,6 @@ export function buildReservationDateIndex(
     }
   };
 
-  const len = reservations.length;
   for (let i = 0; i < len; i++) {
     const r = reservations[i];
     if (!r || !r.fecha) continue;
@@ -120,14 +121,22 @@ export function buildReservationDateIndex(
   return index;
 }
 
+const hookDateIndexCache = new WeakMap<readonly Reservation[], { length: number; index: Map<string, Reservation[]> }>();
+
 /**
  * React hook to memoize the date-based reservation index.
- * Recomputes only when the underlying reservations reference changes.
+ * Uses a WeakMap fast-path across view remounts when the same reservations reference is reused.
  */
 export function useReservationDateIndex(
   reservations: readonly Reservation[]
 ): Map<string, Reservation[]> {
   return useMemo(() => {
-    return buildReservationDateIndex(reservations);
+    const cached = hookDateIndexCache.get(reservations);
+    if (cached && cached.length === reservations.length) {
+      return cached.index;
+    }
+    const index = buildReservationDateIndex(reservations);
+    hookDateIndexCache.set(reservations, { length: reservations.length, index });
+    return index;
   }, [reservations]);
 }

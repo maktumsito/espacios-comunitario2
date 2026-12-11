@@ -1,6 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { dataRequest } from '../firebase/gateway';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
+
+const INVENTORY_SWR_TTL_MS = 30_000;
+const LOCATIONS_CACHE_KEY = 'admin-inventory:locations';
+
+function articlesCacheKey(location: { id: string; generation: string }) {
+  return `admin-inventory:articles:${location.id}:${location.generation}`;
+}
 
 type Location = { id: string; name: string; generation: string };
 type Article = { id: string; name: string; quantity: number; minimumQuantity: number | null };
@@ -25,9 +33,12 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
   setSaving: (saving: boolean) => void;
   onRemove: (location: Location) => Promise<void>;
 }) {
-  const [items, setItems] = useState<Article[] | null>(null);
+  const cacheKey = articlesCacheKey(location);
+  const cachedArticles = readSwrCache<Article[]>(cacheKey, INVENTORY_SWR_TTL_MS);
+  const [items, setItems] = useState<Article[] | null>(() => cachedArticles?.data ?? null);
   const [revision, setRevision] = useState(0);
-  const [reading, setReading] = useState(true);
+  const [reading, setReading] = useState(() => !cachedArticles);
+  const [revalidating, setRevalidating] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<Article | null>(null);
@@ -38,21 +49,35 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
 
   useEffect(() => {
     const controller = new AbortController();
+    setRevalidating(true);
     dataRequest('/api/inventario/articulos', { locationId: location.id, generation: location.generation }, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setItems(result.items); })
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setItems(result.items);
+          writeSwrCache(cacheKey, result.items);
+          setError('');
+        }
+      })
       .catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)); })
-      .finally(() => { if (!controller.signal.aborted) setReading(false); });
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setReading(false);
+          setRevalidating(false);
+        }
+      });
     return () => controller.abort();
-  }, [location.id, location.generation, revision]);
+  }, [location.id, location.generation, revision, cacheKey]);
 
   function reload() {
+    invalidateSwrCache(cacheKey);
     setEditing(null);
     setName('');
     setQuantity('');
     setMinimumQuantity('');
     setError('');
     setNotice('');
-    setReading(true);
+    setRevalidating(true);
+    if (!items) setReading(true);
     setRevision(value => value + 1);
   }
 
@@ -69,7 +94,11 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
         minimumQuantity: minimumQuantity === '' ? null : Number(minimumQuantity),
         previousMinimumQuantity: editing?.minimumQuantity ?? null,
       });
-      setItems(current => includeRecord(current ?? [], item));
+      setItems(current => {
+        const next = includeRecord(current ?? [], item);
+        writeSwrCache(cacheKey, next);
+        return next;
+      });
       setEditing(null);
       setName('');
       setQuantity('');
@@ -119,6 +148,7 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
     {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
     {reading && <p role="status" className="text-sm text-slate-600">Cargando artículos…</p>}
+    {!reading && revalidating && items && <p role="status" className="text-xs text-slate-500">Actualizando listado…</p>}
     {items?.length === 0 && !reading && <p className="text-sm text-slate-600">Este lugar todavía no tiene artículos.</p>}
     {Boolean(items?.length) && <table className="w-full table-fixed border-collapse text-left text-sm">
       <thead className="bg-slate-50 text-slate-700"><tr>
@@ -156,10 +186,12 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
 }
 
 export function AdminInventory() {
-  const [locations, setLocations] = useState<Location[] | null>(null);
+  const cachedLocations = readSwrCache<Location[]>(LOCATIONS_CACHE_KEY, INVENTORY_SWR_TTL_MS);
+  const [locations, setLocations] = useState<Location[] | null>(() => cachedLocations?.data ?? null);
   const [selected, setSelected] = useState('');
   const [revision, setRevision] = useState(0);
-  const [reading, setReading] = useState(true);
+  const [reading, setReading] = useState(() => !cachedLocations);
+  const [revalidating, setRevalidating] = useState(true);
   const [saving, setSaving] = useState(false);
   const [articleSaving, setArticleSaving] = useState(false);
   const [name, setName] = useState('');
@@ -169,10 +201,22 @@ export function AdminInventory() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setRevalidating(true);
     dataRequest('/api/inventario/lugares', {}, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setLocations(result.locations); })
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setLocations(result.locations);
+          writeSwrCache(LOCATIONS_CACHE_KEY, result.locations);
+          setError('');
+        }
+      })
       .catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)); })
-      .finally(() => { if (!controller.signal.aborted) setReading(false); });
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setReading(false);
+          setRevalidating(false);
+        }
+      });
     return () => controller.abort();
   }, [revision]);
 
@@ -184,7 +228,11 @@ export function AdminInventory() {
     setNotice('');
     try {
       const { location } = await dataRequest('/api/inventario/crear-lugar', { name });
-      setLocations(current => includeRecord(current ?? [], location));
+      setLocations(current => {
+        const next = includeRecord(current ?? [], location);
+        writeSwrCache(LOCATIONS_CACHE_KEY, next);
+        return next;
+      });
       setSelected(location.id);
       setName('');
     } catch (error) {
@@ -199,7 +247,12 @@ export function AdminInventory() {
     setNotice('');
     try {
       await dataRequest('/api/inventario/eliminar-lugar', { locationId: place.id, generation: place.generation });
-      setLocations(current => current?.filter(entry => entry.id !== place.id) ?? null);
+      setLocations(current => {
+        const next = current?.filter(entry => entry.id !== place.id) ?? null;
+        if (next) writeSwrCache(LOCATIONS_CACHE_KEY, next);
+        return next;
+      });
+      invalidateSwrCache(`admin-inventory:articles:${place.id}:`);
       setSelected('');
       setError('');
       setNotice(`Lugar eliminado del inventario. ${place.name} quedó archivado.`);
@@ -220,6 +273,7 @@ export function AdminInventory() {
       </fieldset>
     </form>
     {reading && <p role="status" className="text-sm text-slate-600">Cargando lugares…</p>}
+    {!reading && revalidating && locations && <p role="status" className="text-xs text-slate-500">Actualizando lugares…</p>}
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
     {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
     {!locations && !reading && <button type="button" className={secondary} onClick={() => {

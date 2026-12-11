@@ -221,3 +221,117 @@ it('acknowledges an explicit retry even when the confirmed data is unchanged', a
   expect(p.next).toHaveBeenCalledTimes(14);
   p.stop();
 });
+
+it('retains unsubscribed views in passive 15s warmCache with zero active entries or timers and expires after TTL', async () => {
+  const query: DataViewQuery = { path: 'reservas', kind: 'query', light: true, delta: true };
+  const request = vi.fn(async (batch: DataViewQuery[]) => ({
+    results: batch.map(q => q.version ? { unchanged: true, version: q.version } : { docs: [{ id: 'r1', data: { fecha: '2026-10-10' } }], version: 'v1' }),
+  }));
+  const poller = new DataViewPoller(request, () => 'session', () => true);
+  const next1 = vi.fn();
+  const stop1 = poller.subscribe(query, next1, vi.fn());
+  await vi.advanceTimersByTimeAsync(25);
+  expect(next1).toHaveBeenCalledTimes(1);
+  stop1();
+  expect((poller as any).entries.size).toBe(0);
+
+  // Re-subscribe within 15s: immediate warm snapshot + background conditional poll
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(request).toHaveBeenCalledTimes(1); // zero background timers fired while unsubscribed
+  const next2 = vi.fn();
+  const stop2 = poller.subscribe(query, next2, vi.fn());
+  expect(next2).toHaveBeenCalledTimes(1);
+  expect(next2.mock.calls[0][0].docs).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(25);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][0][0].version).toBe('v1');
+  stop2();
+
+  // After 15s TTL expires, warmCache does not emit stale snapshot
+  await vi.advanceTimersByTimeAsync(15_001);
+  const next3 = vi.fn();
+  const stop3 = poller.subscribe(query, next3, vi.fn());
+  expect(next3).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(25);
+  expect(next3).toHaveBeenCalledTimes(1);
+  stop3();
+});
+
+it('hydrates bounded reservas and bloqueos_espacios queries via getCoveredSnapshot only from server-confirmed non-failed entries', async () => {
+  const activeReservas: DataViewQuery = {
+    path: 'reservas',
+    kind: 'query',
+    light: true,
+    constraints: [{ type: 'where', field: 'fecha', op: '>=', value: '2026-09-01' }, { type: 'orderBy', field: 'fecha', direction: 'asc' }],
+  };
+  const allBlocks: DataViewQuery = { path: 'bloqueos_espacios', kind: 'query' };
+  const dailyReservas: DataViewQuery = {
+    path: 'reservas',
+    kind: 'query',
+    light: true,
+    constraints: [
+      { type: 'where', field: 'fecha', op: '>=', value: '2026-10-14' },
+      { type: 'where', field: 'fecha', op: '<=', value: '2026-10-15' },
+      { type: 'orderBy', field: 'fecha', direction: 'asc' },
+    ],
+  };
+  const scopedBlocks: DataViewQuery = {
+    path: 'bloqueos_espacios',
+    kind: 'query',
+    constraints: [{ type: 'where', field: 'fechaFin', op: '>=', value: '2026-10-14' }],
+  };
+
+  let token = 'session-a';
+  const request = vi.fn(async (batch: DataViewQuery[]) => ({
+    results: batch.map(q => {
+      if (q.path === 'reservas') {
+        return {
+          version: 'rv1',
+          docs: [
+            { id: 'r-out', data: { fecha: '2026-10-10', horaInicio: '09:00' } },
+            { id: 'r-in-2', data: { fecha: '2026-10-15', horaInicio: '11:00' } },
+            { id: 'r-in-1', data: { fecha: '2026-10-14', horaInicio: '08:00' } },
+          ],
+        };
+      }
+      return {
+        version: 'bv1',
+        docs: [
+          { id: 'b-old', data: { fechaFin: '2026-10-05' } },
+          { id: 'b-cur', data: { fechaFin: '2026-10-20' } },
+        ],
+      };
+    }),
+  }));
+
+  const poller = new DataViewPoller(request, () => token, () => true);
+  // Before confirmation, getCoveredSnapshot returns undefined
+  expect(poller.getCoveredSnapshot(dailyReservas)).toBeUndefined();
+
+  const stopRes = poller.subscribe(activeReservas, vi.fn(), vi.fn());
+  const stopBlk = poller.subscribe(allBlocks, vi.fn(), vi.fn());
+  await vi.advanceTimersByTimeAsync(25);
+
+  const coveredRes = poller.getCoveredSnapshot(dailyReservas);
+  expect(coveredRes?.docs?.map((d: any) => d.id)).toEqual(['r-in-1', 'r-in-2']);
+
+  const coveredBlk = poller.getCoveredSnapshot(scopedBlocks);
+  expect(coveredBlk?.docs?.map((d: any) => d.id)).toEqual(['b-cur']);
+
+  // Switching to daily emits slice immediately even after active view unsubscribed into warmCache
+  stopRes();
+  const dailyNext = vi.fn();
+  const stopDaily = poller.subscribe(dailyReservas, dailyNext, vi.fn());
+  expect(dailyNext).toHaveBeenCalledTimes(1);
+  expect(dailyNext.mock.calls[0][0].docs.map((d: any) => d.id)).toEqual(['r-in-1', 'r-in-2']);
+
+  // Logout / session reset clears warmCache and prevents cross-session emission
+  token = '';
+  poller.refresh(true);
+  expect(poller.getCoveredSnapshot(dailyReservas)).toBeUndefined();
+  expect(poller.getCoveredSnapshot(scopedBlocks)).toBeUndefined();
+
+  stopDaily();
+  stopBlk();
+  poller.stop();
+});

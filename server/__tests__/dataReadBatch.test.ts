@@ -138,3 +138,89 @@ it('distinguishes native Firestore quota, deadline and server permission errors'
     }, { code, message: 'Native backend error' });
   }
 });
+
+it('serves bounded reservas light queries by slicing any warm covering reservas light view without opening a new listener', async () => {
+  const reads = vi.fn(async () => account);
+  const listens = vi.fn();
+  const reference = (path: string) => {
+    const ref: any = {
+      where: () => ref,
+      orderBy: () => ref,
+      limit: () => ref,
+      onSnapshot: (next: (snapshot: any) => void) => {
+        listens(path);
+        queueMicrotask(() =>
+          next({
+            docs: [
+              { id: 'r-before', data: () => ({ fecha: '2026-10-05', horaInicio: '09:00' }) },
+              { id: 'r-day-14', data: () => ({ fecha: '2026-10-14', horaInicio: '10:00' }) },
+              { id: 'r-day-15', data: () => ({ fecha: '2026-10-15', horaInicio: '11:00' }) },
+              { id: 'r-after', data: () => ({ fecha: '2026-10-28', horaInicio: '12:00' }) },
+            ],
+          }),
+        );
+        return vi.fn();
+      },
+    };
+    return ref;
+  };
+  const app = express();
+  app.use(express.json());
+  const sessions = new AppSessions(reads, 'slice-test-secret-longer-than-32-characters');
+  sessions.register(app);
+  const stop = registerDataApi(app, { doc: reference, collection: reference } as any, sessions);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const login = await (await fetch(base + '/api/auth/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: account.username, password: 'password' }),
+  })).json();
+  const post = async (queries: unknown) => {
+    const response = await fetch(base + '/api/data/listen-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` },
+      body: JSON.stringify({ queries }),
+    });
+    return { status: response.status, ...await response.json() };
+  };
+
+  try {
+    const monthView = {
+      path: 'reservas',
+      kind: 'query',
+      light: true,
+      constraints: [
+        { type: 'where', field: 'fecha', op: '>=', value: '2026-10-01' },
+        { type: 'where', field: 'fecha', op: '<=', value: '2026-10-31' },
+        { type: 'orderBy', field: 'fecha', direction: 'asc' },
+      ],
+    };
+    const monthResp = await post([monthView]);
+    expect(monthResp.results[0].docs).toHaveLength(4);
+    expect(listens).toHaveBeenCalledTimes(1);
+
+    const dailyQuery = {
+      path: 'reservas',
+      kind: 'query',
+      light: true,
+      constraints: [
+        { type: 'where', field: 'fecha', op: '>=', value: '2026-10-14' },
+        { type: 'where', field: 'fecha', op: '<=', value: '2026-10-15' },
+        { type: 'orderBy', field: 'fecha', direction: 'asc' },
+      ],
+    };
+    const sliceResp = await post([dailyQuery]);
+    expect(listens).toHaveBeenCalledTimes(1);
+    expect(sliceResp.results[0].version).toBe(`${monthResp.results[0].version}:slice`);
+    expect(sliceResp.results[0].docs.map((d: any) => d.id)).toEqual(['r-day-14', 'r-day-15']);
+
+    const pollResp = await post([{ ...dailyQuery, version: sliceResp.results[0].version }]);
+    expect(listens).toHaveBeenCalledTimes(1);
+    expect(pollResp.results[0]).toEqual({ version: sliceResp.results[0].version, unchanged: true });
+  } finally {
+    stop();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

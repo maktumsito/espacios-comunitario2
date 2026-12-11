@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Reservation, SpaceRating } from '../types';
 import {
   subscribeToRatings,
@@ -9,6 +9,7 @@ import {
   isRatingAllowedForReservation
 } from '../services/ratingService';
 import { showToast } from '../services/toastNotificationService';
+import { getOptimisticOverlayRevision, optimisticOverlay } from '../services/optimisticOverlay';
 
 export interface UseRatingsStateReturn {
   ratings: SpaceRating[];
@@ -21,15 +22,24 @@ export interface UseRatingsStateReturn {
 export function useRatingsState(reservations: Reservation[], {
   enabled = true, automaticEmailEnabled = true,
 }: { enabled?: boolean; automaticEmailEnabled?: boolean } = {}): UseRatingsStateReturn {
-  const [ratings, setRatings] = useState<SpaceRating[]>(() => getLocalRatingsCache());
+  const [confirmedRatings, setConfirmedRatings] = useState<SpaceRating[]>(() => getLocalRatingsCache());
+  const overlayRevision = useSyncExternalStore(
+    optimisticOverlay.subscribe,
+    () => getOptimisticOverlayRevision(),
+  );
+  const ratings = useMemo(
+    () => (enabled ? optimisticOverlay.projectRatings(confirmedRatings) : confirmedRatings),
+    [enabled, confirmedRatings, overlayRevision],
+  );
   const lastMondayCheckRatingsRef = useRef<SpaceRating[] | null>(null);
+  const ratingOpSeq = useRef(0);
 
   // Subscribe to Space Ratings from Firestore & Local Storage
   useEffect(() => {
     if (!enabled) return;
     const unsubRatings = subscribeToRatings(
       (data) => {
-        setRatings(data);
+        setConfirmedRatings(data);
       },
       (error) => {
         console.warn('Ratings sync notice:', error);
@@ -79,11 +89,42 @@ export function useRatingsState(reservations: Reservation[], {
   }, [ratings, reservations, enabled, automaticEmailEnabled]);
 
   const handleSaveRating = useCallback(async (rating: SpaceRating, targetReservation?: Reservation | null) => {
-    await saveSpaceRating(rating, targetReservation || undefined);
-  }, []);
+    const target = targetReservation || reservations.find((r) => r.id === rating.reservationId);
+    if (target) {
+      const eligibility = isRatingAllowedForReservation(target);
+      if (!eligibility.allowed) {
+        throw new Error(eligibility.reason || 'La actividad no puede evaluarse todavía.');
+      }
+    }
+    const opId = `rating:save:${rating.id || rating.reservationId}:${++ratingOpSeq.current}`;
+    const handle = optimisticOverlay.applyRatingPatch(opId, [rating], []);
+    try {
+      const saved = await saveSpaceRating(rating, targetReservation || undefined);
+      setConfirmedRatings((prev) => {
+        const exists = prev.some((row) => row.id === saved.id || row.reservationId === saved.reservationId);
+        const next = exists
+          ? prev.map((row) => (row.id === saved.id || row.reservationId === saved.reservationId ? saved : row))
+          : [saved, ...prev];
+        return next.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      });
+      handle.commit();
+    } catch (err) {
+      handle.rollback();
+      throw err;
+    }
+  }, [reservations]);
 
   const handleDeleteRating = useCallback(async (ratingId: string) => {
-    await deleteSpaceRating(ratingId);
+    const opId = `rating:delete:${ratingId}:${++ratingOpSeq.current}`;
+    const handle = optimisticOverlay.applyRatingPatch(opId, [], [ratingId]);
+    try {
+      await deleteSpaceRating(ratingId);
+      setConfirmedRatings((prev) => prev.filter((r) => r.id !== ratingId));
+      handle.commit();
+    } catch (err) {
+      handle.rollback();
+      throw err;
+    }
   }, []);
 
   const checkRatingAllowed = useCallback((reservation: Reservation) => {
@@ -92,7 +133,7 @@ export function useRatingsState(reservations: Reservation[], {
 
   return {
     ratings,
-    setRatings,
+    setRatings: setConfirmedRatings,
     handleSaveRating,
     handleDeleteRating,
     checkRatingAllowed

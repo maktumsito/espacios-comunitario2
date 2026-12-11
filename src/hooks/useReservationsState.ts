@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { Reservation } from '../types';
 import {
   subscribeToReservations,
@@ -11,6 +11,7 @@ import {
 } from '../services/reservationService';
 import { retryDataViews } from '../firebase/gateway';
 import { triggerSonnerToast } from '../services/toastNotificationService';
+import { getOptimisticOverlayRevision, optimisticOverlay } from '../services/optimisticOverlay';
 import type { ReservationDateRange } from '../utils/reservationReadScope';
 
 export interface UseReservationsStateReturn {
@@ -58,7 +59,21 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
     setReadError(false);
     if (!retryDataViews()) setReadAttempt(attempt => attempt + 1);
   }, []);
-  const [reservations, setReservations] = useState<Reservation[]>(() => getLocalCache());
+  const [confirmedReservations, setConfirmedReservations] = useState<Reservation[]>(() => getLocalCache());
+  const overlayRevision = useSyncExternalStore(
+    optimisticOverlay.subscribe,
+    () => getOptimisticOverlayRevision(),
+  );
+  const reservations = useMemo(() => {
+    if (!enabled) return confirmedReservations;
+    const projected = optimisticOverlay.projectReservations(confirmedReservations);
+    if (startDate && endDate) {
+      return projected.filter(
+        (r) => !optimisticOverlay.isPendingReservation(r.id) || (r.fecha >= startDate && r.fecha <= endDate),
+      );
+    }
+    return projected;
+  }, [enabled, confirmedReservations, overlayRevision, startDate, endDate]);
   const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
   const [isFirebaseSyncing, setIsFirebaseSyncing] = useState(false);
   const [isHistoricalLoading, setIsHistoricalLoading] = useState(false);
@@ -89,7 +104,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
     setIsHistoricalLoading(true);
     try {
       const fetched = await loadHistoricalReservationsMonth(year, month);
-      setReservations(getLocalCache());
+      setConfirmedReservations(getLocalCache());
       return fetched;
     } finally {
       setIsHistoricalLoading(false);
@@ -100,7 +115,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
     setIsHistoricalLoading(true);
     try {
       const fetched = await loadHistoricalReservationsRange(startDate, endDate);
-      setReservations(getLocalCache());
+      setConfirmedReservations(getLocalCache());
       return fetched;
     } finally {
       setIsHistoricalLoading(false);
@@ -110,7 +125,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
   // Subscribe to Firebase Firestore real-time updates & cache sync events
   useEffect(() => {
     if (!enabled) {
-      setReservations([]);
+      setConfirmedReservations([]);
       setIsFirebaseConnected(false);
       setIsFirebaseSyncing(false);
       return;
@@ -131,7 +146,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
     const handleWriteProgress = (event: Event) => {
       const result = (event as CustomEvent).detail;
       if (!isMounted || !result) return;
-      setReservations(prev => {
+      setConfirmedReservations(prev => {
         const map = new Map(prev.map(r => [r.id, r]));
         result.deletedIds.forEach((id: string) => map.delete(id));
         result.reservations.forEach((r: Reservation) => {
@@ -146,7 +161,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
 
     const onData = (data: Reservation[], isLiveFromFirestore: boolean, isRevalidating?: boolean, syncTime?: number | null) => {
         if (!isMounted) return;
-        setReservations(data);
+        setConfirmedReservations(data);
         setIsInitialLoading(false);
         setIsFirebaseConnected(isLiveFromFirestore);
       setConfirmedScope(isLiveFromFirestore ? scopeKey : null);
@@ -201,7 +216,7 @@ export function useReservationsState({ enabled = true, dateRange, allowMaintenan
     isRetryingRead,
     retryRead,
     reservations,
-    setReservations,
+    setReservations: setConfirmedReservations,
     isFirebaseConnected,
     setIsFirebaseConnected,
     isFirebaseSyncing,

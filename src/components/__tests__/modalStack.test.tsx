@@ -106,3 +106,28 @@ it('keeps status notifications outside the inert background and outside the moda
   expect(screen.getByRole('status').closest('[inert]')).toBeNull();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
 });
+
+it('uses fast compositor-friendly backdrops without backdrop-blur-xs and respects reduced motion', () => {
+  render(
+    <>
+      <BaseModal isOpen title="Rápido" onClose={vi.fn()}>
+        Contenido
+      </BaseModal>
+      <ModalOverlay onClose={vi.fn()} aria-label="Overlay directo">
+        <div>Hijo</div>
+      </ModalOverlay>
+    </>,
+  );
+  const dialogs = screen.getAllByRole('dialog', { hidden: true });
+  const baseBackdrop = dialogs[0].querySelector('[aria-hidden="true"]') as HTMLElement;
+  expect(baseBackdrop.className).toContain('bg-slate-900/55');
+  expect(baseBackdrop.className).toContain('duration-100');
+  expect(baseBackdrop.className).toContain('motion-reduce:transition-none');
+  expect(baseBackdrop.className).not.toContain('backdrop-blur-xs');
+
+  const directOverlay = dialogs[1];
+  expect(directOverlay.className).toContain('bg-slate-900/55');
+  expect(directOverlay.className).toContain('duration-100');
+  expect(directOverlay.className).toContain('motion-reduce:transition-none');
+  expect(directOverlay.className).not.toContain('backdrop-blur-xs');
+});

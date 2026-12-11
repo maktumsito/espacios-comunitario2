@@ -2,20 +2,22 @@
 import { act, renderHook, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useReservationCrud, type UseReservationCrudProps } from '../useReservationCrud';
+import { getStoredDraft } from '../useReservationAutosave';
+import { optimisticOverlay } from '../../services/optimisticOverlay';
 import type { Reservation } from '../../types';
 import { buildReplacementBatch } from '../../utils/reservationReplacement';
 import { ReservationWriteError } from '../../services/reservationService';
-const mocks=vi.hoisted(()=>({save:vi.fn(),audit:vi.fn(),notify:vi.fn(),series:vi.fn(),day:vi.fn()}));
-vi.mock('../../services/reservationService',async original=> ({...(await original<any>()),saveReservation:mocks.save,saveReservationsBatch:mocks.save,commitReservationChanges:mocks.save,queryReservationsBySeries:mocks.series,queryReservationsForDayDeletion:mocks.day}));
+const mocks=vi.hoisted(()=>({save:vi.fn(),audit:vi.fn(),notify:vi.fn(),series:vi.fn(),day:vi.fn(),fetchById:vi.fn()}));
+vi.mock('../../services/reservationService',async original=> ({...(await original<any>()),saveReservation:mocks.save,saveReservationsBatch:mocks.save,commitReservationChanges:mocks.save,queryReservationsBySeries:mocks.series,queryReservationsForDayDeletion:mocks.day,fetchReservationById:mocks.fetchById}));
 vi.mock('../../services/auditLogService',()=>({recordAuditEntry:mocks.audit,computeReservationDiff:()=>[]}));
-vi.mock('../../services/notificationService',()=>({notifyTopamiento:mocks.notify,notifyImportantActivity:mocks.notify}));
+vi.mock('../../services/notificationService',()=>({notifyTopamiento:mocks.notify,notifyImportantActivity:mocks.notify,notifyReplacementActivity:mocks.notify}));
 const row:Reservation={id:'form',fecha:'2026-10-06',horaInicio:'10:00',horaFin:'11:00',espacio:'SALA 2',responsable:'Vecino',descripcion:'Taller',tipoActividad:'Taller',actividadRecurrente:'No',estado:'activa',version:0};
 function props():UseReservationCrudProps {return {
   reservations:[],currentUser:{username:'local',name:'Local',role:'Administrador',avatarColor:'blue',initials:'L',canCreateReservations:true,canEditReservations:true,canDeleteReservations:true},selectedReservation:null,
   setReservations:vi.fn(),triggerSyncToast:vi.fn(),setIsReservationModalOpen:vi.fn(),setEditingReservation:vi.fn(),setSelectedReservation:vi.fn(),setIsDetailModalOpen:vi.fn(),setIsDeleteModalOpen:vi.fn(),setDeleteTargetReservation:vi.fn(),setConflictReportData:vi.fn(),setIsDuplicating:vi.fn(),setPrefillDate:vi.fn(),setPrefillSpace:vi.fn(),setPrefillStartTime:vi.fn(),setPrefillEndTime:vi.fn(),requireAuth:action=>action(),
 };}
-beforeEach(()=> {localStorage.clear();vi.clearAllMocks();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-06T15:00:00Z'));mocks.audit.mockResolvedValue(undefined);});
-afterEach(()=> {cleanup();vi.useRealTimers();});
+beforeEach(()=> {optimisticOverlay.clearAll();localStorage.clear();vi.clearAllMocks();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-06T15:00:00Z'));mocks.audit.mockResolvedValue(undefined);});
+afterEach(()=> {optimisticOverlay.clearAll();cleanup();vi.useRealTimers();});
 it('duplicates a persisted reservation with a new ID and no inherited version', () => {
   const p = props();
   const original = { ...row, version: 7 };
@@ -182,19 +184,111 @@ it('rejects a second bulk submit while the first is awaiting confirmation', asyn
   expect(mocks.save).toHaveBeenCalledTimes(1);
 });
 
-it('retains the form until confirmation and rejects a second submit',async()=> {
+it('closes modal optimistically with draft preservation, rejects identical duplicate submits, and commits confirmed state',async()=> {
   let finish:(value:any)=>void=()=>{};mocks.save.mockReturnValue(new Promise(resolve=>finish=resolve));
+  const draftEvents = vi.fn();
+  window.addEventListener('reservation-draft-updated', draftEvents);
   const p=props();const {result}=renderHook(()=>useReservationCrud(p));let pending:Promise<boolean>;
   act(()=> {pending=result.current.handleCreateOrUpdate(row);});
-  expect(p.setReservations).not.toHaveBeenCalled();expect(p.setIsReservationModalOpen).not.toHaveBeenCalled();
+  expect(p.setReservations).not.toHaveBeenCalled();
+  expect(p.setIsReservationModalOpen).toHaveBeenCalledWith(false);
+  expect(optimisticOverlay.isPendingReservation(row.id)).toBe(true);
   await expect(result.current.handleCreateOrUpdate(row)).resolves.toBe(false);expect(mocks.save).toHaveBeenCalledTimes(1);
   await act(async()=>{finish({reservations:[{...row,version:1}],deletedIds:[],confirmedIds:[row.id],pendingIds:[]});expect(await pending!).toBe(true);});
-  expect(p.setIsReservationModalOpen).toHaveBeenCalledWith(false);
+  expect(p.setReservations).toHaveBeenCalledTimes(1);
+  expect(optimisticOverlay.isPendingReservation(row.id)).toBe(false);
+  expect(getStoredDraft('ccd_reservation_draft_create')).toBeNull();
+  expect(draftEvents).toHaveBeenCalledTimes(1);
+  expect(result.current.crudErrorAlert).toBeNull();
+  window.removeEventListener('reservation-draft-updated', draftEvents);
 });
-it('does not roll back the entire list after a failed save',async()=> {
+it('rolls back optimistic overlay, restores recoverable draft, dispatches draft event, and exposes crudErrorAlert after failed save',async()=> {
+  const draftEvents = vi.fn();
+  window.addEventListener('reservation-draft-updated', draftEvents);
   mocks.save.mockRejectedValue(new Error('permission denied'));const p=props();const {result}=renderHook(()=>useReservationCrud(p));
   await act(async()=>expect(await result.current.handleCreateOrUpdate(row)).toBe(false));
-  expect(p.setReservations).not.toHaveBeenCalled();expect(p.setIsReservationModalOpen).not.toHaveBeenCalled();
+  expect(p.setReservations).not.toHaveBeenCalled();
+  expect(optimisticOverlay.isPendingReservation(row.id)).toBe(false);
+  expect(getStoredDraft('ccd_reservation_draft_create')?.formData?.descripcion).toBe(row.descripcion);
+  expect(draftEvents).toHaveBeenCalledTimes(1);
+  expect(result.current.crudErrorAlert).toEqual(expect.any(String));
+  expect(p.triggerSyncToast).toHaveBeenCalledWith(expect.any(String), 'error');
+  act(() => result.current.clearCrudErrorAlert());
+  expect(result.current.crudErrorAlert).toBeNull();
+  window.removeEventListener('reservation-draft-updated', draftEvents);
+});
+it('does not drop distinct back-to-back mutations while an earlier save is in flight', async () => {
+  let resolveA!: (v: any) => void;
+  let resolveB!: (v: any) => void;
+  const rowB: Reservation = { ...row, id: 'other-form', horaInicio: '12:00', horaFin: '13:00', descripcion: 'Segundo taller' };
+  mocks.save
+    .mockReturnValueOnce(new Promise(r => { resolveA = r; }))
+    .mockReturnValueOnce(new Promise(r => { resolveB = r; }));
+  const p = props();
+  const { result } = renderHook(() => useReservationCrud(p));
+  let pA!: Promise<boolean>;
+  let pB!: Promise<boolean>;
+  act(() => { pA = result.current.handleCreateOrUpdate(row); });
+  act(() => { pB = result.current.handleCreateOrUpdate(rowB); });
+  expect(mocks.save).toHaveBeenCalledTimes(2);
+  expect(optimisticOverlay.isPendingReservation(row.id)).toBe(true);
+  expect(optimisticOverlay.isPendingReservation(rowB.id)).toBe(true);
+  await act(async () => {
+    resolveA({ reservations: [{ ...row, version: 1 }], deletedIds: [], confirmedIds: [row.id], pendingIds: [] });
+    resolveB({ reservations: [{ ...rowB, version: 1 }], deletedIds: [], confirmedIds: [rowB.id], pendingIds: [] });
+    expect(await pA).toBe(true);
+    expect(await pB).toBe(true);
+  });
+  expect(optimisticOverlay.isPendingReservation(row.id)).toBe(false);
+  expect(optimisticOverlay.isPendingReservation(rowB.id)).toBe(false);
+});
+it('applies optimistic move for single session and rolls back on server error', async () => {
+  let resolveMove!: (v: any) => void;
+  let rejectMove!: (e: any) => void;
+  const p = props();
+  p.reservations = [row];
+  mocks.save.mockReturnValueOnce(new Promise((res, rej) => { resolveMove = res; rejectMove = rej; }));
+  const { result } = renderHook(() => useReservationCrud(p));
+  let movePromise!: Promise<boolean>;
+  act(() => {
+    movePromise = result.current.handleMoveReservation(row, { ...row, espacio: 'SALA 3' }, 'single');
+  });
+  expect(optimisticOverlay.projectReservations([row])[0].espacio).toBe('SALA 3');
+  expect(p.setReservations).not.toHaveBeenCalled();
+  await act(async () => {
+    rejectMove(new Error('403 forbidden'));
+    expect(await movePromise).toBe(false);
+  });
+  expect(optimisticOverlay.projectReservations([row])[0].espacio).toBe('SALA 2');
+  expect(p.triggerSyncToast).toHaveBeenCalledWith(expect.any(String), 'error');
+  void resolveMove;
+});
+it('optimistically cancels/reactivates via handleUpdateReservation and toggles replacements via handleSetReplacementActive with rollback', async () => {
+  const cancelled = { ...row, estado: 'cancelada' as const };
+  const p = props();
+  p.reservations = [row];
+  p.selectedReservation = row;
+  mocks.save.mockResolvedValueOnce({ reservations: [{ ...cancelled, version: 1 }], deletedIds: [], confirmedIds: [row.id], pendingIds: [] });
+  const { result } = renderHook(() => useReservationCrud(p));
+  await act(async () => {
+    expect(await result.current.handleUpdateReservation(cancelled)).toBe(true);
+  });
+  expect(p.setReservations).toHaveBeenCalledTimes(1);
+  expect(optimisticOverlay.isPendingReservation(row.id)).toBe(false);
+
+  const original: Reservation = { ...row, id: 'orig', estado: 'cancelada', reemplazadaPorReservaId: 'rep', motivoReemplazo: 'Mantenimiento' };
+  const replacement: Reservation = { ...row, id: 'rep', estado: 'activa', reemplazaReservaId: 'orig', motivoReemplazo: 'Mantenimiento' };
+  const p2 = props();
+  p2.reservations = [original, replacement];
+  p2.selectedReservation = replacement;
+  mocks.save.mockRejectedValueOnce(new Error('Error cambiando reemplazo'));
+  mocks.fetchById.mockResolvedValueOnce(original).mockResolvedValueOnce(replacement);
+  const { result: res2 } = renderHook(() => useReservationCrud(p2));
+  await act(async () => {
+    await res2.current.handleSetReplacementActive(replacement, false);
+  });
+  expect(optimisticOverlay.isPendingReservation('orig')).toBe(false);
+  expect(p2.triggerSyncToast).toHaveBeenCalledWith('Error cambiando reemplazo', 'error');
 });
 it('keeps confirmation successful when later audit or notification fails',async()=> {
   mocks.save.mockResolvedValue({reservations:[{...row,version:1}],deletedIds:[],confirmedIds:[row.id],pendingIds:[]});mocks.audit.mockRejectedValue(new Error('audit failed'));mocks.notify.mockImplementation(()=> {throw new Error('notification failed');});

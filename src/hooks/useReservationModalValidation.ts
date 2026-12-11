@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useDeferredValue, useMemo } from 'react';
 import { Reservation, SpaceInfo } from '../types';
+import type { AvailabilityIndex } from '../utils/availabilityIndex';
 import {
   validateRut,
   validateEmail,
@@ -18,7 +19,7 @@ import {
   ActivityDescriptionValidationResult
 } from '../utils/validationUtils';
 import { calculateEquipmentAvailability } from '../services/equipmentService';
-import { getTimeIntervalsForReservation } from '../utils/conflictDetector';
+import { getTimeIntervalsForReservation, isReservationActiveForAvailability } from '../utils/conflictDetector';
 import { formatDateDDMMYYYY, WEEKDAYS } from '../utils/dateUtils';
 import { CustomScheduleSlot, EquipmentItem } from '../types';
 import { sameScheduleSlot, type ScheduleSlot } from '../utils/recurringSchedule';
@@ -35,6 +36,8 @@ import {
 
 interface UseReservationModalValidationProps {
   preserveExistingSchedule?: boolean;
+  skipDuplicateCheck?: boolean;
+  availabilityIndex?: AvailabilityIndex;
   reviewSlots?: ScheduleSlot[];
   allReservations?: Reservation[];
   reservationsById: ReadonlyMap<string, Reservation>;
@@ -80,6 +83,8 @@ interface UseReservationModalValidationProps {
 
 export function useReservationModalValidation({
   preserveExistingSchedule = false,
+  skipDuplicateCheck = false,
+  availabilityIndex: _availabilityIndex,
   reviewSlots = [],
   allReservations = [],
   reservationsById,
@@ -351,12 +356,35 @@ export function useReservationModalValidation({
     return Boolean(birthdayLimitViolations.length > 0 && !(allowBirthdayLimitOverride && isManagerUser));
   }, [birthdayLimitViolations.length, allowBirthdayLimitOverride, isManagerUser]);
 
+  const reservationsByDate = useMemo<Map<string, Reservation[]>>(() => {
+    const byDate = new Map<string, Reservation[]>();
+    for (const row of allReservations) {
+      if (!row?.fecha || !isReservationActiveForAvailability(row)) continue;
+      const list = byDate.get(row.fecha);
+      if (list) list.push(row);
+      else byDate.set(row.fecha, [row]);
+    }
+    return byDate;
+  }, [allReservations]);
+
+  const deferredDuplicateResponsable = useDeferredValue(formData.responsable);
+  const deferredDuplicateRut = useDeferredValue(formData.rut);
+  const deferredDuplicateTelefono = useDeferredValue(formData.telefonoContacto);
+  const deferredDuplicateDescripcion = useDeferredValue(formData.descripcion);
+  const deferredDuplicateTipoActividad = useDeferredValue(formData.tipoActividad);
+  const deferredDuplicateFecha = useDeferredValue(formData.fecha);
+  const deferredDuplicateEspacio = useDeferredValue(formData.espacio);
+  const deferredDuplicateHoraInicio = useDeferredValue(formData.horaInicio);
+  const deferredDuplicateHoraFin = useDeferredValue(formData.horaFin);
+  const deferredDuplicateTerminaDiaSiguiente = useDeferredValue(formData.terminaDiaSiguiente);
+  const deferredDuplicateReviewSlots = useDeferredValue(reviewSlots);
+
   const potentialDuplicates = useMemo<PotentialDuplicateMatch[]>(() => {
-    if (!allReservations.length) return [];
+    if (skipDuplicateCheck || !allReservations.length) return [];
     const excludeIds = new Set<string>();
     if (editingReservation?.id) excludeIds.add(editingReservation.id);
-    if (reviewSlots) {
-      for (const slot of reviewSlots) {
+    if (deferredDuplicateReviewSlots) {
+      for (const slot of deferredDuplicateReviewSlots) {
         if (slot.sourceId) excludeIds.add(slot.sourceId);
       }
     }
@@ -365,37 +393,39 @@ export function useReservationModalValidation({
     const matches: PotentialDuplicateMatch[] = [];
 
     const datesToCheck =
-      reviewSlots && reviewSlots.length > 0
-        ? reviewSlots.map((slot) => ({
+      deferredDuplicateReviewSlots && deferredDuplicateReviewSlots.length > 0
+        ? deferredDuplicateReviewSlots.map((slot) => ({
             fecha: slot.fecha,
             espacio: slot.espacio,
             horaInicio: slot.horaInicio,
             horaFin: slot.horaFin,
             terminaDiaSiguiente: slot.terminaDiaSiguiente
           }))
-        : formData.fecha
+        : deferredDuplicateFecha
         ? [
             {
-              fecha: formData.fecha,
-              espacio: formData.espacio,
-              horaInicio: formData.horaInicio,
-              horaFin: formData.horaFin,
-              terminaDiaSiguiente: formData.terminaDiaSiguiente
+              fecha: deferredDuplicateFecha,
+              espacio: deferredDuplicateEspacio,
+              horaInicio: deferredDuplicateHoraInicio,
+              horaFin: deferredDuplicateHoraFin,
+              terminaDiaSiguiente: deferredDuplicateTerminaDiaSiguiente
             }
           ]
         : [];
 
     for (const slotCandidate of datesToCheck.slice(0, 12)) {
+      const dateCandidates = slotCandidate.fecha ? reservationsByDate.get(slotCandidate.fecha) : undefined;
+      if (!dateCandidates?.length) continue;
       const slotMatches = findPotentialDuplicatesForCandidate(
         {
           ...slotCandidate,
-          responsable: formData.responsable,
-          rut: formData.rut,
-          telefonoContacto: formData.telefonoContacto,
-          descripcion: formData.descripcion,
-          tipoActividad: formData.tipoActividad
+          responsable: deferredDuplicateResponsable,
+          rut: deferredDuplicateRut,
+          telefonoContacto: deferredDuplicateTelefono,
+          descripcion: deferredDuplicateDescripcion,
+          tipoActividad: deferredDuplicateTipoActividad
         },
-        allReservations,
+        dateCandidates,
         { excludeIds, excludeSeriesId }
       );
       for (const m of slotMatches) {
@@ -408,21 +438,23 @@ export function useReservationModalValidation({
 
     return matches.slice(0, 5);
   }, [
-    allReservations,
+    skipDuplicateCheck,
+    allReservations.length,
+    reservationsByDate,
     editingReservation?.id,
-    reviewSlots,
+    deferredDuplicateReviewSlots,
     formData.serieRecurrente,
     formData.recurrenteId,
-    formData.fecha,
-    formData.espacio,
-    formData.horaInicio,
-    formData.horaFin,
-    formData.terminaDiaSiguiente,
-    formData.responsable,
-    formData.rut,
-    formData.telefonoContacto,
-    formData.descripcion,
-    formData.tipoActividad
+    deferredDuplicateFecha,
+    deferredDuplicateEspacio,
+    deferredDuplicateHoraInicio,
+    deferredDuplicateHoraFin,
+    deferredDuplicateTerminaDiaSiguiente,
+    deferredDuplicateResponsable,
+    deferredDuplicateRut,
+    deferredDuplicateTelefono,
+    deferredDuplicateDescripcion,
+    deferredDuplicateTipoActividad
   ]);
 
   const equipmentShortageError = useMemo(() => {

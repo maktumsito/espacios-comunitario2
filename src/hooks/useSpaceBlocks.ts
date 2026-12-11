@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { SpaceBlock } from '../types';
 import { retryDataViews } from '../firebase/gateway';
 import {
@@ -6,8 +6,11 @@ import {
   saveSpaceBlock,
   saveSpaceBlocksBatch,
   deleteSpaceBlock,
-  getLocalCachedBlocks
+  getLocalCachedBlocks,
+  prepareSpaceBlock,
+  hasSpaceBlockMaterialChange,
 } from '../services/spaceBlockService';
+import { getOptimisticOverlayRevision, optimisticOverlay } from '../services/optimisticOverlay';
 
 interface UseSpaceBlocksOptions {
   enabled?: boolean;
@@ -18,10 +21,21 @@ interface UseSpaceBlocksOptions {
 export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
   const { triggerSyncToast, enabled = true, startDate } = options;
   const scopeKey = `${enabled}:${startDate ?? 'all'}`;
-  const [spaceBlocks, setSpaceBlocks] = useState<SpaceBlock[]>(() => getLocalCachedBlocks());
+  const [confirmedBlocks, setConfirmedBlocks] = useState<SpaceBlock[]>(() => getLocalCachedBlocks());
+  const confirmedBlocksRef = useRef<SpaceBlock[]>(confirmedBlocks);
+  confirmedBlocksRef.current = confirmedBlocks;
+  const overlayRevision = useSyncExternalStore(
+    optimisticOverlay.subscribe,
+    () => getOptimisticOverlayRevision(),
+  );
+  const spaceBlocks = useMemo(
+    () => (enabled ? optimisticOverlay.projectSpaceBlocks(confirmedBlocks) : confirmedBlocks),
+    [enabled, confirmedBlocks, overlayRevision],
+  );
   const [confirmedScope, setConfirmedScope] = useState<string | null>(null);
   const [blocksReadError, setBlocksReadError] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
+  const blockOpSeq = useRef(0);
   const retryBlocksRead = useCallback(() => {
     setBlocksReadError(false);
     if (!retryDataViews('bloqueos_espacios')) setReadAttempt(previous => previous + 1);
@@ -30,12 +44,12 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
   useEffect(() => {
     setConfirmedScope(null);
     setBlocksReadError(false);
-    if (!enabled) { setSpaceBlocks([]); return; }
+    if (!enabled) { setConfirmedBlocks([]); return; }
     let active = true;
     const unsub = subscribeToSpaceBlocks(
       (blocks, serverConfirmed) => {
         if (!active) return;
-        setSpaceBlocks(blocks);
+        setConfirmedBlocks(blocks);
         setConfirmedScope(serverConfirmed ? scopeKey : null);
         if (serverConfirmed) setBlocksReadError(false);
       },
@@ -55,12 +69,29 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
 
   const handleSaveBlock = useCallback(
     async (block: SpaceBlock) => {
+      let prepared: SpaceBlock;
       try {
-        const saved = await saveSpaceBlock(block);
-        setSpaceBlocks((prev) => {
+        const existing = block.id ? confirmedBlocksRef.current.find((b) => b.id === block.id) : undefined;
+        prepared = prepareSpaceBlock(block, existing);
+        if (existing && !hasSpaceBlockMaterialChange(existing, prepared)) {
+          return existing;
+        }
+      } catch (err: any) {
+        if (triggerSyncToast) {
+          triggerSyncToast(err?.message || 'Error al guardar bloqueo de espacio', 'error');
+        }
+        throw err;
+      }
+
+      const opId = `spaceBlock:save:${prepared.id}:${++blockOpSeq.current}`;
+      const handle = optimisticOverlay.applySpaceBlockPatch(opId, [prepared], []);
+      try {
+        const saved = await saveSpaceBlock(prepared);
+        setConfirmedBlocks((prev) => {
           const idx = prev.findIndex((b) => b.id === saved.id);
           return idx >= 0 ? prev.map((b) => (b.id === saved.id ? saved : b)) : [saved, ...prev];
         });
+        handle.commit();
         if (triggerSyncToast) {
           triggerSyncToast(
             block.id
@@ -71,6 +102,7 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
         }
         return saved;
       } catch (err: any) {
+        handle.rollback();
         if (triggerSyncToast) {
           triggerSyncToast(err?.message || 'Error al guardar bloqueo de espacio', 'error');
         }
@@ -84,7 +116,7 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
     async (blocks: SpaceBlock[]) => {
       try {
         const savedList = await saveSpaceBlocksBatch(blocks);
-        setSpaceBlocks((prev) => {
+        setConfirmedBlocks((prev) => {
           const byId = new Map(savedList.map((b) => [b.id, b]));
           const next = prev.map((b) => byId.get(b.id) || b);
           const added = savedList.filter((b) => !prev.some((p) => p.id === b.id));
@@ -109,13 +141,17 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
 
   const handleDeleteBlock = useCallback(
     async (id: string) => {
+      const opId = `spaceBlock:delete:${id}:${++blockOpSeq.current}`;
+      const handle = optimisticOverlay.applySpaceBlockPatch(opId, [], [id]);
       try {
         await deleteSpaceBlock(id);
-        setSpaceBlocks((prev) => prev.filter((b) => b.id !== id));
+        setConfirmedBlocks((prev) => prev.filter((b) => b.id !== id));
+        handle.commit();
         if (triggerSyncToast) {
           triggerSyncToast('Bloqueo de espacio eliminado', 'success');
         }
       } catch (err: any) {
+        handle.rollback();
         if (triggerSyncToast) {
           triggerSyncToast(err?.message || 'Error al eliminar bloqueo', 'error');
         }
@@ -130,7 +166,7 @@ export function useSpaceBlocks(options: UseSpaceBlocksOptions = {}) {
     blocksReadError,
     retryBlocksRead,
     spaceBlocks,
-    setSpaceBlocks,
+    setSpaceBlocks: setConfirmedBlocks,
     handleSaveBlock,
     handleSaveBlocksBatch,
     handleDeleteBlock

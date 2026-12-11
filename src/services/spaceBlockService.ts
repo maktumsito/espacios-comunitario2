@@ -121,7 +121,7 @@ export function hasSpaceBlockMaterialChange(existing: SpaceBlock | undefined, ne
   );
 }
 
-function prepareSpaceBlock(block: SpaceBlock, existing?: SpaceBlock): SpaceBlock {
+export function prepareSpaceBlock(block: SpaceBlock, existing?: SpaceBlock): SpaceBlock {
   const cleanSpace = normalizeSpaceName(normalizeSingleLineText(block.espacio));
   if (!cleanSpace) {
     throw new Error('Debes seleccionar un espacio válido para el bloqueo.');

@@ -24,20 +24,25 @@ function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>, fallback
     const el = ref.current;
     if (!el) return;
     const initial = el.clientWidth;
-    if (initial > 0) setWidth(initial);
+    if (initial > 0) {
+      setWidth((prev) => (prev === initial ? prev : initial));
+    }
     if (typeof ResizeObserver === 'undefined') return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let rafId: number | null = null;
+    let pendingWidth = initial;
     const observer = new ResizeObserver((entries) => {
       const next = Math.round(entries[0]?.contentRect?.width || 0);
-      if (next <= 0) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        setWidth((prev) => (prev === next ? prev : next));
-      }, 150);
+      if (next <= 0 || next === pendingWidth) return;
+      pendingWidth = next;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        setWidth((prev) => (prev === pendingWidth ? prev : pendingWidth));
+      });
     });
     observer.observe(el);
     return () => {
-      clearTimeout(timer);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       observer.disconnect();
     };
   }, [ref]);
@@ -65,6 +70,7 @@ interface D3SpaceBarChartProps {
 
 export const D3SpaceBarChart: React.FC<D3SpaceBarChartProps> = ({ data }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastSignatureRef = useRef<string>('');
   const measuredWidth = useContainerWidth(containerRef, 450);
   const [tooltip, setTooltip] = useState<{
     visible: boolean;
@@ -76,10 +82,21 @@ export const D3SpaceBarChart: React.FC<D3SpaceBarChartProps> = ({ data }) => {
   } | null>(null);
 
   useEffect(() => {
-    if (!containerRef.current || !data || data.length === 0) return;
-
+    if (!containerRef.current) return;
     const container = containerRef.current;
+    if (!data || data.length === 0) {
+      if (lastSignatureRef.current !== '') {
+        select(container).selectAll('svg').remove();
+        lastSignatureRef.current = '';
+      }
+      return;
+    }
+
     const width = container.clientWidth || measuredWidth || 450;
+    const signature = `${width}|${data.map(d => `${d.id}:${d.name}:${d.count}:${d.participants}:${d.color ?? ''}`).join('|')}`;
+    if (signature === lastSignatureRef.current && container.querySelector('svg')) return;
+    lastSignatureRef.current = signature;
+
     const height = Math.max(260, data.length * 36 + 40);
     const margin = { top: 15, right: 50, bottom: 25, left: 110 };
     const innerWidth = width - margin.left - margin.right;
@@ -211,7 +228,7 @@ export const D3SpaceBarChart: React.FC<D3SpaceBarChartProps> = ({ data }) => {
       <div ref={containerRef} className="w-full min-h-[260px]" />
       {tooltip && tooltip.visible && (
         <div
-          className="absolute z-20 pointer-events-none bg-slate-900/95 text-white text-xs rounded-lg py-1.5 px-2.5 shadow-xl border border-slate-700/80 -translate-x-1/2 -translate-y-full backdrop-blur-xs transition-transform duration-75"
+          className="absolute z-20 pointer-events-none bg-slate-900/95 text-white text-xs rounded-lg py-1.5 px-2.5 shadow-xl border border-slate-700/80 -translate-x-1/2 -translate-y-full transition-transform duration-75"
           style={{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }}
         >
           <div className="font-bold text-sky-300">{tooltip.name}</div>
@@ -230,16 +247,28 @@ interface D3ActivityDonutChartProps {
 
 export const D3ActivityDonutChart: React.FC<D3ActivityDonutChartProps> = ({ data }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastSignatureRef = useRef<string>('');
   const measuredWidth = useContainerWidth(containerRef, 340);
   const [activeItem, setActiveItem] = useState<ActivityData | null>(null);
 
   const total = data.reduce((acc, curr) => acc + curr.count, 0);
 
   useEffect(() => {
-    if (!containerRef.current || !data || data.length === 0) return;
-
+    if (!containerRef.current) return;
     const container = containerRef.current;
+    if (!data || data.length === 0) {
+      if (lastSignatureRef.current !== '') {
+        select(container).selectAll('svg').remove();
+        lastSignatureRef.current = '';
+      }
+      return;
+    }
+
     const width = container.clientWidth || measuredWidth || 340;
+    const signature = `${width}|${data.map(d => `${d.type}:${d.count}:${d.percentage}`).join('|')}`;
+    if (signature === lastSignatureRef.current && container.querySelector('svg')) return;
+    lastSignatureRef.current = signature;
+
     const height = 260;
     const radius = Math.min(width, height) / 2 - 15;
     const innerRadius = radius * 0.58;
@@ -363,6 +392,7 @@ function parseMinutesFast(timeStr: string): number {
 
 export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ reservations, showTable = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastSignatureRef = useRef<string>('');
   const measuredWidth = useContainerWidth(containerRef, 500);
 
   const hourlyData = React.useMemo(() => {
@@ -405,6 +435,10 @@ export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ 
 
     const container = containerRef.current;
     const width = container.clientWidth || measuredWidth || 500;
+    const signature = `${width}|${hourlyData.map(d => `${d.hour}:${d.count}`).join('|')}`;
+    if (signature === lastSignatureRef.current && container.querySelector('svg')) return;
+    lastSignatureRef.current = signature;
+
     const height = 180;
     const margin = { top: 20, right: 25, bottom: 30, left: 35 };
     const innerWidth = width - margin.left - margin.right;
