@@ -23,7 +23,6 @@ import type { DistributionRequest, Reservation, SpaceInfo } from '../../../src/t
 import { DEFAULT_LOAN_TYPES } from '../../../src/services/adminConfigService';
 import {
   canRecordAttendance,
-  validateReservationBusinessRules,
 } from '../../../src/utils/businessRulesEngine';
 import {
   formatCommitmentFolio,
@@ -327,7 +326,7 @@ export const TIER4_SCENARIOS: E2EScenario[] = [
         'M2',
         'Recurrence Impact Preview'
       );
-      const previewFn = previewMod.mod.buildRecurrenceImpactPreview as ((opts: unknown) => { affectedCount: number }) | undefined;
+      const previewFn = previewMod.mod.buildRecurrenceImpactPreview as typeof import('../../../src/utils/recurrenceImpactPreview').buildRecurrenceImpactPreview | undefined;
       if (typeof previewFn !== 'function') {
         throw new PendingMilestoneError('M2', 'buildRecurrenceImpactPreview no implementado.');
       }
@@ -349,11 +348,12 @@ export const TIER4_SCENARIOS: E2EScenario[] = [
 
       const impact = previewFn({
         scope: 'series',
-        sourceReservation: withResources[0],
-        allReservations: withResources,
-        today: '2027-03-01',
+        operation: 'workshop_import',
+        candidateSlots: withResources,
+        allReservations: [],
+        todayStr: '2027-03-01',
       });
-      e2eAssert.ok(impact.affectedCount > 0);
+      e2eAssert.ok(impact.affectedDates.length > 0);
 
       // Commit cleanly in chunked batches <= 450 writes and confirm chunked >16KB audit manifest
       const chunkSize = 120;
@@ -922,7 +922,7 @@ export const TIER4_SCENARIOS: E2EScenario[] = [
       e2eAssert.equal(analytics.totalParticipantes, 45);
 
       const repMod = await probeMilestoneModule(
-        ['../../../src/utils/reportGenerator.ts'],
+        ['../../../src/utils/periodReports.ts'],
         'M3',
         'Report Generator'
       );
@@ -974,7 +974,8 @@ export const TIER4_SCENARIOS: E2EScenario[] = [
 
       const dirtyValid = Array.from({ length: 15 }, (_, idx) =>
         makeSyntheticReservation(`T407-V-${idx + 1}`, {
-          fecha: `2026-11-${String(idx + 1).padStart(2, '0')}`,
+          // Start after the 1 November holiday. Only the injected failure should need retry.
+          fecha: `2026-11-${String(idx + 2).padStart(2, '0')}`,
           rut: '123456785',
           espacio: 'sala2',
         })
@@ -1043,7 +1044,7 @@ export const TIER4_SCENARIOS: E2EScenario[] = [
         e2eAssert.equal(commit.status, 200);
         return item.id;
       });
-      e2eAssert.ok(firstRun.failedItems.some((f) => f.id === 'T407-V-7'));
+      e2eAssert.deepEqual(firstRun.failedItems.map(f => f.id), ['T407-V-7']);
 
       const resumed = await executeBatch(
         jobPlan,

@@ -9,7 +9,7 @@ import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged, User, signOut 
 import { getDb } from '../firebase/config';
 import { getFirebaseAuth } from '../firebase/authClient';
 import { doc, getDoc, setDoc } from '../firebase/gateway';
-import { format, parseISO, addDays, isAfter, getDay, addMonths, nextSaturday, nextSunday, isSaturday, isSunday } from 'date-fns';
+import { format, parseISO, addDays, isAfter, getDay, nextSaturday, nextSunday, isSaturday, isSunday } from 'date-fns';
 import { es } from 'date-fns/locale';
 
 export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';

@@ -10,7 +10,6 @@ import {
   Calendar,
   Clock,
   AlertTriangle,
-  Sparkles,
   KeyRound,
   CheckCircle2,
   Check,
@@ -35,8 +34,10 @@ const SpaceAvailabilityTimeline = lazyWithRetry(
 import { ReservationConflictBanner } from './ReservationConflictBanner';
 import { ConflictRecommendation } from '../utils/conflictRecommender';
 import { AuthUser, isCoordinatorOrAdmin } from '../services/authService';
+import { computeSuggestedEndTime } from '../utils/smartAutofill';
 
 interface ReservationStep2DateTimeProps {
+  suggestedMinutes?: number | null;
   isWizardMode: boolean;
   wizardStep: 1 | 2 | 3 | 4 | 5;
   formData: Partial<Reservation>;
@@ -141,6 +142,7 @@ interface ReservationStep2DateTimeProps {
 
 export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> = React.memo(({
   isWizardMode,
+  suggestedMinutes,
   wizardStep,
   formData,
   setFormData,
@@ -184,7 +186,6 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   additionalSpaces,
   setAdditionalSpaces,
   setSingleSecondEndTime,
-  singleSecondTimeValidation,
   singleSecondSpaceConflicts,
   handleFindNextSlotForSecondSpace,
   handleSwitchSecondSpaceToAvailable,
@@ -501,6 +502,12 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
           />
           <div className="flex flex-wrap items-center gap-1 pt-0.5">
             <span className="text-[10px] text-slate-500 mr-0.5">Duración rápida:</span>
+            {!!suggestedMinutes && formData.horaInicio && !formData.terminaDiaSiguiente && (
+              <button type="button" className="rounded-md border border-blue-200 px-2 py-1 text-xs text-blue-800"
+                onClick={() => setFormData(prev => ({ ...prev, horaFin: computeSuggestedEndTime(prev.horaInicio!, suggestedMinutes) }))}>
+                Fin sugerido {computeSuggestedEndTime(formData.horaInicio, suggestedMinutes)}
+              </button>
+            )}
             {([60, 90, 120, 180] as const).map((mins) => (
               <button
                 key={mins}

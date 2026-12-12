@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gmailServerRequest } from '../gmailConnectionClient';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { readBrowserSessionToken } from '../browserSession';
 
+vi.mock('../browserSession', () => ({ readBrowserSessionToken: vi.fn(() => 'synthetic-session') }));
 vi.mock('../gmailConnectionClient', () => ({ gmailServerRequest: vi.fn(), waitForGmailPopup: vi.fn() }));
 vi.mock('../../firebase/config', () => ({ getFirebaseAuth: () => ({}), getDb: () => ({}) }));
 vi.mock('../../firebase/authClient', () => ({ getFirebaseAuth: () => ({}) }));
@@ -21,6 +23,12 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 const connected = { connected: true, persistent: true, oauthConfigured: true, email: 'cristianshute@gmail.com' };
 
 describe('Gmail session recovery', () => {
+  it('does not request Gmail status before the application session is available', async () => {
+    vi.mocked(readBrowserSessionToken).mockReturnValueOnce('');
+    await service.restoreGmailConnection();
+    expect(gmailServerRequest).not.toHaveBeenCalled();
+    expect(service.isGmailConnected()).toBe(false);
+  });
   it('checks background Gmail status at most once per five visible minutes and skips hidden tabs', async () => {
     vi.useFakeTimers();
     let visibility: DocumentVisibilityState = 'visible';

@@ -1,7 +1,6 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import React, { useDeferredValue, useState, useMemo } from 'react';
 import { normalizeApplicantNameKey } from '../services/applicantDirectoryService';
-import { subDays, format } from 'date-fns';
 import { SpaceRating, Reservation } from '../types';
 import { addChileCalendarDays, formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
 import { getPhoneContactActions } from '../utils/phoneUtils';
@@ -35,7 +34,6 @@ interface RatingsDashboardViewProps {
 export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
   ratings,
   reservations,
-  currentUser,
   onOpenRatingModal,
   onDeleteRating
 }) => {

@@ -4,15 +4,12 @@ import { es } from 'date-fns/locale';
 import { loadPdfLibraries } from './loadPdfLibraries';
 import type { Reservation } from '../types';
 import type { AuthUser } from '../services/authService';
-import { evaluateDocumentEmissionGuard, formatDocumentFolioPure } from './documentTemplates';
+import { formatDocumentFolioPure } from './documentTemplates';
 import {
   formatIsoToSlashDatePure,
   getSantiagoLocalDateStringPure,
-  getWeekdayFromIsoPure,
   parseIsoCalendarUtcMsPure,
 } from './reservationMetrics';
-import { normalizeSpace } from './conflictDetector';
-import { SPACES_LIST } from '../data/spacesData';
 import { formatDateDDMMYYYY, getDayOfWeekFromDateString } from './dateUtils';
 import { getRecommendedSpaceCapacity } from './validationUtils';
 

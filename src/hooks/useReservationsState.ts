@@ -40,7 +40,7 @@ export interface UseReservationsStateReturn {
   loadHistoricalRange: (startDate: string, endDate: string) => Promise<Reservation[]>;
 }
 
-export function useReservationsState({ enabled = true, dateRange, allowMaintenance = true }: {
+export function useReservationsState({ enabled = true, dateRange }: {
   enabled?: boolean;
   dateRange?: ReservationDateRange;
   allowMaintenance?: boolean;

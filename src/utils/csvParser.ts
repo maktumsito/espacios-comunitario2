@@ -194,14 +194,6 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
     }
 
     /**
-     * Splits a single CSV row safely handling double-quoted cells containing commas and escaped quotes.
-     */
-    function splitCsvLine(csvLine: string): string[] {
-      const parsed = parseCsvRecords(csvLine);
-      return parsed[0] || [];
-    }
-
-    /**
      * Unquotes, cleans, and reverses CSV formula-injection neutralization prefixes on re-import.
      */
     function sanitizeCsvValue(rawFieldValue: string = ''): string {

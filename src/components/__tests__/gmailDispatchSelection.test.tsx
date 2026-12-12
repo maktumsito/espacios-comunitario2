@@ -100,7 +100,7 @@ describe('Gmail explicit activity selection', () => {
   it('preserves a disabled automatic schedule and its time when saving manual preferences', async () => {
     const schedule = { enabled: false, diasSemana: [5], horaEnvio: '17:45', fechaInicio: '', fechaFin: '', alcanceActividades: 'fin_de_semana' as const };
     vi.mocked(loadGmailDispatchConfig).mockResolvedValueOnce({ defaultRecipients: ['recipient@example.com'], selectedActivityTypes: ['ALL'] } as any);
-    const view = render(<GmailDispatchModal isOpen onClose={() => {}} reservations={[booking('SELECTED')]} initialDate="2026-10-01" initialFilterMode="todas" />);
+    render(<GmailDispatchModal isOpen onClose={() => {}} reservations={[booking('SELECTED')]} initialDate="2026-10-01" initialFilterMode="todas" />);
     await waitFor(() => expect(screen.getByText('Guardar como Predeterminado')).toBeTruthy());
     vi.mocked(loadGmailDispatchConfig).mockResolvedValueOnce({ schedule } as any);
     fireEvent.click(screen.getByText('Guardar como Predeterminado'));

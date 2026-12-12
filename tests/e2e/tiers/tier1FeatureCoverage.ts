@@ -19,12 +19,12 @@ import {
   parseMarkdownOpportunityMatrix,
   withDisabledGeminiEnv,
 } from '../harness/opaqueBoxHarness';
-import type { Reservation } from '../../../src/types';
+import type { Reservation, SpaceInfo } from '../../../src/types';
 import { DEFAULT_LOAN_TYPES } from '../../../src/services/adminConfigService';
 import { validateReservationBusinessRules, evaluateEquipmentStockReduction } from '../../../src/utils/businessRulesEngine';
 import { computeAnalyticsSummary, computeReservationDurationMinutes } from '../../../src/utils/reservationMetrics';
 import { computeRoomDayFreeSlots } from '../../../src/utils/spaceAvailability';
-import { generateRecurrenceDates, getChileLocalDateString } from '../../../src/utils/dateUtils';
+import { generateRecurrenceDates } from '../../../src/utils/dateUtils';
 import { buildReplacementBatch } from '../../../src/utils/reservationReplacement';
 import { buildReservationMoveBatch } from '../../../src/utils/recurringEdits';
 import { filterOutChileanHolidays } from '../../../src/utils/holidayUtils';
@@ -903,13 +903,14 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
         'M2',
         'Pre-Confirmation Readiness Check'
       );
-      const fn = mod.evaluateReservationReadiness as ((r: Reservation) => { ready: boolean; missing: string[] }) | undefined;
+      const fn = mod.evaluateReservationReadiness as typeof import('../../../src/utils/reservationReadiness').evaluateReservationReadiness | undefined;
       if (typeof fn !== 'function') {
         throw new PendingMilestoneError('M2', 'evaluateReservationReadiness aún no implementado.');
       }
-      const check = fn(makeSyntheticReservation('T1-027'));
+      const check = fn({ formData: makeSyntheticReservation('T1-027'), availableSpaces: SYNTHETIC_SPACES });
       e2eAssert.equal(check.ready, true);
-      e2eAssert.equal(check.missing.length, 0);
+      e2eAssert.equal(check.incompleteFields.length, 0);
+      e2eAssert.equal(check.blockingIssues.length, 0);
     },
   },
   {
@@ -1050,7 +1051,7 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
         'M2',
         'Recurrence Impact Preview'
       );
-      const previewFn = mod.buildRecurrenceImpactPreview as ((opts: any) => any) | undefined;
+      const previewFn = mod.buildRecurrenceImpactPreview as typeof import('../../../src/utils/recurrenceImpactPreview').buildRecurrenceImpactPreview | undefined;
       if (typeof previewFn !== 'function') {
         throw new PendingMilestoneError('M2', 'buildRecurrenceImpactPreview no implementado.');
       }
@@ -1061,11 +1062,18 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
       const series = makeSyntheticSeries('SER-PREV', dates);
       const preview = previewFn({
         scope: 'future',
-        sourceReservation: series[3],
+        operation: 'modify_series',
+        existingSeriesRows: series,
+        candidateSlots: series,
+        // Include the authorized October holiday in the seven future dates.
+        includeHolidays: true,
+        isHolidayAuthorized: true,
         allReservations: series,
-        today: '2026-09-25',
+        todayStr: '2026-09-25',
       });
-      e2eAssert.equal(preview.affectedCount, 7);
+      e2eAssert.deepEqual(preview.affectedDates, dates.slice(3));
+      e2eAssert.equal(preview.historicalPreserved.length, 3);
+      e2eAssert.equal(preview.historicalInScope.length, 0);
     },
   },
   {
@@ -1326,7 +1334,7 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
           estado: 'Sí',
           participantesReales: 18,
           registradoPor: 'aux.sintetico',
-          fechaRegistro: '2026-10-15T12:30:00Z',
+          fechaHora: '2026-10-15T12:30:00Z',
         },
       });
       e2eAssert.equal(booked.cantidadParticipantes, 25);
@@ -1387,7 +1395,7 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
     contracts: ['M3'],
     r5Category: 'Cálculos e informes',
     async run() {
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator'], 'M3', 'Report Generator KPI Parity');
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports'], 'M3', 'Report Generator KPI Parity');
       const genReport = mod.generateFilteredPeriodReport as ((opts: any) => any) | undefined;
       if (typeof genReport !== 'function') {
         throw new PendingMilestoneError('M3', 'generateFilteredPeriodReport no implementado.');
@@ -1413,7 +1421,7 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
     contracts: ['M3'],
     r5Category: 'Cálculos e informes',
     async run() {
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator'], 'M3', 'Period Reports');
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports'], 'M3', 'Period Reports');
       const genReport = mod.generateFilteredPeriodReport as ((opts: any) => any) | undefined;
       if (typeof genReport !== 'function') {
         throw new PendingMilestoneError('M3', 'generateFilteredPeriodReport no implementado.');
@@ -1492,8 +1500,10 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
     contracts: ['M3'],
     r5Category: 'Cálculos e informes',
     async run() {
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator'], 'M3', 'Monday Weekly Structured Report');
-      const fn = mod.generateMondayWeeklyReport as ((opts: any) => any) | undefined;
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports'], 'M3', 'Monday Weekly Structured Report');
+      const fn = mod.generateMondayWeeklyReport as
+        | ((reservations: Reservation[], spaces: SpaceInfo[], refDate: string) => { metadata: { recordCount: number } })
+        | undefined;
       if (typeof fn !== 'function') {
         throw new PendingMilestoneError('M3', 'generateMondayWeeklyReport no implementado.');
       }
@@ -1575,7 +1585,7 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
       }
       const tasks = fn({
         reservations: [
-          makeSyntheticReservation('TSK-DEL', { solicitudEliminacion: { requestedBy: 'recep', requestedAt: '2026-10-15T10:00:00Z' } }),
+          makeSyntheticReservation('TSK-DEL', { solicitudEliminacion: { solicitadoPor: 'recep', fechaSolicitud: '2026-10-15T10:00:00Z' } }),
         ],
         today: '2026-10-15',
       });
@@ -1624,7 +1634,7 @@ export const TIER1_SCENARIOS: E2EScenario[] = [
           estado: 'Sí',
           participantesReales: 14,
           registradoPor: SYNTHETIC_USERS.coordinator.username,
-          fechaRegistro: '2026-10-15T13:00:00Z',
+          fechaHora: '2026-10-15T13:00:00Z',
         },
       };
       const upd = server.commitReservations(login.token!, {

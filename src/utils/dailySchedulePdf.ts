@@ -3,7 +3,7 @@ import { isDispatchableReservation } from './activityDispatchSelection';
 import type { Table, UserOptions } from 'jspdf-autotable';
 import type { jsPDF } from 'jspdf';
 import { loadPdfLibraries } from './loadPdfLibraries';
-import { format, parseISO, addDays, startOfDay, endOfDay, isWithinInterval } from 'date-fns';
+import { format, parseISO, addDays, startOfDay } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Reservation, SpaceInfo } from '../types';
 import { SPACES_LIST, normalizeSpaceName } from '../data/spacesData';

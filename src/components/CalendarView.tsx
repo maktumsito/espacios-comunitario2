@@ -300,7 +300,6 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
   onSelectDay,
   onNavigateToDay,
   onSelectReservation,
-  getSpaceColor
 }) => {
   const { getReservationTypeVisual } = useReservationVisuals();
   const handleCellClick = useCallback(() => {

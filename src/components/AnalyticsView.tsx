@@ -2,7 +2,9 @@ import React, { lazy, Suspense, useMemo, useState, useTransition } from 'react';
 import { Reservation, SpaceInfo, ActivityTypeItem } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { computeAnalyticsSummary } from '../utils/reservationMetrics';
-import { isReservationActiveForAvailability } from '../utils/conflictDetector';
+import { computeHourlyOccupancy } from '../utils/hourlyOccupancy';
+import type { ReviewProps } from './PeriodReview';
+const PeriodReview = lazy(() => import('./PeriodReview').then(m => ({ default: m.PeriodReview })));
 import {
   Users,
   Calendar,
@@ -24,55 +26,13 @@ const D3HourlyOccupancyChart = lazy(() =>
   import('./D3AnalyticsCharts').then(m => ({ default: m.D3HourlyOccupancyChart }))
 );
 
-function parseMinutesFast(timeStr: string): number {
-  const colon = timeStr.indexOf(':');
-  if (colon === -1) return Number(timeStr) * 60 || 0;
-  const h = Number(timeStr.slice(0, colon)) || 0;
-  const m = Number(timeStr.slice(colon + 1)) || 0;
-  return h * 60 + m;
-}
-
-function computeHourlyOccupancy(reservations: readonly Reservation[]) {
-  const diff = new Int32Array(16);
-  const seenIds = new Set<string>();
-  for (let i = 0; i < reservations.length; i++) {
-    const r = reservations[i];
-    if (!r || !r.horaInicio || !r.horaFin) continue;
-    if (r.id) {
-      if (seenIds.has(r.id)) continue;
-      seenIds.add(r.id);
-    }
-    if (!isReservationActiveForAvailability(r)) continue;
-    const sMin = parseMinutesFast(r.horaInicio);
-    let eMin = parseMinutesFast(r.horaFin);
-    if (r.terminaDiaSiguiente || eMin <= sMin) eMin += 1440;
-    const firstHour = Math.max(8, Math.floor(sMin / 60));
-    const lastHour = Math.min(22, Math.floor((eMin - 1) / 60));
-    if (firstHour <= lastHour) {
-      diff[firstHour - 8] += 1;
-      diff[lastHour - 8 + 1] -= 1;
-    }
-  }
-  const result: { hour: string; count: number }[] = new Array(15);
-  let running = 0;
-  for (let i = 0; i < 15; i++) {
-    running += diff[i];
-    const hour = i + 8;
-    result[i] = {
-      hour: `${hour < 10 ? '0' : ''}${hour}:00`,
-      count: running,
-    };
-  }
-  return result;
-}
-
 const ChartSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-[260px]' }) => (
   <div role="status" aria-label="Cargando gráfico" className={`w-full ${heightClass} rounded-xl bg-slate-100 animate-pulse flex items-center justify-center text-xs font-medium text-slate-500`}>
     Cargando visualización…
   </div>
 );
 
-interface AnalyticsViewProps {
+interface AnalyticsViewProps extends Pick<ReviewProps, 'spaceBlocks' | 'equipment' | 'onReviewReservation'> {
   reservations: Reservation[];
   spaces?: SpaceInfo[];
   activityTypes?: ActivityTypeItem[];
@@ -90,7 +50,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   filtersOpen = false,
   onOpenFilters,
   onOpenSpaceAgenda,
+  spaceBlocks, equipment, onReviewReservation,
 }) => {
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [chartMode, setChartMode] = useState<'d3' | 'list'>('d3');
   const [pendingChartMode, setPendingChartMode] = useState<'d3' | 'list'>('d3');
   const [isModePending, startModeTransition] = useTransition();
@@ -146,6 +108,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </button>
         )}
       </header>
+      <section className="rounded-xl border border-slate-200 bg-white px-4 pb-2">
+        <button type="button" className="min-h-11 font-semibold text-blue-800" aria-expanded={reviewOpen}
+          onClick={() => setReviewOpen(open => !open)}>
+          {reviewOpen ? 'Cerrar revisión' : 'Revisar período, logística y pendientes'}
+        </button>
+        {reviewOpen && <Suspense fallback={<ChartSkeleton />}>
+          <PeriodReview reservations={reservations} spaces={spaces} spaceBlocks={spaceBlocks}
+            equipment={equipment} onReviewReservation={onReviewReservation} hasActiveFilters={hasActiveFilters} />
+        </Suspense>}
+      </section>
       {/* Key Metric Highlights */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center space-x-3.5">

@@ -8,7 +8,6 @@ import {
   isDateExemptFromConflicts,
   isReservationActiveForAvailability,
   isTimeOverlapping,
-  normalizeSpace,
   type DetectedBlockConflictDetail,
 } from './conflictDetector';
 import { getReadonlyDeletedIds } from './deletedReservationsStore';

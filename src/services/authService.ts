@@ -1,5 +1,5 @@
 import { dataRequest, announceDataChange } from "../firebase/gateway";
-import { isReservationPermissionAdmin, reservationPermission } from '../utils/userPermissions';
+import { canUseManagerOverrides, isReservationPermissionAdmin, reservationPermission } from '../utils/userPermissions';
 import { sharedOnSnapshot as onSnapshot } from "../firebase/sharedSnapshot";
 import {
   collection,
@@ -525,9 +525,7 @@ export async function authenticateByPasswordAsync(
 }
 
 export function isCoordinatorOrAdmin(user?: AuthUser | null): boolean {
-  if (!user) return false;
-  const role = (user.role || "").trim().toLowerCase();
-  return role === "administrador" || role === "coordinador";
+  return canUseManagerOverrides(user);
 }
 
 export function isAuxiliar(user?: AuthUser | null): boolean {

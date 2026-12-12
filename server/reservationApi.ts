@@ -192,8 +192,10 @@ export async function commitTrusted(
   const priorHolidayMarkers = new Map<string, boolean>();
   await Promise.all(holidayRows.map(async row => {
     const prior = await db.doc(`reservas/${row.id}`).get();
-    priorHolidayMarkers.set(row.id, prior.exists && prior.get('feriadoAutorizado') === true);
+    priorHolidayMarkers.set(row.id, prior.exists && prior.get('fecha') === row.fecha &&
+      prior.get('feriadoAutorizado') === true);
   }));
+  const authorizedHolidayDates = new Map<string, string>();
   const trustedRows = remaining.map((r) => {
     const holidayKey = r.claveAutorizacionFeriado || r.claveAutorizacion || '';
     const requiresHolidayAuthorization = isChileanHoliday(r.fecha) &&
@@ -204,16 +206,16 @@ export async function commitTrusted(
       throw new ApiFailure(403, `La fecha ${r.fecha} es feriado y requiere autorización CCD válida.`);
     if (holidayKey && !validKey)
       throw new ApiFailure(403, `La fecha ${r.fecha} requiere autorización CCD válida.`);
+    if (requiresHolidayAuthorization) authorizedHolidayDates.set(r.id, r.fecha);
     const trusted = {
       ...r,
-      ...(isChileanHoliday(r.fecha) && isReservationActiveForAvailability(r, new Set()) &&
-        (validKey || priorAuthorization || options.auditRestore)
-        ? { feriadoAutorizado: true } : {}),
+      ...(requiresHolidayAuthorization ? { feriadoAutorizado: true } : {}),
       createdBy: r.createdBy,
       editadoPor: actor.name || actor.username,
     } as any;
     delete trusted.claveAutorizacion;
     delete trusted.claveAutorizacionFeriado;
+    if (!requiresHolidayAuthorization) delete trusted.feriadoAutorizado;
     return trusted;
   });
   const atomic = Boolean(options.requireAtomic || trustedRows.length + deletions.length <= 1 ||
@@ -230,6 +232,7 @@ export async function commitTrusted(
     deletedIds: deletions,
     actor: actor.username,
     serverHooks: {
+      authorizedHolidayDates,
       before: async (tx, chunk, current, saved) => {
         const [account, manifest] = await Promise.all([
           tx.get(db.doc(`usuarios_sistema/${accountId(actor.username)}`)),

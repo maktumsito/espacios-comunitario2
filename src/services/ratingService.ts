@@ -2,7 +2,7 @@ import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
 import { collection, doc, deleteDoc, Unsubscribe, query, orderBy, limit } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { SpaceRating, Reservation } from '../types';
-import { addChileCalendarDays, formatDateDDMMYYYY, formatDateYYYYMMDD, getChileDateTimeParts, getChileLocalDateString } from '../utils/dateUtils';
+import { addChileCalendarDays, formatDateDDMMYYYY, formatDateYYYYMMDD, getChileDateTimeParts } from '../utils/dateUtils';
 import { getAuthSessionToken } from './authService';
 import { getLocalCache } from './reservationService';
 
@@ -538,7 +538,7 @@ export function isRatingAllowedForReservation(
      */
     export function generateMondayEmailReport(
       ratings: readonly SpaceRating[],
-      reservations: readonly Reservation[],
+      _reservations: readonly Reservation[],
       referenceDate: Date = new Date()
     ): MondayEmailReport {
       const { startDate, endDate, weekendRatings } = getPastWeekendRatings(ratings, referenceDate);

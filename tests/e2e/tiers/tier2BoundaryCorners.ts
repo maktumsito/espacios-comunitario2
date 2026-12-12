@@ -15,6 +15,7 @@ import {
   SYNTHETIC_USERS,
 } from '../harness/syntheticFixtures';
 import {
+  type ExportAuditEntry,
   InMemoryServerHarness,
   parseMarkdownOpportunityMatrix,
   withDisabledGeminiEnv,
@@ -42,7 +43,7 @@ import {
   getChileDateTimeParts,
   getChileLocalDateString,
 } from '../../../src/utils/dateUtils';
-import { getChileanHolidayInfo, isChileanHoliday } from '../../../src/utils/holidayUtils';
+import { isChileanHoliday } from '../../../src/utils/holidayUtils';
 import {
   clampAndFixCalendarDate,
   EXTENSION_AUTH_KEY,
@@ -90,7 +91,7 @@ import { buildAuditRestorePlan } from '../../../src/utils/auditRestore';
 import { registerScheduledCheck, scheduledRetryGate } from '../../../server/scheduledDispatch';
 import { guardedSlotCleanup } from '../../../server/scheduleSlotCleanup';
 import { SlidingWindowRateLimiter } from '../../../server/rateLimiter';
-import { SecurityAuditLogger } from '../../../server/securityAudit';
+import { SecurityAuditLogger, type SecurityAuditEntry } from '../../../server/securityAudit';
 import { buildAutomationAuditEntry } from '../../../server/automationAudit';
 
 function loadMatrixOrPending(ctx: {
@@ -1328,17 +1329,21 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
         'M2',
         'Recurrence Impact Preview Past Protection'
       );
-      const previewFn = mod.buildRecurrenceImpactPreview as ((opts: any) => any) | undefined;
+      const previewFn = mod.buildRecurrenceImpactPreview as typeof import('../../../src/utils/recurrenceImpactPreview').buildRecurrenceImpactPreview | undefined;
       if (typeof previewFn !== 'function') {
         throw new PendingMilestoneError('M2', 'buildRecurrenceImpactPreview no implementado.');
       }
       const preview = previewFn({
         scope: 'series',
-        sourceReservation: source,
+        operation: 'move_scope',
+        existingSeriesRows: series,
+        candidateSlots: moved.updatedReservations,
         allReservations: series,
-        today: '2026-10-15',
+        todayStr: '2026-10-15',
       });
-      e2eAssert.equal(preview.affectedCount, 2);
+      e2eAssert.deepEqual(preview.affectedDates, [dates[3], dates[5]]);
+      e2eAssert.deepEqual(preview.preservedReplacements, [series[4]]);
+      e2eAssert.equal(preview.historicalPreserved.length, 3);
     },
   },
   {
@@ -1761,7 +1766,7 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
       const summary = summarizeFilteredSchedule(buildFilteredScheduleRows(filtered, false));
       e2eAssert.equal(summary.totalRows, 0);
 
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator'], 'M3', 'Zero-Match Period Report');
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports'], 'M3', 'Zero-Match Period Report');
       const genReport = mod.generateFilteredPeriodReport as ((opts: any) => any) | undefined;
       if (typeof genReport !== 'function') {
         throw new PendingMilestoneError('M3', 'generateFilteredPeriodReport no implementado.');
@@ -1858,18 +1863,18 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
       const auxLogin = await server.login(SYNTHETIC_USERS.auxiliary.username, 'ClaveSinteticaSegura#2026');
       const coordLogin = await server.login(SYNTHETIC_USERS.coordinator.username, 'ClaveSinteticaSegura#2026');
 
-      const securityEntries: Array<Record<string, unknown>> = [];
+      const securityEntries: SecurityAuditEntry[] = [];
       const recordAuditEndpoint = async (
         token: string | undefined,
         body: {
-          action: AuditChangeLogEntry['action'];
+          action: ExportAuditEntry['action'];
           description?: string;
           reservaId?: string;
           previousState?: unknown;
           newState?: unknown;
           details?: Record<string, unknown>;
         }
-      ): Promise<{ status: number; entry?: AuditChangeLogEntry; error?: string }> => {
+      ): Promise<{ status: number; entry?: ExportAuditEntry; error?: string }> => {
         const auth = server.authenticate(token);
         if (auth.status !== 200 || !auth.user) {
           return { status: 401, error: auth.error };
@@ -1880,29 +1885,27 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
         if (body.previousState !== undefined || body.newState !== undefined) {
           return { status: 400, error: 'Los snapshots se generan al confirmar las reservas.' };
         }
-        const entry = buildAutomationAuditEntry({
+        const auditFields = buildAutomationAuditEntry({
           user: auth.user.name,
           userRole: auth.user.role,
           actorType: 'user',
-          action: body.action,
           description: body.description || '',
           reservaId: body.reservaId || 'filtered_schedule_export',
         });
+        const entry: ExportAuditEntry = { ...auditFields, action: body.action };
         server.auditLogs.push(entry);
-        if (body.action === 'DATA_EXPORTED') {
-          const secEntry = await server.securityAuditLogger.log({
-            eventType: 'DATA_EXPORTED',
-            actor: auth.user.username,
-            actorRole: auth.user.role,
-            target: entry.reservaId || 'csv_export',
-            outcome: 'success',
-            details: {
-              description: entry.description,
-              ...(body.details || {}),
-            },
-          });
-          securityEntries.push(secEntry as unknown as Record<string, unknown>);
-        }
+        const secEntry = await server.securityAuditLogger.log({
+          eventType: body.action,
+          actor: auth.user.username,
+          actorRole: auth.user.role,
+          target: entry.reservaId || 'csv_export',
+          outcome: 'success',
+          details: {
+            description: entry.description,
+            ...(body.details || {}),
+          },
+        });
+        securityEntries.push(secEntry);
         return { status: 200, entry };
       };
 
@@ -1936,11 +1939,12 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
       e2eAssert.equal(coordRes.entry?.action, 'DATA_EXPORTED');
       e2eAssert.equal(server.auditLogs.length, 1);
       e2eAssert.equal(server.auditLogs[0].action, 'DATA_EXPORTED');
+      e2eAssert.equal(server.restoreFromAudit(coordLogin.token!, server.auditLogs[0].id).status, 400);
       e2eAssert.equal(server.auditLogs[0].description.includes(SYNTHETIC_RUTS.secondary), false);
       e2eAssert.equal(server.auditLogs[0].description.includes('vecino@ejemplo.test'), false);
       e2eAssert.equal(securityEntries.length, 1);
       e2eAssert.equal(securityEntries[0].eventType, 'DATA_EXPORTED');
-      const secDetails = securityEntries[0].details as Record<string, unknown> | undefined;
+      const secDetails = securityEntries[0].details;
       e2eAssert.equal(secDetails?.rut, undefined);
       e2eAssert.equal(secDetails?.domicilio, undefined);
     },
@@ -2569,7 +2573,8 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
       e2eAssert.ok(
         server.securityAuditLogger
           .getRecentInMemory()
-          .some((e) => e.eventType === 'PRIVILEGE_ESCALATION_BLOCKED' && e.outcome === 'denied')
+          .some((e) => e.eventType === 'ACCESS_DENIED' && e.outcome === 'denied'
+            && e.details?.reason === 'PRIVILEGE_ESCALATION_BLOCKED')
       );
 
       const downgradeRes = server.saveUserPermissionsOrRole(admin2.token!, SYNTHETIC_USERS.coordinator.username, {
@@ -2604,6 +2609,9 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
       const locked = await server.login(SYNTHETIC_USERS.coordinator.username, 'ClaveSinteticaSegura#2026', '198.51.100.1', now + 10);
       e2eAssert.equal(locked.status, 429);
       e2eAssert.ok((locked.retryAfterSeconds || 0) > 0);
+      e2eAssert.ok(server.securityAuditLogger.getRecentInMemory().some(
+        event => event.eventType === 'AUTH_LOGIN_LOCKOUT' && event.outcome === 'blocked'
+      ));
 
       const okOtherIp = await server.login(SYNTHETIC_USERS.coordinator.username, 'ClaveSinteticaSegura#2026', '198.51.100.2', now + 10);
       e2eAssert.equal(okOtherIp.status, 200);

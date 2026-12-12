@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImportantReservationsEmailConfig } from '../ImportantReservationsEmailConfig';
@@ -29,16 +28,17 @@ describe('important email configuration', () => {
     await screen.findByText('Configuración de importantes guardada.');
     expect(request).toHaveBeenLastCalledWith('important-reservations/config', expect.objectContaining({ enabled: true, recipients: ['ana@example.cl', 'otra@example.cl'], fields: ['fecha', 'horaInicio', 'horaFin', 'espacio', 'tipoActividad', 'telefonoContacto', 'descripcion'] }));
   });
-  it('previews custom lead days without saving and invalidates the preview on changes', async () => {
+  it('previews a custom send time without saving and invalidates the preview on changes', async () => {
+    request.mockResolvedValueOnce({ config: { ...defaultImportantEmailConfig(), leadDays: 0 }, state: {} });
     render(<ImportantReservationsEmailConfig />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Vista previa de importantes' }).closest('fieldset')!.disabled).toBe(false));
-    fireEvent.change(screen.getByLabelText('Días de anticipación'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Hora de envío (Santiago)'), { target: { value: '09:15' } });
     request.mockResolvedValueOnce({ total: 0, html: '<p>No hay reservas importantes</p>' });
     fireEvent.click(screen.getByRole('button', { name: 'Vista previa de importantes' }));
     const frame = await screen.findByTitle('Vista previa del correo de importantes');
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain('No hay reservas importantes');
-    expect(request).toHaveBeenLastCalledWith('important-reservations/preview', expect.objectContaining({ leadDays: 0 }));
+    expect(request).toHaveBeenLastCalledWith('important-reservations/preview', expect.objectContaining({ sendTime: '09:15', leadDays: 0 }));
     fireEvent.click(screen.getByLabelText('Observaciones'));
     expect(screen.queryByTitle('Vista previa del correo de importantes')).toBeNull();
   });

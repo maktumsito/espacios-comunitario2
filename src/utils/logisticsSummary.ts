@@ -1108,3 +1108,19 @@ export function buildLogisticsSummary(
     pendingPhysicalConfirmationsCount,
   };
 }
+export function buildLogisticsPreparationList(rows: readonly Reservation[], options: LogisticsSummaryOptions = {}) {
+  if (options.anchorDate || options.startDate || options.endDate || options.periodMode) {
+    return buildLogisticsSummary(rows, options).prepItems;
+  }
+  const dates = rows.map(row => row.fecha).filter(isValidIsoDate).sort();
+  return buildLogisticsSummary(rows, { ...options, startDate: dates[0], endDate: dates.at(-1) }).prepItems;
+}
+
+export function requiresPhysicalReturnConfirmation(row: Reservation, confirmation?: PhysicalResourceReleaseState) {
+  const state = evaluatePhysicalResourceRelease(row, confirmation?.reservationId === row.id ? confirmation : undefined);
+  return state.hasEquipment && state.status !== 'physically_confirmed';
+}
+
+export function detectPendingResourceAlerts(rows: readonly Reservation[], equipmentCatalog: readonly EquipmentItem[], options: LogisticsSummaryOptions = {}) {
+  return buildLogisticsSummary(rows, { ...options, equipmentCatalog }).pendingAlerts;
+}

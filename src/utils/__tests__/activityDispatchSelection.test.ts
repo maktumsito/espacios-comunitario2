@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reservation } from '../../types';
-import { filterDatesToDispatchWeek, getSantiagoDateStr, selectDispatchReservations } from '../activityDispatchSelection';
+import { filterDatesToDispatchWeek, getSantiagoDateStr, importantReminderDates, selectDispatchReservations } from '../activityDispatchSelection';
 import { calculateActivityDatesForDispatchDate } from '../../services/gmailDispatchService';
 
 const reservation = (id: string, overrides: Partial<Reservation> = {}): Reservation => ({
@@ -18,10 +18,23 @@ describe('Weekly activity dispatch selection', () => {
       reservation('unchecked', { importante: 'Sí' })
     ];
     expect(selectDispatchReservations(reservations, {
-      dates: ['2026-10-01', '2026-10-08'], referenceDate: '2026-10-01',
-      filterMode: 'solo_importantes', selectedActivityTypes: ['Taller'],
+      dates: filterDatesToDispatchWeek(['2026-10-01', '2026-10-08'], '2026-10-01'),
+      filterMode: 'solo_importantes', selectedActivityTypes: ['Deporte'],
       selectedActivityIds: reservations.filter(r => r.id !== 'unchecked').map(r => r.id)
     }).map(r => r.id)).toEqual(['important']);
+  });
+
+  it('includes next-week reminders on Friday only for the requested dates and activity types', () => {
+    const friday = '2026-10-02';
+    const result = selectDispatchReservations([
+      reservation('monday', { fecha: '2026-10-05', importante: 'Sí' }),
+      reservation('other', { fecha: '2026-10-05', importante: 'Sí', tipoActividad: 'Deporte' }),
+      reservation('late', { fecha: '2026-10-08', importante: 'Sí' }),
+    ], {
+      dates: importantReminderDates(friday), referenceDate: friday,
+      filterMode: 'solo_importantes', selectedActivityTypes: ['Taller'],
+    });
+    expect(result.map(r => r.id)).toEqual(['monday']);
   });
   it('uses the Santiago date at UTC midnight and a Monday-Sunday week across months', () => {
     expect(getSantiagoDateStr(new Date('2026-10-02T01:00:00Z'))).toBe('2026-10-01');
@@ -36,7 +49,7 @@ describe('Weekly activity dispatch selection', () => {
       reservation('rejected', { estado: 'rechazada' }), reservation('deleted', { estado: 'Eliminada' })
     ];
     const result = selectDispatchReservations(reservations, {
-      dates: ['2026-10-01', '2026-10-05'], referenceDate: '2026-10-01',
+      dates: filterDatesToDispatchWeek(['2026-10-01', '2026-10-05'], '2026-10-01'),
       filterMode: 'actividades_seleccionadas', selectedActivityTypes: [' taller '],
       selectedActivityIds: reservations.filter(r => r.id !== 'unchecked').map(r => r.id)
     });

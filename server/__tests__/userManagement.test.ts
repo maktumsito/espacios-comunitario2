@@ -148,12 +148,16 @@ it.each([
 it('revokes individual permissions on active sessions and preserves unspecified role permissions', async () => {
   await withUsers(async ({ post, login }) => {
     const master = await login('cristian shute');
-    const coordinator = await login('coordinator');
+    let coordinator = await login('coordinator');
     expect((await post('/api/users/save', { user: { username: 'coordinator', name: 'Coordinador', role: 'Coordinador', canDeleteReservations: false } }, master.token)).status).toBe(200);
+    expect((await post('/api/auth/session/refresh', {}, coordinator.token)).status).toBe(401);
+    coordinator = await login('coordinator');
     expect((await post('/check/canCreateReservations', {}, coordinator.token)).status).toBe(200);
     expect((await post('/check/canEditReservations', {}, coordinator.token)).status).toBe(200);
     expect((await post('/check/canDeleteReservations', {}, coordinator.token)).status).toBe(403);
     expect((await post('/api/users/save', { user: { username: 'coordinator', name: 'Coordinador', role: 'Coordinador', canCreateReservations: false, canEditReservations: false, canDeleteReservations: false } }, master.token)).status).toBe(200);
+    expect((await post('/api/auth/session/refresh', {}, coordinator.token)).status).toBe(401);
+    coordinator = await login('coordinator');
     expect((await post('/check/canEditReservations', {}, coordinator.token)).status).toBe(403);
     expect((await post('/api/auth/session/refresh', {}, coordinator.token)).user).toMatchObject({ canCreateReservations: false, canEditReservations: false, canDeleteReservations: false });
   });
@@ -185,13 +189,15 @@ it('also rejects unauthorized permission changes in backup profiles', () => {
 
 it('lets Cristian revoke and restore his own reservation permissions while keeping user administration', async () => {
   await withUsers(async ({ post, login, rows }) => {
-    const { token } = await login('cristian shute');
+    let { token } = await login('cristian shute');
     const keys = ['canCreateReservations', 'canEditReservations', 'canDeleteReservations'];
     for (const value of [false, true]) {
       const user = { username: 'cristian shute', name: 'Cristian Shute', role: 'Administrador', isMasterAdmin: true,
         ...Object.fromEntries(keys.map(key => [key, value])) };
       expect((await post('/api/users/save', { user, originalUsername: user.username }, token)).status).toBe(200);
       expect(rows.get(`usuarios_sistema/${accountId(user.username)}`)).toMatchObject(user);
+      expect((await post('/api/auth/session/refresh', {}, token)).status).toBe(401);
+      token = (await login(user.username)).token;
       expect((await post('/api/auth/session/refresh', {}, token)).user).toMatchObject(user);
       for (const key of keys)
         expect((await post(`/check/${key}`, {}, token)).status).toBe(value ? 200 : 403);
@@ -203,13 +209,19 @@ it('lets Cristian deactivate and reactivate reservation permissions for every ac
   await withUsers(async ({ post, login, rows }) => {
     const usernames = ['coordinator', 'reader', 'master', 'cristian shute'];
     const sessions = new Map<string, string>();
+    const keys = ['canCreateReservations', 'canEditReservations', 'canDeleteReservations'] as const;
     for (const username of usernames) sessions.set(username, (await login(username)).token);
     for (const enabled of [false, true]) {
       for (const username of usernames) {
         const { passwordHash: _password, ...profile } = rows.get(`usuarios_sistema/${accountId(username)}`);
         const user = { ...profile, canCreateReservations: enabled, canEditReservations: enabled, canDeleteReservations: enabled };
         expect((await post('/api/users/save', { user, originalUsername: username }, sessions.get('cristian shute'))).status).toBe(200);
-        for (const key of ['canCreateReservations', 'canEditReservations', 'canDeleteReservations'])
+        const changed = keys.some(key => reservationPermission(profile, key) !== enabled);
+        if (changed) {
+          expect((await post('/api/auth/session/refresh', {}, sessions.get(username))).status).toBe(401);
+          sessions.set(username, (await login(username)).token);
+        }
+        for (const key of keys)
           expect((await post(`/check/${key}`, {}, sessions.get(username))).status).toBe(enabled ? 200 : 403);
       }
     }
@@ -225,10 +237,12 @@ it.each([undefined, false])('authorizes the registered Cristian administrator wi
     rows.set(path, legacy);
     const cristian = await login('cristian shute');
     expect(cristian.status).toBe(200);
-    const reader = await login('reader');
+    let reader = await login('reader');
     for (const enabled of [true, false]) {
       const user = { username: 'reader', name: 'Reader', role: 'Auxiliar', canEditReservations: enabled };
       expect((await post('/api/users/save', { user, originalUsername: 'reader' }, cristian.token)).status).toBe(200);
+      expect((await post('/api/auth/session/refresh', {}, reader.token)).status).toBe(401);
+      reader = await login('reader');
       expect((await post('/check/canEditReservations', {}, reader.token)).status).toBe(enabled ? 200 : 403);
     }
     const coordinator = await login('coordinator');

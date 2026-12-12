@@ -7,16 +7,14 @@ import {
   Home,
   CheckCircle2,
   AlertTriangle,
-  FileSignature,
   Users
 } from 'lucide-react';
-import { Reservation, CommitmentLetterAttachment } from '../types';
+import { Reservation } from '../types';
 import { ResponsibleHistoryAlert } from '../services/ratingService';
 import { formatRut } from '../utils/validationUtils';
+import { detectApplicantContradictions, detectOutdatedApplicantRecord, lookupApplicantByRut } from '../utils/smartAutofill';
 import { formatChileanPhoneSmart, sanitizeFieldOnBlur } from '../utils/humanErrorPrevention';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
-import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
-import { CommitmentLetterCard } from './CommitmentLetterCard';
 
 export interface ApplicantContactSectionProps {
   formData: Partial<Reservation>;
@@ -53,14 +51,18 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
   secondSpaceCapacityWarning,
   singleSecondSpace,
   responsibleHistoryAlert,
-  descargarCartaAlCrear,
-  setDescargarCartaAlCrear,
-  setShowCommitmentLetterModal,
+  allReservations,
   editingReservation,
-  effectiveFormDataForLetter,
-  effectiveSeriesSlotsForLetter,
-  allReservations = []
 }) => {
+  const previous = React.useMemo(() => {
+    if (!formData.rut || !rutValidation.isValid || !allReservations) return;
+    const history = editingReservation ? allReservations.filter(row => row.id !== editingReservation.id) : allReservations;
+    return lookupApplicantByRut(formData.rut, history);
+  }, [allReservations, editingReservation, formData.rut, rutValidation.isValid]);
+  const conflict = previous && detectApplicantContradictions(formData, [previous]).hasContradiction;
+  const needsConfirmation = previous && detectOutdatedApplicantRecord(previous).needsReview;
+  const canFill = previous && (['responsable','telefonoContacto','emailContacto','domicilio'] as const)
+    .some(field => !formData[field] && previous[field]);
   return (
     <div className="space-y-6" id="section-applicant-contact">
       <section aria-labelledby="applicant-identification-heading" className="min-w-0 space-y-3">
@@ -133,6 +135,19 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
                 : 'border-slate-200 focus:ring-blue-500'
             }`}
           />
+          {previous && (canFill || conflict || needsConfirmation) && (
+            <div role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
+              {conflict ? 'Los datos difieren del historial de este RUT. Confírmalos con el solicitante.' :
+                needsConfirmation ? 'Confirma el contacto. El registro anterior es antiguo o no tiene teléfono.' : null}
+              {!conflict && canFill && <button type="button" className="block min-h-11 font-semibold underline"
+                onClick={() => setFormData(prev => ({ ...prev,
+                  responsable: prev.responsable || previous.responsable,
+                  telefonoContacto: prev.telefonoContacto || previous.telefonoContacto,
+                  emailContacto: prev.emailContacto || previous.emailContacto,
+                  domicilio: prev.domicilio || previous.domicilio,
+                }))}>Completar campos vacíos desde el historial</button>}
+            </div>
+          )}
           {formData.rut && !rutValidation.isValid && (
             <p id="rut-error" aria-live="polite" className="text-[11px] text-rose-600 font-semibold flex items-center space-x-1 mt-0.5">
               <AlertTriangle className="w-3 h-3 shrink-0" />

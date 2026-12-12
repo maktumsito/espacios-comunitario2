@@ -67,6 +67,8 @@ export interface WriteOptions {
   onProgress?: (result: WriteResult) => void;
   auditRestore?: AuditRestoreContext;
   serverHooks?: {
+    /** Authorization already checked by the API for this exact row and date. */
+    authorizedHolidayDates?: ReadonlyMap<string, string>;
     before: (
       tx: any,
       chunk: string[],
@@ -305,6 +307,10 @@ export function reservationSlots(r: Reservation): Map<string, ScheduleSlot> {
   return slots;
 }
 export function prepareReservation(r: Reservation): Reservation {
+  return prepareWriteRow(r);
+}
+
+function prepareWriteRow(r: Reservation, authorizedHolidayDate?: string): Reservation {
   const preNormalized = normalizeReservationInput(r);
   const normalized = {
     ...preNormalized,
@@ -327,6 +333,7 @@ export function prepareReservation(r: Reservation): Reservation {
     !r.restoredStateVersion &&
     isReservationActiveForAvailability(normalized, new Set()) &&
     isChileanHoliday(normalized.fecha) &&
+    authorizedHolidayDate !== normalized.fecha &&
     !verifyHolidayOverrideKey(
       normalized.claveAutorizacionFeriado || normalized.claveAutorizacion || "",
     )
@@ -456,7 +463,7 @@ export async function writeReservations(
     throw new ReservationInputError('La activación de espacios debe confirmarse mediante el servidor.');
   const items = input.map((r) => {
     try {
-      return prepareReservation(r);
+      return prepareWriteRow(r, options.serverHooks?.authorizedHolidayDates?.get(r.id));
     } catch (error: any) {
       throw new ReservationInputError(
         `Reserva ${r.id} (${r.fecha}): ${error?.message || "Datos inválidos"}`,

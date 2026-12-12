@@ -37,19 +37,19 @@ describe('Gmail dispatch profiles', () => {
     const importantId = selector.value;
     expect(importantId).not.toBe('default');
     expect((screen.getByLabelText('Nombre de la configuración') as HTMLInputElement).value).toBe('Solo importantes');
-    expect((screen.getByLabelText('Activar resumen automático de los viernes') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('Activar envío automático') as HTMLInputElement).checked).toBe(false);
     fireEvent.change(screen.getByLabelText('Nombre de la configuración'), { target: { value: 'Equipo de importantes' } });
     fireEvent.change(screen.getByPlaceholderText('Ingresa un correo electrónico (ej: usuario@gmail.com)...'), { target: { value: 'important@example.cl' } });
     fireEvent.click(screen.getByRole('button', { name: 'Añadir' }));
-    fireEvent.change(screen.getByLabelText('Hora de envío del viernes (Santiago)'), { target: { value: '14:30' } });
+    fireEvent.change(screen.getByLabelText('Hora de envío (Santiago)'), { target: { value: '14:30' } });
     fireEvent.change(selector, { target: { value: 'default' } });
     expect(screen.getByText('main@example.cl')).toBeTruthy();
     expect(screen.queryByText('important@example.cl')).toBeNull();
-    expect((screen.getByLabelText('Hora de envío del viernes (Santiago)') as HTMLInputElement).value).toBe('09:15');
+    expect((screen.getByLabelText('Hora de envío (Santiago)') as HTMLInputElement).value).toBe('09:15');
     fireEvent.change(selector, { target: { value: importantId } });
     expect((screen.getByLabelText('Nombre de la configuración') as HTMLInputElement).value).toBe('Equipo de importantes');
     expect(screen.getByText('important@example.cl')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar Configuración en Firestore' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración de correo' }));
     await waitFor(() => expect(saveGmailDispatchConfig).toHaveBeenCalledOnce());
     expect(saveGmailDispatchConfig).toHaveBeenCalledWith(expect.objectContaining({
       defaultRecipients: ['main@example.cl'],
@@ -71,7 +71,7 @@ describe('Gmail dispatch profiles', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar configuración' }));
     expect((screen.getByLabelText('Configuración de envío') as HTMLSelectElement).value).toBe('default');
     expect(screen.queryByRole('option', { name: 'Solo importantes' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar Configuración en Firestore' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración de correo' }));
     await waitFor(() => expect(saveGmailDispatchConfig).toHaveBeenCalledOnce());
     const saved = vi.mocked(saveGmailDispatchConfig).mock.calls[0][0];
     expect(saved.defaultRecipients).toEqual(['main@example.cl']);

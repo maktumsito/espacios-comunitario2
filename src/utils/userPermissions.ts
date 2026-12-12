@@ -25,3 +25,7 @@ export function defaultNewUserPermissions(role: string) {
     canDeleteReservations: false,
   };
 }
+export function canUseManagerOverrides(user?: Pick<AuthUser, 'role'> | null): boolean {
+  const role = user?.role?.trim().toLowerCase();
+  return role === 'administrador' || role === 'coordinador';
+}

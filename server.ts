@@ -9,7 +9,7 @@ import { dispatchProfileCycle, recordProfileDelivery, buildDispatchProfileEmail 
 import { registerReservationApi } from './server/reservationApi';
 import { getServerDatabase, serverAuth } from './server/database';
 import { registerDataApi, manager } from './server/dataApi';
-import { isPurgeableScheduleSlot, guardedSlotCleanup } from './server/scheduleSlotCleanup';
+import { formatSantiagoCutoff, isPurgeableScheduleSlot, guardedSlotCleanup } from './server/scheduleSlotCleanup';
 import { fetchDispatchReservations, fetchOldSlotPage } from './server/firestoreQueries';
 import { buildConfirmedRating, reservationEndDate } from './server/ratingValidation';
 import { AppSessions, requireReservationWriter } from './server/appSession';
@@ -20,7 +20,7 @@ import { registerScheduledCheck, profileRetryGate, singleFlight, checkIndependen
 import { createImportantEmailService, registerImportantEmailRoutes, IMPORTANT_EMAIL_CONFIG_DOC, IMPORTANT_EMAIL_STATE_DOC } from './server/importantReservationsEmail';
 import { dispatchCakeNotices } from './server/reservationCakes';
 import { selectDispatchReservations, importantReminderDates } from './src/utils/activityDispatchSelection';
-import { escapeHtml, sanitizeAttachmentFilename } from './src/utils/attachmentSecurity';
+import { sanitizeAttachmentFilename } from './src/utils/attachmentSecurity';
 import { SecurityAuditLogger, extractClientIp } from './server/securityAudit';
 import { requireAuthHeaderBeforeLargeBody, requireSameOriginForBrowserWrites, securityHeadersMiddleware } from './server/securityHeaders';
 import express from 'express';
@@ -651,12 +651,7 @@ async function executeExpiredSlotsCleanup(daysOld = 30): Promise<{ purgedCount: 
   if (!db) throw new Error('Firestore no disponible en el servidor');
 
   try {
-    const now = Date.now();
-    const cutoffDate = new Date(now - daysOld * 24 * 60 * 60 * 1000);
-    const y = cutoffDate.getFullYear();
-    const m = String(cutoffDate.getMonth() + 1).padStart(2, '0');
-    const d = String(cutoffDate.getDate()).padStart(2, '0');
-    const cutoffDateStr = `${y}-${m}-${d}`;
+    const cutoffDateStr = formatSantiagoCutoff(daysOld);
 
     let purgedCount = 0;
     let cursor: import('firebase/firestore').QueryDocumentSnapshot | undefined;
@@ -749,7 +744,7 @@ async function startServer() {
   // -------------------------------------------------------------
   // API ROUTES (Mounted FIRST before Vite middleware)
   // -------------------------------------------------------------
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', (_req, res) => {
     const santiago = getSantiagoTime();
     res.set('Cache-Control', 'no-store').json({
       status: 'ok',

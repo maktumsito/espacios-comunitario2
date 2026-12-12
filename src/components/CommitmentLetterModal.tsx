@@ -3,7 +3,6 @@ import { CalendarDateInput } from './common/CalendarDateInput';
 import { ModalOverlay } from './common/ModalOverlay';
 import React, { useState, useRef, useMemo } from 'react';
 import { Reservation, SpaceInfo } from '../types';
-import { SPACES_LIST } from '../data/spacesData';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import {
   extractScheduleSlots,
@@ -44,7 +43,6 @@ export const CommitmentLetterModal: React.FC<CommitmentLetterModalProps> = ({
   onClose,
   reservationData,
   onUpdateReservationData,
-  spaces = SPACES_LIST,
   allReservations = [],
   seriesScheduleItems
 }) => {

@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '../services/authService';
-import { isCristianShute } from '../services/authService';
+import { isCristianShute, userCanEditReservations } from '../services/authService';
+import { NormalizationReview } from './NormalizationReview';
 import { readSystemDiagnostics } from '../services/systemMaintenanceService';
 import { getCleanableCacheEntries, purgeLocalStorageCache } from '../services/storageService';
 import { fetchFullBackupRecord, setBackupProtection } from '../services/backupService';
@@ -165,6 +166,9 @@ export function SystemMaintenanceView({
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><div className="font-bold text-base text-slate-900">{auditReport.warnings.length}</div><div className="text-slate-700">Advertencias</div></div>
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-3"><div className="font-bold text-base text-blue-900">{normalizationPlan.items.length}</div><div className="text-blue-800">Normalizables (mecánico)</div></div>
       </div>
+      {owner && userCanEditReservations(currentUser) &&
+        <NormalizationReview key={currentUser?.username} source={normalizationPlan}
+          enabled={!busy && !!remote && diagnostics?.pendingCount === 0} />}
       {[
         { label: 'Errores confirmados', items: auditReport.confirmedErrors, tone: 'text-rose-800' },
         { label: 'Inconsistencias referenciales y duplicidades', items: auditReport.inconsistencies, tone: 'text-amber-900' },

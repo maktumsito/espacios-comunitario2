@@ -266,7 +266,7 @@ export const EquipmentSelector: React.FC<EquipmentSelectorProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
         {availability
           .filter(a => selectedCategory === 'Todas' || a.item.category === selectedCategory)
-          .map(({ item, totalQuantity, usedQuantity, availableQuantity, isAvailable, occupyingReservations }) => {
+          .map(({ item, totalQuantity, usedQuantity, availableQuantity }) => {
             const currentReq = selectedEquipment.find(e => e.equipmentId === item.id);
             const currentQty = currentReq?.quantity || 0;
             const IconComp = (item.iconName && ICON_MAP[item.iconName]) || Package;

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isReservationActiveForAvailability } from '../utils/conflictDetector';
+import { computeHourlyOccupancy } from '../utils/hourlyOccupancy';
 import {
   select,
   max,
@@ -191,7 +191,7 @@ export const D3SpaceBarChart: React.FC<D3SpaceBarChartProps> = ({ data }) => {
           participants: d.participants
         });
       })
-      .on('mousemove', (event, d) => {
+      .on('mousemove', (event, _d) => {
         const bounds = container.getBoundingClientRect();
         setTooltip(prev => (prev ? {
           ...prev,
@@ -327,7 +327,7 @@ export const D3ActivityDonutChart: React.FC<D3ActivityDonutChartProps> = ({ data
       .attr('fill', d => colorScale(d.data.type))
       .attr('stroke', '#ffffff')
       .attr('stroke-width', 2)
-      .on('mouseenter', function (event, d) {
+      .on('mouseenter', function (_event, d) {
         select(this)
           .attr('d', arcHover as any)
           .attr('opacity', 1);
@@ -382,53 +382,12 @@ interface D3HourlyOccupancyChartProps {
   reservations: { id?: string; horaInicio?: string; horaFin?: string; estado?: string; terminaDiaSiguiente?: boolean }[];
 }
 
-function parseMinutesFast(timeStr: string): number {
-  const colon = timeStr.indexOf(':');
-  if (colon === -1) return Number(timeStr) * 60 || 0;
-  const h = Number(timeStr.slice(0, colon)) || 0;
-  const m = Number(timeStr.slice(colon + 1)) || 0;
-  return h * 60 + m;
-}
-
 export const D3HourlyOccupancyChart: React.FC<D3HourlyOccupancyChartProps> = ({ reservations, showTable = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const lastSignatureRef = useRef<string>('');
   const measuredWidth = useContainerWidth(containerRef, 500);
 
-  const hourlyData = React.useMemo(() => {
-    // Difference array across hours 8..22 (15 buckets + 1 sentinel) gives O(N) hourly aggregation.
-    const diff = new Int32Array(16);
-    const seenIds = new Set<string>();
-    for (let i = 0; i < reservations.length; i++) {
-      const r = reservations[i];
-      if (!r || !r.horaInicio || !r.horaFin) continue;
-      if (r.id) {
-        if (seenIds.has(r.id)) continue;
-        seenIds.add(r.id);
-      }
-      if (!isReservationActiveForAvailability(r as any)) continue;
-      const sMin = parseMinutesFast(r.horaInicio);
-      let eMin = parseMinutesFast(r.horaFin);
-      if (r.terminaDiaSiguiente || eMin <= sMin) eMin += 1440;
-      const firstHour = Math.max(8, Math.floor(sMin / 60));
-      const lastHour = Math.min(22, Math.floor((eMin - 1) / 60));
-      if (firstHour <= lastHour) {
-        diff[firstHour - 8] += 1;
-        diff[lastHour - 8 + 1] -= 1;
-      }
-    }
-    const result: { hour: string; count: number }[] = new Array(15);
-    let running = 0;
-    for (let i = 0; i < 15; i++) {
-      running += diff[i];
-      const hour = i + 8;
-      result[i] = {
-        hour: `${hour < 10 ? '0' : ''}${hour}:00`,
-        count: running,
-      };
-    }
-    return result;
-  }, [reservations]);
+  const hourlyData = React.useMemo(() => computeHourlyOccupancy(reservations), [reservations]);
 
   useEffect(() => {
     if (!containerRef.current || hourlyData.length === 0) return;

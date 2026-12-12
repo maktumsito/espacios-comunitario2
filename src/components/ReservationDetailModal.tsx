@@ -31,7 +31,6 @@ import {
   Share2,
   GitMerge
 } from 'lucide-react';
-import { format } from 'date-fns';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   buildGoogleCalendarUrl,

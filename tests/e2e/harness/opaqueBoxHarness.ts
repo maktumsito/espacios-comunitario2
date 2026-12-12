@@ -200,13 +200,16 @@ export interface InMemoryCommitResult {
   cakeAvailable?: number;
 }
 
+// The audit endpoint also records exports, which are not restorable reservation changes.
+export type ExportAuditEntry = Omit<AuditChangeLogEntry, 'action'> & { action: 'DATA_EXPORTED' };
+
 export class InMemoryServerHarness {
   readonly reservations = new Map<string, Reservation>();
   readonly scheduleSlots = new Map<string, InMemoryScheduleSlot>();
   readonly spaceBlocks = new Map<string, SpaceBlock>();
   readonly spaces: SpaceInfo[] = SYNTHETIC_SPACES.map((s) => ({ ...s }));
   readonly equipment: EquipmentItem[] = cloneSyntheticEquipment();
-  readonly auditLogs: AuditChangeLogEntry[] = [];
+  readonly auditLogs: (AuditChangeLogEntry | ExportAuditEntry)[] = [];
   readonly auditParts = new Map<string, string[]>();
   readonly securityAuditLogger = new SecurityAuditLogger(null);
   readonly rateLimiter = new SlidingWindowRateLimiter(200);
@@ -245,9 +248,9 @@ export class InMemoryServerHarness {
     const limit = this.rateLimiter.check(key, 5, 60_000, nowMs);
     if (!limit.allowed) {
       await this.securityAuditLogger.log({
-        eventType: 'AUTH_RATE_LIMITED',
+        eventType: 'AUTH_LOGIN_LOCKOUT',
         actor: username,
-        outcome: 'denied',
+        outcome: 'blocked',
         ip,
       });
       return {
@@ -313,10 +316,10 @@ export class InMemoryServerHarness {
     if (!target) return { status: 404, error: 'Usuario no encontrado.' };
     if (target.username.toLowerCase() === 'cristian shute' && !isReservationPermissionAdmin(auth.user)) {
       await this.securityAuditLogger.log({
-        eventType: 'PRIVILEGE_ESCALATION_BLOCKED',
+        eventType: 'ACCESS_DENIED',
         actor: auth.user.username,
         outcome: 'denied',
-        details: { targetUsername },
+        details: { reason: 'PRIVILEGE_ESCALATION_BLOCKED', targetUsername },
       });
       return { status: 403, error: 'Solo Cristian Shute puede modificar la contraseña de su cuenta protegida.' };
     }
@@ -663,6 +666,9 @@ export class InMemoryServerHarness {
 
     const entry = this.auditLogs.find((a) => a.id === auditId);
     if (!entry) return { status: 404, success: false, error: 'Registro de auditoría no encontrado.' };
+    if (entry.action === 'DATA_EXPORTED') {
+      return { status: 400, success: false, error: 'Una exportación no se puede revertir.' };
+    }
 
     let hydratedEntry = entry;
     if (entry.snapshotParts && this.auditParts.has(entry.id)) {

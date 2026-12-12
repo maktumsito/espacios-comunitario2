@@ -114,6 +114,7 @@ export interface AnalyticsSummary {
   importantes: number;
   recurrentes: number;
   totalParticipantes: number;
+  actualParticipantsTotal: number;
   realizadasCount: number;
   noAsistidasCount: number;
   canceladasCount: number;
@@ -830,6 +831,7 @@ export function computeAnalyticsSummary(
     importantes: impCount,
     recurrentes: recCount,
     totalParticipantes: totalPart,
+    actualParticipantsTotal,
     realizadasCount,
     noAsistidasCount,
     canceladasCount,

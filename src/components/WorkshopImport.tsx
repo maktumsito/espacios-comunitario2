@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ActivityTypeItem, EquipmentItem, LoanType, Reservation, SpaceBlock, SpaceInfo } from '../types';
 import type { AuthUser } from '../services/authService';
 import { buildWorkshopImport, DEFAULT_WORKSHOP_PERIOD, getWorkshopPeriodError, getWorkshopSchedules, getWorkshopScheduleError, type WorkshopRow, type WorkshopScheduleChoice, type WorkshopImportPreview } from '../utils/workshopImport';

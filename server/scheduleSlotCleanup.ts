@@ -1,3 +1,9 @@
+import { addChileCalendarDays, getChileLocalDateString } from '../src/utils/dateUtils';
+
+export function formatSantiagoCutoff(daysOld: number, now = new Date()) {
+  return addChileCalendarDays(getChileLocalDateString(now), -daysOld);
+}
+
 /** Occupied slots remain necessary for editing historical reservations. */
 export function isPurgeableScheduleSlot(id: string, data: { bookings?: unknown }, cutoff: string): boolean {
   const date = id.slice(0,10);

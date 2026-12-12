@@ -34,7 +34,6 @@ import {
   Clock,
   Search
 } from 'lucide-react';
-import { format } from 'date-fns';
 import { getChileLocalDateString, getChileNowMinutes } from '../utils/dateUtils';
 import { doSpacesConflict, isReservationActiveForAvailability, timeToMinutes } from '../utils/conflictDetector';
 import { REGULAR_LOAN_END_MINUTES, REGULAR_LOAN_START_MINUTES } from '../utils/validationUtils';

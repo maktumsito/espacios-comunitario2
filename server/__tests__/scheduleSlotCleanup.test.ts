@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { isPurgeableScheduleSlot, guardedSlotCleanup } from '../scheduleSlotCleanup';
+import { formatSantiagoCutoff, isPurgeableScheduleSlot, guardedSlotCleanup } from '../scheduleSlotCleanup';
+it('uses Santiago calendar days before UTC midnight and across DST', () => {
+  expect(formatSantiagoCutoff(30, new Date('2026-12-03T01:30:00Z'))).toBe('2026-11-02');
+  expect(formatSantiagoCutoff(1, new Date('2026-09-07T03:15:00Z'))).toBe('2026-09-06');
+});
 it('purges only old, explicitly empty availability indices',()=> {
   expect(isPurgeableScheduleSlot('2026-08-01_SALA%202',{bookings:[]},'2026-09-01')).toBe(true);
   expect(isPurgeableScheduleSlot('2026-08-01_SALA%202',{bookings:[{id:'historic'}]},'2026-09-01')).toBe(false);

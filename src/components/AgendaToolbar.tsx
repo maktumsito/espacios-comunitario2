@@ -33,7 +33,6 @@ export const AgendaToolbar = React.memo(function AgendaToolbar({
   activeFiltersCount = 0,
   onToggleFilters,
   onOpenAvailability,
-  onOpenFilteredSchedule,
   onPrevPeriod,
   onNextPeriod,
   onGoToday,

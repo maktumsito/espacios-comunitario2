@@ -44,8 +44,6 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
   onApplyRecommendation,
   customSpacesList,
   title = 'Recomendaciones Inteligentes para Resolver el Topamiento',
-  subtitle = 'El sistema analizó la disponibilidad y calculó las mejores alternativas para evitar el copamiento:',
-  compact = false,
   defaultOpen = false,
   applyLabel = 'Aplicar'
 }) => {

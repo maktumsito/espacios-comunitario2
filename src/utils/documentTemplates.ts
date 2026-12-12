@@ -442,3 +442,10 @@ export function renderGuardedDocumentText(context: AutocompletedDocumentContext)
 
   return lines.join('\n');
 }
+export function renderDocumentTemplatePreview(id: 'CARTA_COMPROMISO' | 'AVISO_OPERATIVO', reservation: Partial<Reservation>) {
+  const content = id === 'CARTA_COMPROMISO'
+    ? renderGuardedDocumentText(autocompleteDocumentContext(reservation, 'carta_compromiso', undefined, { mode: 'preview' }))
+    : ['Aviso operativo (borrador)', reservation.descripcion, reservation.espacio, reservation.fecha,
+        [reservation.horaInicio, reservation.horaFin].filter(Boolean).join(' – ')].filter(Boolean).join('\n');
+  return { content, body: content, requiresHumanReview: true, hasInstitutionalSignature: false };
+}

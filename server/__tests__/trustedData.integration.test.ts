@@ -540,7 +540,8 @@ describe.skipIf(!enabled)(
       const user = { username: 'ana.prueba', name: 'Ana de prueba', role: 'Auxiliar',
         canCreateReservations: true, canEditReservations: false, canDeleteReservations: false };
       expect((await post('/api/users/save', { user, password: 'Fixture-ana-123!' }, master.token)).status).toBe(200);
-      const ana = await post('/api/auth/session', { username: user.username, password: 'Fixture-ana-123!' }, '');
+      const loginUser = () => post('/api/auth/session', { username: user.username, password: 'Fixture-ana-123!' }, '');
+      let ana = await loginUser();
       expect(ana.status).toBe(200);
       const created = await post('/api/reservations/commit', { reservations: [row('ana-reservation')],
         options: { operationId: 'ana-create', intent: 'create' } }, ana.token);
@@ -551,15 +552,24 @@ describe.skipIf(!enabled)(
       expect((await db.doc('reservas/ana-reservation').get()).get('version')).toBe(1);
       expect((await post('/api/users/save', { user: { ...user, canEditReservations: true } }, editor)).status).toBe(403);
       expect((await post('/api/users/save', { user: { ...user, canEditReservations: true } }, master.token)).status).toBe(200);
+      expect((await post('/api/auth/session/refresh', {}, ana.token)).status).toBe(401);
+      ana = await loginUser();
+      expect(ana.status).toBe(200);
       expect((await post('/api/reservations/commit', edit, ana.token)).error).toBeUndefined();
       expect((await db.doc('reservas/ana-reservation').get()).get('version')).toBe(2);
       const remove = { reservations: [], options: { operationId: 'ana-delete', deletedIds: ['ana-reservation'], expectedVersions: { 'ana-reservation': 2 } } };
       expect((await post('/api/reservations/commit', remove, ana.token)).error).toMatch(/permiso/);
       expect((await db.doc('reservas/ana-reservation').get()).exists).toBe(true);
       expect((await post('/api/users/save', { user: { ...user, canEditReservations: true, canDeleteReservations: true } }, master.token)).status).toBe(200);
+      expect((await post('/api/auth/session/refresh', {}, ana.token)).status).toBe(401);
+      ana = await loginUser();
+      expect(ana.status).toBe(200);
       expect((await post('/api/reservations/commit', remove, ana.token)).error).toBeUndefined();
       expect((await db.doc('reservas/ana-reservation').get()).exists).toBe(false);
       expect((await post('/api/users/save', { user: { ...user, canCreateReservations: false } }, master.token)).status).toBe(200);
+      expect((await post('/api/auth/session/refresh', {}, ana.token)).status).toBe(401);
+      ana = await loginUser();
+      expect(ana.status).toBe(200);
       expect((await post('/api/reservations/commit', { reservations: [row('ana-blocked')],
         options: { operationId: 'ana-blocked', intent: 'create' } }, ana.token)).error).toMatch(/permiso/);
       expect((await db.doc('reservas/ana-blocked').get()).exists).toBe(false);
@@ -586,7 +596,7 @@ describe.skipIf(!enabled)(
       expect((await post('/api/maintenance/backups/protect',{backupId:'backup-first',protected:true},owner.token)).status).toBe(200);
       expect((await post('/api/maintenance/backups/delete',{backupId:'backup-first'},owner.token)).status).toBe(409);
       for (const type of ['update','delete']) expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/backup-first',type,data:{protected:false}}]},owner.token)).status).toBe(403);
-      expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/backup-first',type:'set',data:{tipo:'manual'}}]},owner.token)).status).toBe(409);
+      expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/backup-first',type:'set',data:{tipo:'manual',checksum:'different',timestamp:'2026-10-24T12:00:00Z'}}]},owner.token)).status).toBe(409);
       expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/backup-first/partes/new-part',type:'set',data:{payload:'forged'}}]},owner.token)).status).toBe(409);
       expect((await post('/api/maintenance/backups/protect',{backupId:'backup-first',protected:false},owner.token)).status).toBe(200);
       expect((await post('/api/maintenance/backups/delete',{backupId:'backup-first',mode:'rotation'},owner.token)).status).toBe(409);
@@ -605,8 +615,8 @@ describe.skipIf(!enabled)(
       await db.doc(`usuarios_sistema/${accountId('cristian shute')}`).set({username:'cristian shute',name:'Titular',role:'Administrador',passwordHash:await hashPassword('Fixture-owner-123!')});
       const owner = await post('/api/auth/session',{username:'cristian shute',password:'Fixture-owner-123!'},'');
       expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/new-copy/partes/part-0',type:'set',data:{index:0,payload:'content'}}]})).status).toBe(200);
-      expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/new-copy',type:'set',data:{timestamp:'2026-10-24T12:00:00Z',tipo:'manual'}}]})).status).toBe(200);
-      expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/new-copy',type:'set',data:{timestamp:'2026-10-24T12:00:00Z',tipo:'manual'}}]})).status).toBe(200);
+      expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/new-copy',type:'set',data:{checksum:'fixture-checksum',timestamp:'2026-10-24T12:00:00Z',tipo:'manual'}}]})).status).toBe(200);
+      expect((await post('/api/data/write',{writes:[{path:'copias_seguridad/new-copy',type:'set',data:{checksum:'fixture-checksum',timestamp:'2026-10-24T12:00:00Z',tipo:'manual'}}]})).status).toBe(200);
       for(let index=0;index<7;index++) await db.doc(`copias_seguridad/auto-${index}`).set({tipo:'automatica_15_dias',timestamp:`2026-10-2${index}T12:00:00Z`});
       expect((await post('/api/maintenance/backups/delete',{backupId:'auto-6',mode:'rotation'},owner.token)).status).toBe(409);
       expect((await post('/api/maintenance/backups/delete',{backupId:'auto-0',mode:'rotation'},owner.token)).status).toBe(200);
@@ -783,6 +793,12 @@ describe.skipIf(!enabled)(
         options: { operationId: "holiday-edit", intent: "update", expectedVersions: { holiday: 1 }, holidayAuthorizationKeys: { holiday: "CCD" } },
       });
       expect(editedHoliday.error).toBeUndefined();
+      const movedHoliday = await post("/api/reservations/commit", {
+        reservations: [{ ...row("holiday", "2027-01-01"), version: 2, feriadoAutorizado: true }],
+        options: { operationId: "holiday-move", intent: "update", expectedVersions: { holiday: 2 } },
+      });
+      expect(movedHoliday.status).toBe(403);
+      expect((await db.doc("reservas/holiday").get()).get("fecha")).toBe("2026-12-25");
       expect((await db.doc("reservas/holiday").get()).get("claveAutorizacionFeriado")).toBeUndefined();
       const deniedHoliday = await post("/api/reservations/commit", {
         reservations: [row("holiday-denied", "2026-12-25")],

@@ -2,7 +2,7 @@
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { NotificationPortal } from './common/NotificationPortal';
-import { useTimelineViewport, intersectsViewport } from '../hooks/useTimelineViewport';
+import { useTimelineViewport } from '../hooks/useTimelineViewport';
 import { useDragAutoScroll } from '../hooks/useDragAutoScroll';
 import { useAvailableTimelineHeight } from '../hooks/useAvailableTimelineHeight';
 import { getDragTiming, getTimelineDropSlot } from '../utils/timelineDrag';
@@ -37,11 +37,7 @@ import {
   format,
   addDays,
   subDays,
-  parseISO,
   isSameDay,
-  isWithinInterval,
-  startOfDay,
-  endOfDay
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { validateStrictCalendarDate, clampAndFixCalendarDate } from '../utils/validationUtils';

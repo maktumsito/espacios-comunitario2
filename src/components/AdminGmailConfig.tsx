@@ -48,7 +48,6 @@ interface AdminGmailConfigProps {
 
 export const AdminGmailConfig: React.FC<AdminGmailConfigProps> = ({
   activityTypes,
-  loanTypes,
   reservations = [],
   onOpenGmailDispatch,
   currentUser

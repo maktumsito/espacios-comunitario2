@@ -1,11 +1,13 @@
 import { availableRecurringEditSlots } from '../utils/recurringAvailability';
+import { applicantKey } from '../utils/smartAutofill';
+import { resolveLoanTypeForActivity } from '../utils/reservationReadiness';
 import type { SuggestedReservationSlot } from '../utils/conflictRecommender';
 import type { AdditionalSpaceSlot } from '../types';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
 import { buildContextualConfirmationMessage } from '../utils/humanErrorPrevention';
 import { ModalOverlay } from './common/ModalOverlay';
-import React, { Suspense, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { Reservation, SpaceInfo, LoanType, ActivityTypeItem, SpaceRating, EquipmentItem, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
 import { SPACES_LIST, ACTIVITY_TYPES } from '../data/spacesData';
@@ -13,7 +15,6 @@ import { DEFAULT_LOAN_TYPES } from '../services/adminConfigService';
 import { getStoredEquipment } from '../services/equipmentService';
 import { checkSingleConflict, timeToMinutes, formatMinutesToTime, findMaintenanceBlockConflicts, formatBlockConflictMessage } from '../utils/conflictDetector';
 import { AuthUser, isCoordinatorOrAdmin, userCanEditReservations, userCanDeleteReservations } from '../services/authService';
-import { verifyHolidayOverrideKey } from '../utils/holidayUtils';
 import { AlertTriangle } from 'lucide-react';
 import { useReservationAutosave, AutosavedReservationDraft } from '../hooks/useReservationAutosave';
 import { WEEKDAYS, type CustomScheduleSlot } from './RecurrenceScheduleSection';
@@ -33,7 +34,6 @@ import { ReservationModalFooter } from './ReservationModalFooter';
 import { ReservationModalHeader } from './ReservationModalHeader';
 import { ReservationModalAlerts } from './ReservationModalAlerts';
 import { ConfirmationModal } from './common/ConfirmationModal';
-import type { DeleteConfirmModalState } from './ReservationModalDialogs';
 
 const ConflictResolutionModal = lazyWithRetry(
   () => import('./ConflictResolutionModal').then((m) => ({ default: m.ConflictResolutionModal })),
@@ -374,7 +374,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     const key = name.trim().toLowerCase();
     const matched = knownResponsablesMap.get(key);
 
-    if (matched && (!formData.telefonoContacto || !formData.rut || !formData.emailContacto)) {
+    if (matched && (!formData.rut || (applicantKey(formData.rut) && applicantKey(formData.rut) === applicantKey(matched.rut))) &&
+      (!formData.telefonoContacto || !formData.rut || !formData.emailContacto)) {
       setFormData(prev => ({
         ...prev,
         responsable: name,
@@ -757,7 +758,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   });
   const excludeReservationIds = replacementSource ? [replacementSource.id] : seriesExcludeReservationIds;
 
-  useEffect(() => {
+  // Initialize before paint so the first keystroke cannot be overwritten on open.
+  useLayoutEffect(() => {
     if (!isOpen) {
       initializedFormKey.current = null;
       appliedSuggestion.current = undefined;
@@ -1943,6 +1945,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
           )}
           {(!isWizardMode || wizardStep === 1) && (
             <ReservationStep1Activity
+              history={allReservations}
               isWizardMode={isWizardMode}
               formData={formData}
               setFormData={setFormData}
@@ -1989,6 +1992,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               </label>}
             </div>
           )) : (!isWizardMode || wizardStep === 2) ? <ReservationStep2DateTime
+            suggestedMinutes={resolveLoanTypeForActivity(formData.tipoActividad, availableLoanTypes, formData.descripcion, formData.tipoPrestamo).defaultDurationMinutes}
             isWizardMode={isWizardMode}
             wizardStep={wizardStep}
             formData={formData}

@@ -23,7 +23,6 @@ import {
 } from '../../../src/utils/businessRulesEngine';
 import {
   computeAnalyticsSummary,
-  computeReservationDurationMinutes,
 } from '../../../src/utils/reservationMetrics';
 import {
   computeRoomDayFreeSlots,
@@ -444,7 +443,7 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
       e2eAssert.ok(csv.includes('SALA 2'));
 
       // [M3] Period report preserves historical BODEGA rows
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator.ts'], 'M3', 'Period Reports');
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports.ts'], 'M3', 'Period Reports');
       const genReport = mod.generateFilteredPeriodReport as ((opts: Record<string, unknown>) => any) | undefined;
       if (typeof genReport !== 'function') {
         throw new PendingMilestoneError('M3', 'generateFilteredPeriodReport aún no implementado.');
@@ -962,18 +961,21 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
         'M2',
         'Recurrence Impact Preview with Equipment'
       );
-      const previewFn = mod.buildRecurrenceImpactPreview as ((opts: Record<string, unknown>) => any) | undefined;
+      const previewFn = mod.buildRecurrenceImpactPreview as typeof import('../../../src/utils/recurrenceImpactPreview').buildRecurrenceImpactPreview | undefined;
       if (typeof previewFn !== 'function') {
         throw new PendingMilestoneError('M2', 'buildRecurrenceImpactPreview aún no implementado.');
       }
       const preview = previewFn({
         scope: 'future',
-        sourceReservation: series[2],
+        operation: 'move_scope',
+        existingSeriesRows: series,
+        candidateSlots: moveBatch.updatedReservations,
         allReservations: [...series, existingCompetitor],
-        equipmentCatalog: equip,
-        today: '2026-10-25',
+        equipmentList: equip,
+        todayStr: '2026-10-25',
       });
-      e2eAssert.ok(preview && preview.affectedCount === 3);
+      e2eAssert.deepEqual(preview.affectedDates, dates.slice(2));
+      e2eAssert.ok(preview.equipmentShortages.length > 0);
     },
   },
 
@@ -1025,7 +1027,7 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
       e2eAssert.equal(filtered.some((r) => r.id === 'REP-RPT-2'), true);
 
       // [M3] Period Report Generator matches Analytics
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator.ts'], 'M3', 'Period Reports');
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports.ts'], 'M3', 'Period Reports');
       const genReport = mod.generateFilteredPeriodReport as ((opts: Record<string, unknown>) => any) | undefined;
       if (typeof genReport !== 'function') {
         throw new PendingMilestoneError('M3', 'generateFilteredPeriodReport aún no implementado.');
@@ -1054,7 +1056,8 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
     async run() {
       const dirtySeries = makeSyntheticSeries(
         'SER-NORM',
-        ['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26'],
+        // Use Tuesdays so the 12 October holiday does not invalidate the whole seed.
+        ['2026-10-06', '2026-10-13', '2026-10-20', '2026-10-27'],
         {
           rut: '123456785',
           espacio: 'sala2',
@@ -1084,7 +1087,7 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
       const server = new InMemoryServerHarness();
       await server.seedDefaultUsers();
       const login = await server.login(SYNTHETIC_USERS.coordinator.username, SYNTHETIC_PASS);
-      server.commitReservations(login.token!, { reservations: dirtySeries, mode: 'create' });
+      e2eAssert.equal(server.commitReservations(login.token!, { reservations: dirtySeries, mode: 'create' }).status, 200);
 
       const batchPlan = createPlan({
         jobId: 'BATCH-NORM-SER',
@@ -1283,7 +1286,7 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
       e2eAssert.equal(summary.totalParticipantes, 40);
 
       // [M3] Report reconciliation
-      const { mod } = await probeMilestoneModule(['../../../src/utils/reportGenerator.ts'], 'M3', 'Period Reports');
+      const { mod } = await probeMilestoneModule(['../../../src/utils/periodReports.ts'], 'M3', 'Period Reports');
       const genReport = mod.generateFilteredPeriodReport as ((opts: Record<string, unknown>) => any) | undefined;
       if (typeof genReport !== 'function') {
         throw new PendingMilestoneError('M3', 'generateFilteredPeriodReport aún no implementado.');
@@ -1565,7 +1568,7 @@ export const TIER3_SCENARIOS: E2EScenario[] = [
           estado: 'Sí',
           participantesReales: 22,
           registradoPor: SYNTHETIC_USERS.coordinator.username,
-          fechaRegistro: '2026-10-10T12:15:00Z',
+          fechaHora: '2026-10-10T12:15:00Z',
         },
       };
       const upd = server.commitReservations(login.token!, {

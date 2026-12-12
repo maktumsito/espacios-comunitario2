@@ -48,7 +48,7 @@ export function defaultImportantEmailConfig(): ImportantEmailConfig {
     fields: ['fecha', 'horaInicio', 'horaFin', 'espacio', 'tipoActividad', 'descripcion', 'responsable'] };
 }
 
-export function resolveImportantEmailRange(config: ImportantEmailConfig, today = getSantiagoDateStr()) {
+export function resolveImportantEmailRange(_config: ImportantEmailConfig, today = getSantiagoDateStr()) {
   const dates = importantReminderDates(today);
   return { from: dates[0] || today, to: dates.at(-1) || today };
 }

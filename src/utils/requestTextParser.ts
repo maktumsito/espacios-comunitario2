@@ -1,6 +1,6 @@
 import { addMonths, differenceInCalendarDays, eachDayOfInterval, format, isValid, parseISO } from 'date-fns';
 import Fuse from 'fuse.js';
-import { extractRequestDates, extractRequestTime, RequestParsingWarning } from './requestTextTemporal';
+import { extractRequestDates, extractRequestTime, type RequestParsingWarning } from './requestTextTemporal';
 import {
   ActivityTypeItem,
   EquipmentItem,

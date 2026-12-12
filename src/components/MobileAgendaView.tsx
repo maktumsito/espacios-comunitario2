@@ -103,7 +103,6 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   onOpenRating,
   ratings = [],
   currentUser,
-  onSwitchToDesktopView,
   agendaReadState = 'confirmed',
   isRevalidating = false
 }) => {

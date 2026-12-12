@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DeleteScope, Reservation } from '../types';
 import { queryReservationsBySeries } from '../services/reservationService';
 import { selectReservationsToDelete } from '../utils/reservationDeletion';

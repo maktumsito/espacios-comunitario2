@@ -29,7 +29,6 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   onClose,
   attachment,
   title = 'Carta de Compromiso Escaneada',
-  subtitle
 }) => {
   const [zoom, setZoom] = useState<number>(100);
   const [rotation, setRotation] = useState<number>(0);

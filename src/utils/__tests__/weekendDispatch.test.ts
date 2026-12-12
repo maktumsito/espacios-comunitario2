@@ -11,7 +11,7 @@ describe('Friday weekend dispatch', () => {
     });
   });
 
-  it('replaces legacy weekday, scope and expired period while preserving delivery state', () => {
+  it('preserves configured weekdays, scope, PDF preference and delivery state', () => {
     const normalized = normalizeWeekendSchedule({
       enabled: true, diasSemana: [1, 3], horaEnvio: '10:15',
       fechaInicio: '2025-01-01', fechaFin: '2025-04-01', duracionMeses: 3,
@@ -20,12 +20,13 @@ describe('Friday weekend dispatch', () => {
       ...{ ultimaFechaDespacho: '2026-11-27' }
     });
     expect(normalized).toMatchObject({
-      enabled: true, diasSemana: [5], horaEnvio: '10:15',
-      fechaInicio: '', fechaFin: '', alcanceActividades: 'fin_de_semana',
-      diasActividadesEspecificos: [6, 0], attachDailyPdfs: true,
+      enabled: true, diasSemana: [1, 3], horaEnvio: '10:15',
+      fechaInicio: '2025-01-01', fechaFin: '2025-04-01', alcanceActividades: 'semana_en_curso',
+      diasActividadesEspecificos: [1], attachDailyPdfs: false,
       ultimoEnvio: '2026-11-27T13:15:00Z', ultimaFechaDespacho: '2026-11-27'
     });
-    expect(isWeekendDispatchDue(normalized, new Date('2026-12-04T13:15:00Z'))).toBe(true);
+    expect(isWeekendDispatchDue(normalized, new Date('2026-12-04T13:15:00Z'))).toBe(false);
+    expect(isWeekendDispatchDue(normalized, new Date('2026-12-02T13:15:00Z'))).toBe(true);
   });
 
   it('uses Friday and the configured time in Santiago in summer and winter', () => {

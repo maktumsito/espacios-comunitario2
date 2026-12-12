@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { gmailServerRequest } from '../services/gmailConnectionClient';
 import { IMPORTANT_EMAIL_FIELDS, defaultImportantEmailConfig, importantEmailConfigSchema, type ImportantEmailConfig, type ImportantEmailField, type ImportantEmailState, type buildImportantReservationsEmail } from '../utils/importantReservationsEmail';
 

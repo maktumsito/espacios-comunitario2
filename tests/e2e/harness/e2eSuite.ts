@@ -185,7 +185,7 @@ export function requireExport<T>(
   return val as T;
 }
 
-export const e2eAssert = assert;
+export const e2eAssert: typeof assert = assert;
 
 export async function executeSingleScenario(
   scenario: E2EScenario,

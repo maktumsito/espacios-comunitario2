@@ -87,7 +87,6 @@ export const GmailDispatchModal: React.FC<GmailDispatchModalProps> = ({
   reservations,
   availableSpaces = [],
   availableActivityTypes = [],
-  availableLoanTypes = [],
   initialDate,
   initialFilterMode,
   initialReservationId,

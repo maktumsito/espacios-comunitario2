@@ -19,6 +19,7 @@ import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
 import { CommitmentLetterCard } from './CommitmentLetterCard';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { SETUP_LABELS, SETUP_INSTRUCTIONS } from '../utils/roomDistribution';
+import { suggestMontajeForActivity } from '../utils/smartAutofill';
 import type { RoomSetupType } from '../types';
 
 const RoomSetupPreview = lazyWithRetry(
@@ -209,7 +210,10 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
       </div>
 
       {/* 3. Carta de Compromiso */}
-      {!formData.montaje && <button type="button" onClick={() => setFormData(prev => ({ ...prev, montaje: { tipo: 'despejado', instrucciones: '' } }))} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700">Configurar montaje de sala</button>}
+      {!formData.montaje && <button type="button" onClick={() => setFormData(prev => {
+        const tipo = suggestMontajeForActivity({ espacio: prev.espacio || '', tipoActividad: prev.tipoActividad || '' });
+        return { ...prev, montaje: { tipo: tipo || 'despejado', instrucciones: tipo ? SETUP_INSTRUCTIONS[tipo] : '' } };
+      })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700">Configurar montaje de sala</button>}
       {formData.montaje && <section className="rounded-xl border border-slate-200 p-4 space-y-3">
         <button type="button" onClick={() => setFormData(prev => ({ ...prev, montaje: undefined }))} className="min-h-11 text-xs font-semibold text-slate-600">Quitar configuración de montaje</button>
         <label className="block text-xs font-semibold text-slate-700">Montaje de sala

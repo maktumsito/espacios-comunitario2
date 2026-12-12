@@ -1,4 +1,4 @@
-import { isSingleDayMultiSpaceReservation, type Reservation } from '../types';
+import { type Reservation } from '../types';
 import { isReservationActiveForAvailability } from './conflictDetector';
 import { formatDateDDMMYYYY } from './dateUtils';
 import { normalizeActivityType } from './reservationVisuals';

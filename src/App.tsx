@@ -317,7 +317,7 @@ export default function App() {
     isFirebaseSyncing, setIsFirebaseSyncing, lastSyncTime, setLastSyncTime,
     isInitialLoading, isHistoricalLoading,
     triggerSyncToast, loadHistoricalMonth,
-    isReadScopeReady, readError, readErrorMessage, readErrorCode, isRetryingRead, retryRead,
+    isReadScopeReady, readError, readErrorCode, isRetryingRead, retryRead,
   } = useReservationsState({
     enabled: Boolean(currentUser), dateRange: reservationReadScope, allowMaintenance: canWrite,
   });
@@ -1954,6 +1954,9 @@ export default function App() {
         {currentView === 'analytics' && (
           <Suspense fallback={<PageLoadingSkeleton label="Cargando informes…" />}>
             <AnalyticsView
+              spaceBlocks={spaceBlocks}
+              equipment={equipment}
+              onReviewReservation={handleCalendarSelectReservation}
               reservations={hasActiveFilters ? filteredReservations : reservations}
               spaces={spaces}
               activityTypes={activityTypes}

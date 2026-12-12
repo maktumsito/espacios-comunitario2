@@ -14,8 +14,10 @@ import { MAX_ACTIVITY_DESCRIPTION_LENGTH } from '../utils/validationUtils';
 import { isCommitmentLetterEligible } from '../utils/commitmentLetterPdf';
 import { normalizeActivityType } from '../utils/reservationVisuals';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { suggestMunicipalUnits } from '../utils/smartAutofill';
 
 interface ReservationStep1ActivityProps {
+  history?: readonly Reservation[];
   isWizardMode: boolean;
   formData: Partial<Reservation>;
   setFormData: React.Dispatch<React.SetStateAction<Partial<Reservation>>>;
@@ -28,12 +30,12 @@ interface ReservationStep1ActivityProps {
 }
 
 export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> = React.memo(({
+  history = [],
   isWizardMode,
   formData,
   setFormData,
   descriptionValidation,
   effectiveActivityNames,
-  availableActivityTypes,
   occurrenceDate,
   isEditingSingleOccurrence = false,
   onEditSingleOccurrence
@@ -41,6 +43,9 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
   const { getReservationTypeVisual } = useReservationVisuals();
   const typeVisual = getReservationTypeVisual({ tipoActividad: formData.tipoActividad || effectiveActivityNames[0] });
   const requiresLetter = isCommitmentLetterEligible(formData.tipoActividad, formData.tipoPrestamo);
+  const municipal = normalizeActivityType(formData.tipoActividad || effectiveActivityNames[0]) === 'TALLER MUNICIPAL';
+  const units = React.useMemo(() => municipal ? suggestMunicipalUnits(formData.unidadMunicipal || '', history) : [],
+    [municipal, formData.unidadMunicipal, history]);
 
   return (
     <div id="wizard-step-section-1" className="space-y-4">
@@ -140,13 +145,14 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
             </option>
           ))}
         </select>
-        {normalizeActivityType(formData.tipoActividad || effectiveActivityNames[0]) === 'TALLER MUNICIPAL' && (
+        {municipal && (
           <div className="space-y-1.5 pt-2">
             <label htmlFor="input-reserva-unidad-municipal" className="block font-semibold text-slate-700">
               ¿A qué dirección o departamento pertenece?
             </label>
             <input
               id="input-reserva-unidad-municipal"
+              list="unidades-municipales"
               type="text"
               maxLength={200}
               placeholder="Ej.: Dirección de Desarrollo Comunitario, Departamento de Deportes"
@@ -155,6 +161,7 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
               onChange={(e) => setFormData((prev) => ({ ...prev, unidadMunicipal: e.target.value }))}
               className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
             />
+            <datalist id="unidades-municipales">{units.map(unit => <option key={unit} value={unit} />)}</datalist>
             <p id="unidad-municipal-help" className="text-xs text-slate-500">
               Opcional. Indica la dirección o departamento municipal responsable del taller.
             </p>

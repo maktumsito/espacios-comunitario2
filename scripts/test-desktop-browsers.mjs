@@ -104,13 +104,17 @@ async function checkGuidedReservation(browser, origin, target) {
         const create = page.locator(width < 1024 ? '#btn-mobile-new-reservation' : '#btn-new-reservation');
         await create.click();
         const form = page.locator('#reservation-modal-form');
-        await form.locator('#input-reserva-descripcion').fill('Taller de prueba');
+        const description = form.locator('#input-reserva-descripcion');
+        await description.pressSequentially('Taller de prueba');
+        assert.equal(await description.inputValue(), 'Taller de prueba');
         const next = form.locator('#btn-wizard-next');
         const started = performance.now();
         await next.click();
         assert.equal(await form.locator('#input-reserva-espacio').inputValue(), room.name);
         await next.click();
-        await form.locator('#input-reserva-responsable').fill('Persona de prueba');
+        const contact = form.locator('#input-reserva-responsable');
+        await contact.pressSequentially('Persona de prueba');
+        assert.equal(await contact.inputValue(), 'Persona de prueba');
         await next.click();
         await form.locator('#wizard-step-tab-5[aria-current="step"]').waitFor();
         times.push(Math.round(performance.now() - started));
@@ -145,6 +149,13 @@ async function checkAnalytics(browser, origin, target) {
         await page.locator('#nav-tab-analytics').click();
       }
       await page.getByRole('heading', { name: 'Informes de reservas' }).waitFor();
+      await page.getByRole('button', { name: 'Revisar período, logística y pendientes' }).click();
+      await page.getByText(/America\/Santiago/).first().waitFor();
+      await page.getByRole('combobox', { name: 'Período', exact: true }).selectOption('mensual');
+      await page.getByText(/0 reservas activas · 0 realizadas/).waitFor();
+      await page.getByText(/Preparación y equipos \(0\)/).click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+      await page.getByRole('button', { name: 'Cerrar revisión' }).click();
       await page.getByRole('button', { name: 'Lista y tabla' }).click();
       const table = page.getByRole('table', { name: 'Cantidad de reservas por hora' });
       assert.equal(await table.getByRole('row').count(), 16);
@@ -185,6 +196,11 @@ async function checkConflictSuggestion(browser, origin, target) {
     await page.getByRole('button', { name: 'Revisar cambio' }).first().click();
     const form = page.locator('#reservation-modal-form');
     await form.getByText(/Revisa la fecha, el horario y el espacio sugeridos/).waitFor();
+    await page.waitForFunction(() => {
+      const date = document.querySelector('#reservation-modal-form #input-reserva-fecha')?.value;
+      const start = document.querySelector('#reservation-modal-form #input-reserva-inicio')?.value;
+      return date && start && (date !== '14/10/2026' || start !== '10:00');
+    });
     const date = await form.locator('#input-reserva-fecha').inputValue();
     const start = await form.locator('#input-reserva-inicio').inputValue();
     assert.ok(date !== '14/10/2026' || start !== '10:00');
