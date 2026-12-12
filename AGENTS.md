@@ -1,3 +1,10 @@
+# Carpeta local del proyecto
+
+La carpeta local predeterminada para este proyecto es:
+`C:\Users\crist\OneDrive\Escritorio\proyecto calendario`
+
+El usuario confirmó esta ubicación el 11 de diciembre de 2026.
+
 # Repositorio del proyecto
 
 El repositorio correcto de GitHub para este proyecto es:
