@@ -2279,6 +2279,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <ApplicantDirectoryView
               reservations={reservations || []}
               ratings={ratings || []}
+              currentUser={currentUser}
               onSelectReservation={onSelectReservation}
               onNewReservationForApplicant={onNewReservationForApplicant}
             />

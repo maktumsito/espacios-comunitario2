@@ -14,6 +14,7 @@ import { normalizeReservationInput } from '../utils/dataNormalization';
 import { AuthUser, canPerformMassDataSync, getRoleDisplayName, isCristianShute } from '../services/authService';
 import { BaseModal } from './common/BaseModal';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { ApplicantRutExportModal } from './ApplicantRutExportModal';
 import { formatDateWithWeekdayChile, humanizeSystemError } from '../utils/humanErrorPrevention';
 import {
   getBackupScheduleConfig,
@@ -98,6 +99,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   const [backupMessage, setBackupMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [restoringBackupId, setRestoringBackupId] = useState<string | null>(null);
   const [includePersonalDataInCsv, setIncludePersonalDataInCsv] = useState(false);
+  const [showRutExportModal, setShowRutExportModal] = useState(false);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -991,6 +993,16 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:text-slate-500">
                 Descargar todas las reservas cargadas ({reservations.length})
               </button>
+              {canManageSync && (
+                <button
+                  type="button"
+                  id="btn-modal-extract-rut-names"
+                  onClick={() => setShowRutExportModal(true)}
+                  className="min-h-11 w-full rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                >
+                  Extraer solicitantes (solo Nombre y RUT, sin talleres ni actividad municipal)
+                </button>
+              )}
             </section>
 
             {/* CSV Import */}
@@ -1114,6 +1126,13 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
         confirmLabel={confirmDialog.confirmLabel}
         onConfirm={confirmDialog.onConfirm}
         onCancel={() => setConfirmDialog((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      <ApplicantRutExportModal
+        isOpen={showRutExportModal}
+        onClose={() => setShowRutExportModal(false)}
+        reservations={reservations}
+        layer="nested"
       />
     </>
   );

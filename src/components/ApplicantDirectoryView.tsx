@@ -16,6 +16,8 @@ import { deduplicateReservationsById } from '../utils/reservationMetrics';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { getPhoneContactActions } from '../utils/phoneUtils';
 import { ApplicantSummaryCard, getActivityBadgeStyle } from './ApplicantSummaryCard';
+import { ApplicantRutExportModal } from './ApplicantRutExportModal';
+import { AuthUser, isCoordinatorOrAdmin } from '../services/authService';
 import {
   Users,
   Search,
@@ -26,12 +28,14 @@ import {
   Mail,
   Home,
   X,
-  Tag
+  Tag,
+  Download
 } from 'lucide-react';
 
 interface ApplicantDirectoryViewProps {
   reservations: readonly Reservation[];
   ratings: readonly SpaceRating[];
+  currentUser?: AuthUser | null;
   onSelectReservation?: (reserva: Reservation) => void;
   onNewReservationForApplicant?: (applicant: ApplicantSummary) => void;
 }
@@ -39,9 +43,12 @@ interface ApplicantDirectoryViewProps {
 export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   reservations,
   ratings,
+  currentUser,
   onSelectReservation,
   onNewReservationForApplicant
 }) => {
+  const [showRutExportModal, setShowRutExportModal] = useState(false);
+  const canExportRutList = isCoordinatorOrAdmin(currentUser);
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [filterType, setFilterType] = useState<'all' | 'with_incidents' | 'with_letters' | 'high_usage'>('all');
@@ -164,6 +171,17 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             </p>
           </div>
         </div>
+        {canExportRutList && (
+          <button
+            type="button"
+            id="btn-extract-applicants-rut"
+            onClick={() => setShowRutExportModal(true)}
+            className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer shrink-0 w-full md:w-auto"
+          >
+            <Download className="w-4 h-4" />
+            <span>Extraer Nombres y RUT</span>
+          </button>
+        )}
       </div>
 
       {/* KPI Stats */}
@@ -610,6 +628,11 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
           )}
         </div>
       </div>
+      <ApplicantRutExportModal
+        isOpen={showRutExportModal}
+        onClose={() => setShowRutExportModal(false)}
+        reservations={reservations}
+      />
     </div>
   );
 };
