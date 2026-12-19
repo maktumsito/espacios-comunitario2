@@ -8,6 +8,7 @@ import {
   filterReservationsForSchedule,
   generateFilteredScheduleCsv,
   generateFilteredScheduleExcelXml,
+  getFilteredScheduleExcelColumns,
   getWeekdayFromDateStr,
   neutralizeSpreadsheetFormula,
   sanitizeExportFilename,
@@ -146,6 +147,41 @@ describe('filteredScheduleExport', () => {
     expect(xml).toMatch(/&apos;=cmd/i);
     expect(xml).not.toContain('<script>');
     expect(xml).not.toContain('12.345.678-9');
+  });
+
+  it('exports exactly the requested columns in order for Excel', () => {
+    const expectedHeaders = [
+      'Fecha',
+      'Día',
+      'Hora Inicio',
+      'Hora Fin',
+      'Espacio',
+      'Actividad / Descripción',
+      'Tipo Actividad',
+      'Tipo Préstamo',
+      'Responsable',
+      'Estado',
+      'Comentarios'
+    ];
+
+    expect(getFilteredScheduleExcelColumns(false).map((col) => col.header)).toEqual(expectedHeaders);
+
+    const rows = buildFilteredScheduleRows([makeRes('cols-check')], false);
+    const xml = generateFilteredScheduleExcelXml(rows, {
+      startDate: '2026-12-07',
+      endDate: '2026-12-07',
+      spaces: ['SALA 2'],
+      weekdays: [1],
+      includePersonalData: false
+    });
+    const headerMatches = Array.from(
+      xml.matchAll(/<Cell ss:StyleID="Header"><Data ss:Type="String">([^<]*)<\/Data><\/Cell>/g),
+      (match) => match[1]
+    );
+    expect(headerMatches).toEqual(expectedHeaders);
+    expect(headerMatches).not.toContain('Feriado');
+    expect(headerMatches).not.toContain('Unidad Municipal');
+    expect(headerMatches).not.toContain('Participantes');
   });
 
   it('includes PII only when explicitly enabled and sanitizes export filenames', () => {

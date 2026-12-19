@@ -1793,6 +1793,7 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
         fecha: '2026-10-15',
         espacio: 'SALA 2',
         descripcion: '=CMD("calc")',
+        tipoPrestamo: '-CMD("calc")',
         unidadMunicipal: '-CMD("calc")',
         comentarios: '+SUM(A1:A2) & <script>alert(1)</script>',
         responsable: '@evil',

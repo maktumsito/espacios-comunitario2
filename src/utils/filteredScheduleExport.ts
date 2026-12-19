@@ -457,6 +457,37 @@ export function getFilteredScheduleColumns(includePersonalData: boolean): Array<
   return base;
 }
 
+export function getFilteredScheduleExcelColumns(includePersonalData: boolean): Array<{
+  header: string;
+  width: number;
+  getValue: (row: FilteredScheduleRow) => string | number;
+}> {
+  const base: Array<{ header: string; width: number; getValue: (row: FilteredScheduleRow) => string | number }> = [
+    { header: 'Fecha', width: 78, getValue: (r) => r.fechaFormateada },
+    { header: 'Día', width: 72, getValue: (r) => r.diaSemana },
+    { header: 'Hora Inicio', width: 65, getValue: (r) => r.horaInicio },
+    { header: 'Hora Fin', width: 65, getValue: (r) => r.horaFin },
+    { header: 'Espacio', width: 120, getValue: (r) => r.espacio },
+    { header: 'Actividad / Descripción', width: 190, getValue: (r) => r.actividad },
+    { header: 'Tipo Actividad', width: 110, getValue: (r) => r.tipoActividad },
+    { header: 'Tipo Préstamo', width: 100, getValue: (r) => r.tipoPrestamo },
+    { header: 'Responsable', width: 135, getValue: (r) => r.responsable },
+    { header: 'Estado', width: 80, getValue: (r) => r.estado },
+    { header: 'Comentarios', width: 170, getValue: (r) => r.comentarios }
+  ];
+
+  if (includePersonalData) {
+    base.push(
+      { header: 'RUT', width: 85, getValue: (r) => r.rut },
+      { header: 'Teléfono', width: 92, getValue: (r) => r.telefonoContacto },
+      { header: 'Email', width: 145, getValue: (r) => r.emailContacto },
+      { header: 'Domicilio', width: 165, getValue: (r) => r.domicilio }
+    );
+  }
+
+  return base;
+}
+
 /**
  * Generates an RFC 4180 CSV string with UTF-8 BOM and formula injection defense.
  * Uses semicolon delimiter by default for direct opening in Chilean Spanish Excel.
@@ -484,7 +515,7 @@ export function generateFilteredScheduleExcelXml(
   meta?: { generatedAtChile?: string; generatedBy?: string }
 ): string {
   const includePersonal = criteria.includePersonalData === true;
-  const columns = getFilteredScheduleColumns(includePersonal);
+  const columns = getFilteredScheduleExcelColumns(includePersonal);
   const { rangeText, weekdaysText, spacesText } = describeFilteredScheduleFilters(criteria);
   const generatedAt = meta?.generatedAtChile || new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago' });
   const generatedBy = meta?.generatedBy ? ` | Usuario: ${meta.generatedBy}` : '';

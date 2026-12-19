@@ -50,6 +50,7 @@ const {
   filterReservationsForSchedule,
   generateFilteredScheduleCsv,
   generateFilteredScheduleExcelXml,
+  getFilteredScheduleExcelColumns,
   getWeekdayFromDateStr,
   neutralizeSpreadsheetFormula,
   sanitizeExportFilename,
@@ -221,6 +222,32 @@ await test('FS-005: PII minimization, CSV formula defense, and Excel XML safety'
   assert.match(xml, /&apos;=cmd/i);
   assert.equal(xml.includes('<script>'), false);
   assert.equal(xml.includes('12.345.678-9'), false);
+
+  const expectedExcelHeaders = [
+    'Fecha',
+    'Día',
+    'Hora Inicio',
+    'Hora Fin',
+    'Espacio',
+    'Actividad / Descripción',
+    'Tipo Actividad',
+    'Tipo Préstamo',
+    'Responsable',
+    'Estado',
+    'Comentarios'
+  ];
+  assert.deepEqual(
+    getFilteredScheduleExcelColumns(false).map((col) => col.header),
+    expectedExcelHeaders
+  );
+  const actualExcelHeaders = Array.from(
+    xml.matchAll(/<Cell ss:StyleID="Header"><Data ss:Type="String">([^<]*)<\/Data><\/Cell>/g),
+    (match) => match[1]
+  );
+  assert.deepEqual(actualExcelHeaders, expectedExcelHeaders);
+  assert.equal(actualExcelHeaders.includes('Feriado'), false);
+  assert.equal(actualExcelHeaders.includes('Unidad Municipal'), false);
+  assert.equal(actualExcelHeaders.includes('Participantes'), false);
 });
 
 await test('FS-006: Optional PII mode and filename sanitization', () => {
