@@ -232,7 +232,8 @@ async function requestVerifiedSession(
   };
 }
 
-export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<string> {
+export async function getApiSessionToken(forceRefresh = false): Promise<string> {
+  if (usesDataApi()) return readBrowserSessionToken();
   if (typeof window !== "undefined") {
     try {
       const current = getFirebaseAuth().currentUser;
@@ -370,6 +371,14 @@ export async function signInWithGoogleClient(): Promise<AuthUser> {
     throw new Error("Tu cuenta de Google debe tener un correo electrónico verificado.");
   }
 
+  if (usesDataApi()) {
+    try {
+      return await authenticateGoogleSession('', await fbUser.getIdToken());
+    } finally {
+      await signOut(auth).catch(() => {});
+    }
+  }
+
   const profile = await resolveFirestoreUserProfile(fbUser.email, fbUser.displayName);
   if (!profile) {
     await signOut(auth).catch(() => {});
@@ -386,6 +395,12 @@ export async function signInWithGoogleClient(): Promise<AuthUser> {
 export function subscribeToFirebaseAuth(
   onState: (state: { authReady: boolean; user: AuthUser | null }) => void,
 ): () => void {
+  if (usesDataApi()) {
+    // A Firebase ID token from a previous deployment is not an app session.
+    if (getAuthSessionToken().split('.').length !== 2) clearAuthUser();
+    onState({ authReady: true, user: getStoredAuthUser() });
+    return () => {};
+  }
   if (!isBrowser) {
     onState({ authReady: true, user: getStoredAuthUser() });
     return () => {};

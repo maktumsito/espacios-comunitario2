@@ -9,10 +9,10 @@ const account = { username: 'reader', name: 'Usuario Lector', role: 'Auxiliar', 
   passwordHash: 'scrypt$'+'01'.repeat(16)+'$'+crypto.scryptSync('password','01'.repeat(16),64).toString('hex'),
   canCreateReservations: false, canEditReservations: false, canDeleteReservations: false } as UserAccount;
 afterEach(() => vi.useRealTimers());
-async function withSession(run: (base: string, read: ReturnType<typeof vi.fn>) => Promise<void>, google?: (token: string) => Promise<string | null>, directory = vi.fn(async () => [account]), migrate?: (account: UserAccount, password: string) => Promise<UserAccount>) {
+async function withSession(run: (base: string, read: ReturnType<typeof vi.fn>) => Promise<void>, google?: (token: string) => Promise<string | null>, directory = vi.fn(async () => [account]), migrate?: (account: UserAccount, password: string) => Promise<UserAccount>, findGoogleUsername?: (email: string) => Promise<string | null>) {
   const read = vi.fn(async () => account);
   const sessions = new AppSessions(read, 'test-session-key-at-least-32-characters', google, migrate);
-  const app = express(); app.use(express.json()); sessions.register(app, directory);
+  const app = express(); app.use(express.json()); sessions.register(app, directory, findGoogleUsername);
   app.get('/protected', sessions.requireAuth, (req, res) => res.json((req as any).user));
   app.post('/write', sessions.requireAuth, requireReservationWriter, (_req, res) => res.json({ success: true }));
   const server = app.listen(0, '127.0.0.1');
@@ -195,4 +195,20 @@ it('identifies missing server credentials during login without exposing internal
     expect(result.code).toBe('credentials-missing');
     expect(JSON.stringify(result)).not.toContain('/private/key.json');
   });
+});
+
+it('resolves Google login by verified email when the existing username differs', async () => {
+  const findGoogleUsername = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(account.username);
+  await withSession(async base => {
+    const request = () => fetch(`${base}/api/auth/google-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'verified-by-provider' }),
+    });
+    expect((await request()).status).toBe(403);
+    const confirmed = await (await request()).json();
+    expect(findGoogleUsername).toHaveBeenCalledWith(account.email);
+    expect(confirmed.user).toMatchObject({ username: account.username, role: account.role });
+    expect(confirmed.user).not.toHaveProperty('passwordHash');
+  }, async () => account.email, undefined, undefined, findGoogleUsername);
 });

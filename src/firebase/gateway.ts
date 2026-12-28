@@ -6,8 +6,17 @@ import { OperationType, handleFirestoreError, isPermissionDeniedError } from './
 export * from "firebase/firestore";
 export { OperationType, handleFirestoreError } from './firestoreError';
 
-// Browser and tests use the Firebase Client SDK directly with Firestore security rules.
-export const usesDataApi = () => false;
+let serverAuthEnabled = false;
+export const usesDataApi = () => serverAuthEnabled && typeof window !== 'undefined';
+
+export async function loadDataApiMode(): Promise<void> {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
+    if (response.ok) serverAuthEnabled = (await response.json()).serverAuthEnabled === true;
+  } catch {
+    // Keep the Firebase client path available if the server mode cannot be confirmed.
+  }
+}
 const isBrowserRuntime = () =>
   typeof window !== "undefined" &&
   !(typeof process !== "undefined" && process.env.VITEST);

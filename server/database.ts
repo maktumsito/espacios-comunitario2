@@ -1,4 +1,4 @@
-import { getApps, initializeApp } from "firebase-admin/app";
+import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import config from "../firebase-applet-config.json";
@@ -6,6 +6,9 @@ import config from "../firebase-applet-config.json";
 export const isEmulatorDatabaseEnabled = () =>
   process.env.VITE_LOCAL_TEST_MODE === "true" ||
   !!process.env.FIRESTORE_EMULATOR_HOST;
+
+export const isServerDatabaseEnabled = () =>
+  isEmulatorDatabaseEnabled() || process.env.ENABLE_SERVER_AUTH === "true";
 
 export function serverApp() {
   const local = isEmulatorDatabaseEnabled();
@@ -15,11 +18,15 @@ export function serverApp() {
     process.env.FIREBASE_AUTH_EMULATOR_HOST =
       process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099";
   }
-  const name = local ? "trusted-demo-server" : "firebase-token-verifier";
+  const privileged = !local && isServerDatabaseEnabled();
+  const name = local ? "trusted-demo-server" : privileged ? "trusted-server" : "firebase-token-verifier";
   return (
     getApps().find((a) => a.name === name) ||
     initializeApp(
-      { projectId: local ? "demo-espacios" : config.projectId },
+      {
+        projectId: local ? "demo-espacios" : config.projectId,
+        ...(privileged ? { credential: applicationDefault() } : {}),
+      },
       name,
     )
   );
@@ -27,13 +34,13 @@ export function serverApp() {
 
 let database: Firestore | undefined;
 export function getServerDatabase(): Firestore {
-  if (!isEmulatorDatabaseEnabled()) {
+  if (!isServerDatabaseEnabled()) {
     throw new Error(
-      "Firestore Admin SDK no está disponible en proyectos Starter Tier; las operaciones de Firestore usan el SDK de cliente con reglas de seguridad.",
+      "El acceso del servidor a Firestore está desactivado.",
     );
   }
   if (!database) {
-    database = getFirestore(serverApp(), "(default)");
+    database = getFirestore(serverApp(), isEmulatorDatabaseEnabled() ? "(default)" : config.firestoreDatabaseId);
     database.settings({ ignoreUndefinedProperties: true });
   }
   return database;

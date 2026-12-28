@@ -4,14 +4,15 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Toaster } from 'sonner';
 import { NotificationPortal } from './components/common/NotificationPortal';
+import { loadDataApiMode } from './firebase/gateway';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(
+void loadDataApiMode().then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <App />
       <NotificationPortal><Toaster position="top-right" richColors closeButton /></NotificationPortal>
     </ErrorBoundary>
   </StrictMode>,
-);
+));
 

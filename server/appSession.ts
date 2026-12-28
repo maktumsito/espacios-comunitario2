@@ -176,7 +176,8 @@ export class AppSessions {
     }
   };
 
-  register(app: Express, readLoginAccounts?: () => Promise<LoginAccount[]>) {
+  register(app: Express, readLoginAccounts?: () => Promise<LoginAccount[]>,
+    findGoogleUsername?: (verifiedEmail: string) => Promise<string | null>) {
     if (readLoginAccounts) app.get('/api/auth/users', async (req, res) => {
       res.set('Cache-Control', 'no-store');
       const ip = extractClientIp(req);
@@ -236,7 +237,7 @@ export class AppSessions {
       }
       const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
       const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
-      if (!username || username.length > 150 || !idToken || idToken.length > 10_000) {
+      if ((!username && !findGoogleUsername) || username.length > 150 || !idToken || idToken.length > 10_000) {
         res.status(400).json({ success: false, error: 'Identidad de Google no válida.' }); return;
       }
       if (!this.verifyGoogleToken) { res.status(503).json({ success: false, error: 'Verificación de Google no disponible.' }); return; }
@@ -246,7 +247,8 @@ export class AppSessions {
           void this.securityAudit?.log({ eventType: 'AUTH_GOOGLE_FAILURE', actor: username, outcome: 'failure', ip, correlationId, details: { reason: 'unverified_google_token' } });
           res.status(401).json({ success: false, error: 'Google no confirmó la identidad.' }); return;
         }
-        const account = await this.account(username);
+        const resolvedUsername = findGoogleUsername ? await findGoogleUsername(email) : username;
+        const account = resolvedUsername ? await this.account(resolvedUsername) : null;
         if (!account || (account.email || account.username).trim().toLowerCase() !== email.trim().toLowerCase()) {
           void this.securityAudit?.log({ eventType: 'AUTH_GOOGLE_FAILURE', actor: username, outcome: 'denied', ip, correlationId, details: { reason: 'email_mismatch' } });
           res.status(403).json({ success: false, error: 'La cuenta de Google no tiene acceso asignado.' }); return;

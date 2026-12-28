@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { AuthUser, signInWithGoogleClient } from '../services/authService';
+import { AuthUser, authenticateUser, signInWithGoogleClient } from '../services/authService';
+import { usesDataApi } from '../firebase/gateway';
 import { Lock, Building2, AlertCircle, ShieldCheck, ArrowRight } from 'lucide-react';
 
 interface LoginScreenProps {
@@ -14,12 +15,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   sessionChanged = false,
 }) => {
   const [errorMessage, setErrorMessage] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [pendingMethod, setPendingMethod] = useState<'password' | 'google' | null>(null);
+  const isLoading = pendingMethod !== null;
+  const passwordEnabled = usesDataApi();
+
+  const handlePasswordSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isLoading) return;
+    const fields = new FormData(event.currentTarget);
+    setErrorMessage('');
+    setPendingMethod('password');
+    try {
+      const result = await authenticateUser(String(fields.get('username') ?? ''), String(fields.get('password') ?? ''));
+      if (result.success && result.user) onLoginSuccess(result.user);
+      else setErrorMessage(result.error || 'No se pudo iniciar sesión. Intenta nuevamente.');
+    } finally {
+      setPendingMethod(null);
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     if (isLoading) return;
     setErrorMessage('');
-    setIsLoading(true);
+    setPendingMethod('google');
     try {
       const user = await signInWithGoogleClient();
       onLoginSuccess(user);
@@ -37,7 +55,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         );
       }
     } finally {
-      setIsLoading(false);
+      setPendingMethod(null);
     }
   };
 
@@ -63,8 +81,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
             >
               {sessionChanged
-                ? 'La sesión cambió o se cerró en otra pestaña. Inicia sesión nuevamente con Google para continuar.'
-                : 'Tu sesión venció. Inicia sesión nuevamente con Google para continuar.'}
+                ? 'La sesión cambió o se cerró en otra pestaña. Inicia sesión nuevamente para continuar.'
+                : 'Tu sesión venció. Inicia sesión nuevamente para continuar.'}
             </p>
           )}
 
@@ -75,12 +93,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 Acceso Autenticado
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Ingresa con tu cuenta autorizada de Google
+                {passwordEnabled ? 'Ingresa con tu usuario habitual o con Google' : 'Ingresa con tu cuenta autorizada de Google'}
               </p>
             </div>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              Firebase Auth
-            </span>
           </div>
 
           {errorMessage && (
@@ -93,6 +108,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
+          {passwordEnabled && (
+            <form onSubmit={handlePasswordSignIn} className="mb-4 space-y-3">
+              <label className="block text-sm font-medium">
+                Usuario
+                <input name="username" autoComplete="username" maxLength={150} required disabled={isLoading}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5" />
+              </label>
+              <label className="block text-sm font-medium">
+                Contraseña
+                <input name="password" type="password" autoComplete="current-password" required disabled={isLoading}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5" />
+              </label>
+              <button type="submit" disabled={isLoading}
+                className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50">
+                {pendingMethod === 'password' ? 'Verificando credenciales…' : 'Ingresar'}
+              </button>
+            </form>
+          )}
+
           <button
             id="btn-login-google"
             type="button"
@@ -101,7 +135,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             className="w-full py-3.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <ShieldCheck className="w-5 h-5 shrink-0" />
-            <span>{isLoading ? 'Verificando cuenta de Google…' : 'Ingresar con Google'}</span>
+            <span>{pendingMethod === 'google' ? 'Verificando cuenta de Google…' : 'Ingresar con Google'}</span>
             {!isLoading && <ArrowRight className="w-4 h-4 shrink-0" />}
           </button>
 

@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { AuthUser, signInWithGoogleClient } from '../services/authService';
+import { AuthUser, authenticateUser, signInWithGoogleClient } from '../services/authService';
+import { usesDataApi } from '../firebase/gateway';
 import { BaseModal } from './common/BaseModal';
 import { Lock, ArrowRight, AlertCircle, X, ShieldCheck } from 'lucide-react';
 
@@ -21,25 +22,36 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   const pendingRef = useRef(false);
 
   if (!isOpen) return null;
+  const passwordEnabled = usesDataApi();
 
-  const handleConfirmWithGoogle = async () => {
+  const confirm = async (verify: () => Promise<AuthUser>) => {
     if (pendingRef.current) return;
     setErrorMessage('');
     pendingRef.current = true;
     setIsLoading(true);
     try {
-      const user = await signInWithGoogleClient();
+      const user = await verify();
       onSuccess(user);
     } catch (err: any) {
       setErrorMessage(
         err instanceof Error && err.message
           ? err.message
-          : 'No se pudo validar tu cuenta de Google. Intenta nuevamente.',
+          : 'No se pudo validar tu cuenta. Intenta nuevamente.',
       );
     } finally {
       pendingRef.current = false;
       setIsLoading(false);
     }
+  };
+
+  const handlePasswordConfirmation = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void confirm(async () => {
+      const result = await authenticateUser(String(fields.get('username') ?? ''), String(fields.get('password') ?? ''));
+      if (!result.success || !result.user) throw new Error(result.error || 'No se pudo confirmar tu cuenta.');
+      return result.user;
+    });
   };
 
   const close = () => {
@@ -81,7 +93,8 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
       <div className="mb-4 p-3 rounded-xl bg-blue-50/80 border border-blue-200/80 text-blue-900 text-xs leading-relaxed flex items-start gap-2.5">
         <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
         <span>
-          Confirma tu sesión con una cuenta de Google autorizada para habilitar la edición.
+          {passwordEnabled ? 'Confirma tu identidad con una cuenta autorizada para habilitar la edición.'
+            : 'Confirma tu sesión con una cuenta de Google autorizada para habilitar la edición.'}
         </span>
       </div>
 
@@ -95,6 +108,24 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
         </div>
       )}
 
+      {passwordEnabled && (
+        <form onSubmit={handlePasswordConfirmation} className="mb-4 space-y-3">
+          <label className="block text-sm font-medium">
+            Usuario
+            <input name="username" autoComplete="username" maxLength={150} required disabled={isLoading}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5" />
+          </label>
+          <label className="block text-sm font-medium">
+            Contraseña
+            <input name="password" type="password" autoComplete="current-password" required disabled={isLoading}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5" />
+          </label>
+          <button type="submit" disabled={isLoading}
+            className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50">
+            Confirmar con contraseña
+          </button>
+        </form>
+      )}
       <div className="flex items-center justify-end space-x-2 pt-2">
         <button
           type="button"
@@ -107,11 +138,11 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
         <button
           id="btn-confirm-password"
           type="button"
-          onClick={handleConfirmWithGoogle}
+          onClick={() => void confirm(signInWithGoogleClient)}
           disabled={isLoading}
           className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <span>{isLoading ? 'Verificando Google…' : 'Confirmar con Google'}</span>
+          <span>Confirmar con Google</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>

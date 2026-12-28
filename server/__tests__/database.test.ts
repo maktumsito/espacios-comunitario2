@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(),
   getFirestore: vi.fn(),
   getAuth: vi.fn(() => ({ verifyIdToken: vi.fn() })),
+  applicationDefault: vi.fn(() => ({ getAccessToken: vi.fn() })),
 }));
 vi.mock('firebase-admin/app', () => ({ ...mocks, getApps: () => [] }));
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: mocks.getFirestore }));
@@ -16,6 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('VITE_LOCAL_TEST_MODE', 'false');
   vi.stubEnv('FIRESTORE_EMULATOR_HOST', '');
+  vi.stubEnv('ENABLE_SERVER_AUTH', 'false');
   mocks.getFirestore.mockReturnValue({ settings: mocks.settings });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -26,8 +28,17 @@ it('initializes projectId-only Auth verification and disables Admin Firestore ou
   serverAuth();
   expect(mocks.initializeApp).toHaveBeenCalledWith(
     { projectId: config.projectId }, 'firebase-token-verifier');
-  expect(() => getServerDatabase()).toThrow(/Starter Tier/i);
+  expect(() => getServerDatabase()).toThrow(/desactivado/i);
   expect(mocks.getFirestore).not.toHaveBeenCalled();
+});
+
+it('connects to the existing named production database with ADC when enabled', async () => {
+  vi.stubEnv('ENABLE_SERVER_AUTH', 'true');
+  const config = (await import('../../firebase-applet-config.json')).default;
+  const { getServerDatabase } = await import('../database');
+  getServerDatabase();
+  expect(mocks.applicationDefault).toHaveBeenCalledOnce();
+  expect(mocks.getFirestore).toHaveBeenCalledWith({ name: 'trusted-server' }, config.firestoreDatabaseId);
 });
 
 it.each(['test-mode', 'explicit-host'])('keeps %s isolated in the demo emulator database', async mode => {

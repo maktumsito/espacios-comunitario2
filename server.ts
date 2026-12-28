@@ -7,7 +7,7 @@ import { APP_BUILD_INFO } from './src/buildInfo';
 import { claimDelivery, finishDelivery } from './server/deliveryLease';
 import { dispatchProfileCycle, recordProfileDelivery, buildDispatchProfileEmail } from './server/dispatchProfiles';
 import { registerReservationApi } from './server/reservationApi';
-import { getServerDatabase, isEmulatorDatabaseEnabled, serverAuth } from './server/database';
+import { getServerDatabase, isEmulatorDatabaseEnabled, isServerDatabaseEnabled, serverAuth } from './server/database';
 import { registerDataApi, manager } from './server/dataApi';
 import { formatSantiagoCutoff, isPurgeableScheduleSlot, guardedSlotCleanup } from './server/scheduleSlotCleanup';
 import { fetchDispatchReservations, fetchOldSlotPage } from './server/firestoreQueries';
@@ -60,9 +60,8 @@ const TIMEZONE = 'America/Santiago';
 
 
 
-const serverDbEnabled = isEmulatorDatabaseEnabled();
+const serverDbEnabled = isServerDatabaseEnabled();
 
-// Privileged database access is only enabled in local emulator mode; Starter Tier uses Client SDK + firestore.rules.
 function getServerDb(): Firestore | null {
   if (!serverDbEnabled) return null;
   try { return getServerDatabase() as unknown as Firestore; }
@@ -732,6 +731,12 @@ function startBackgroundScheduler() {
 
 // Start Express Application
 async function startServer() {
+  if (serverDbEnabled && !isEmulatorDatabaseEnabled()) {
+    if ((process.env.AUTH_SESSION_SECRET?.trim().length ?? 0) < 32) {
+      throw new Error('Configura AUTH_SESSION_SECRET con al menos 32 caracteres para habilitar las sesiones de producción.');
+    }
+    await getServerDatabase().collection('usuarios_sistema').select('username').limit(1).get();
+  }
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -752,6 +757,7 @@ async function startServer() {
     const santiago = getSantiagoTime();
     res.set('Cache-Control', 'no-store').json({
       status: 'ok',
+      serverAuthEnabled: serverDbEnabled,
       build: APP_BUILD_INFO,
       serverTimeUtc: new Date().toISOString(),
       santiagoTime: `${santiago.dateStr} ${santiago.timeFormatted}`,
@@ -825,10 +831,23 @@ async function startServer() {
 
   let stopDataApi: (() => void) | undefined;
   if (serverDbEnabled) {
-    appSessions.register(app, async () => {
+    appSessions.register(app, isEmulatorDatabaseEnabled() ? async () => {
       const snapshot = await getServerDatabase().collection('usuarios_sistema')
         .select('username', 'name', 'role', 'initials', 'avatarColor').get();
       return snapshot.docs.map(doc => doc.data() as UserAccount);
+    } : undefined, async verifiedEmail => {
+      const email = verifiedEmail.trim().toLowerCase();
+      const users = getServerDatabase().collection('usuarios_sistema');
+      const [byEmail, byUsername] = await Promise.all([
+        users.where('email', '==', email).select('username').limit(2).get(),
+        users.doc(encodeURIComponent(email).replace(/\./g, '_')).get(),
+      ]);
+      const matches = new Map(byEmail.docs.map(doc => [doc.id, doc.get('username')]));
+      if (byUsername.exists && (byUsername.get('email') || byUsername.get('username')) === email) {
+        matches.set(byUsername.id, byUsername.get('username'));
+      }
+      const username = matches.values().next().value;
+      return matches.size === 1 && typeof username === 'string' ? username : null;
     });
     stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
     registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
@@ -1182,9 +1201,9 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Server] Running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'}, firestore: ${serverDbEnabled ? 'emulator-admin' : 'client-sdk'})`);
+    console.log(`[Server] Running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'}, firestore: ${serverDbEnabled ? 'admin-sdk' : 'client-sdk'})`);
     console.log(`[Server] Chile Time: ${getSantiagoTime().dateStr} ${getSantiagoTime().timeFormatted}`);
-    if (serverDbEnabled) {
+    if (isEmulatorDatabaseEnabled()) {
       startBackgroundScheduler();
     }
   });
