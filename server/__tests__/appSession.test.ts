@@ -46,6 +46,16 @@ it('reports a failed directory read instead of returning an empty list', async (
   }, undefined, directory);
 });
 
+it('keeps Cristian Shute in the directory and omits only the lowercase Google account', async () => {
+  const primary = { ...account, username: 'cristian shute', name: 'Cristian Shute' };
+  const google = { ...account, username: 'cristianshute@gmail.com', name: 'cristian shute' };
+  await withSession(async base => {
+    const response = await fetch(`${base}/api/auth/users`);
+    const { users } = await response.json();
+    expect(users.map((user: UserAccount) => user.username)).toEqual([primary.username, account.username]);
+  }, undefined, vi.fn(async () => [google, account, primary]));
+});
+
 it('rejects legacy client tokens and tampering, and never treats a password hash as the password', async () => {
   await withSession(async base => {
     const forged = Buffer.from(JSON.stringify({ u: 'reader', r: 'Administrador', t: Date.now() })).toString('base64');

@@ -208,6 +208,7 @@ export class AppSessions {
         const accounts = await readLoginAccounts();
         const users = accounts
           .filter(({ username, name }) => typeof username === 'string' && username.trim() && typeof name === 'string' && name.trim())
+          .filter(({ username, name }) => username !== 'cristianshute@gmail.com' || name !== 'cristian shute')
           .map(({ username, name, initials, avatarColor }) => ({ username, name, initials, avatarColor }));
         users.sort((a, b) => a.name.localeCompare(b.name, 'es'));
         this.directoryCache = { users, expiresAt: Date.now() + DIRECTORY_CACHE_MS };
