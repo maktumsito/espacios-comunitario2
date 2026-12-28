@@ -210,5 +210,5 @@ it('resolves Google login by verified email when the existing username differs',
     expect(findGoogleUsername).toHaveBeenCalledWith(account.email);
     expect(confirmed.user).toMatchObject({ username: account.username, role: account.role });
     expect(confirmed.user).not.toHaveProperty('passwordHash');
-  }, async () => account.email, undefined, undefined, findGoogleUsername);
+  }, async () => account.email ?? null, undefined, undefined, findGoogleUsername);
 });

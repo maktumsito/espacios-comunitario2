@@ -6,12 +6,14 @@ import { useSessionExpiry } from '../useSessionExpiry';
 import { AUTH_SESSION_EXPIRY_KEY, AUTH_SESSION_START_KEY, AUTH_SESSION_TOKEN_EXPIRY_KEY, clearAuthUser, getAuthSessionToken, getSessionRemainingMs,
   AUTH_SESSION_STORAGE_KEY, getStoredAuthUser, isSessionExpired, refreshSession, saveAuthUser, SESSION_DURATION_MS, updateStoredAuthUser } from '../../services/authService';
 import { AUTH_SESSION_ID_KEY, isSupportedBrowserSessionToken, SESSION_CREDENTIAL_STORAGE_KEY } from '../../services/browserSession';
-import { dataRequest, sessionToken } from '../../firebase/gateway';
+import { dataRequest, loadDataApiMode, sessionToken } from '../../firebase/gateway';
 import { LoginScreen } from '../../components/LoginScreen';
 
 const account = { username: 'ana', name: 'Ana', role: 'Coordinador', initials: 'A', avatarColor: 'blue' };
-vi.mock('../useLoginAccounts', () => ({ useLoginAccounts: () => ({ users: [account], loading: false, error: null, retry: vi.fn() }) }));
-beforeEach(() => {
+beforeEach(async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ serverAuthEnabled: true }))));
+  await loadDataApiMode();
+  vi.unstubAllGlobals();
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-18T12:00:00Z'));
   clearAuthUser(); localStorage.clear(); sessionStorage.clear();
 });
@@ -45,7 +47,7 @@ it('ignores a delayed rejection from a previous session', async () => {
   expect(getAuthSessionToken()).toBe('new.token');
 });
 
-it('automatically clears credentials and requires selecting an account again at the exact deadline', () => {
+it('automatically clears credentials and requires signing in again at the exact deadline', () => {
   saveAuthUser(account);
   localStorage.setItem('espacios_auth_token_v2', 'test.token'); sessionStorage.setItem('espacios_auth_token_v2', 'test.token');
   function Access() {
@@ -59,8 +61,8 @@ it('automatically clears credentials and requires selecting an account again at 
   act(() => vi.advanceTimersByTime(1));
   expect(screen.queryByText('Agenda')).toBeNull();
   expect(screen.getByRole('status').textContent).toContain('Tu sesión venció');
-  expect(screen.getByRole('button', { name: 'Ana' }).getAttribute('aria-pressed')).toBe('false');
-  expect((screen.getByLabelText(/^2\./) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText('Usuario') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('Contraseña') as HTMLInputElement).value).toBe('');
   expect(getAuthSessionToken()).toBe('');
 });
 

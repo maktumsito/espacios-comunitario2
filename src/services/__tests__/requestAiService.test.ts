@@ -3,7 +3,7 @@ import { analyzeReservationRequest } from '../requestAiService';
 import { parseReservationRequestText } from '../../utils/requestTextParser';
 import { SPACES_LIST } from '../../data/spacesData';
 
-vi.mock('../authService', () => ({ getAuthSessionToken: () => 'session-token' }));
+vi.mock('../authService', () => ({ getApiSessionToken: async () => 'session-token' }));
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it('filters personal data before the HTTP call and never sends the directory or reservations', async () => {
