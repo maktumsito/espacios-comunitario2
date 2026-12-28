@@ -273,13 +273,15 @@ export const queryEqual = refEqual;
 
 const cache = new Map<string, any>();
 let cacheToken = '';
-function key(ref: any) {
+function key(ref: any, light = false) {
   const token = sessionToken();
   if (cacheToken !== token) {
     cache.clear();
     cacheToken = token;
   }
-  return JSON.stringify(describe(ref));
+  const desc = describe(ref);
+  const isLight = light && desc.kind === 'query' && desc.path === 'reservas';
+  return JSON.stringify(isLight ? { ...desc, light: true } : desc);
 }
 
 function clientSnapshot(ref: any, records: any[], changes: any[] = [], fromCache = false): any {
@@ -329,18 +331,28 @@ function clientSnapshot(ref: any, records: any[], changes: any[] = [], fromCache
   };
 }
 
-async function read(ref: any) {
-  const result = await dataRequest('/api/data/read', describe(ref));
-  cache.set(key(ref), result.docs);
+async function read(ref: any, preferLight = false) {
+  const desc = describe(ref);
+  const isLight = preferLight && desc.kind === 'query' && desc.path === 'reservas';
+  const payload = isLight ? { ...desc, light: true } : desc;
+  const result = await dataRequest('/api/data/read', payload);
+  cache.set(key(ref, isLight), result.docs);
   return clientSnapshot(ref, result.docs);
 }
 
-export const getDoc = ((ref: any) => read(ref)) as any;
+export const getDoc = ((ref: any) => read(ref, false)) as any;
 export const getDocFromServer = getDoc;
-export const getDocs = getDoc;
-export const getDocsFromServer = getDoc;
+export const getDocs = ((ref: any) => read(ref, true)) as any;
+export const getDocsFromServer = ((ref: any) => read(ref, false)) as any;
 export const getDocsFromCache = ((ref: any) =>
-  Promise.resolve(clientSnapshot(ref, cache.get(key(ref)) || [], [], true))) as any;
+  Promise.resolve(
+    clientSnapshot(
+      ref,
+      cache.get(key(ref, true)) || cache.get(key(ref, false)) || [],
+      [],
+      true,
+    ),
+  )) as any;
 
 export const setDoc = ((ref: any, data: any, options?: any) =>
   dataRequest('/api/data/write', {

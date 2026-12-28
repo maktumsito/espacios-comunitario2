@@ -6,6 +6,7 @@ export interface CommitmentLetterAttachment {
   uploadedAt: string; // ISO date string
   uploadedBy?: string;
   notes?: string;
+  storedExternally?: boolean;
 }
 
 export interface Reservation {
@@ -209,6 +210,7 @@ export type AuditActionType =
   | 'BACKUP_CREATED'
   | 'BACKUP_RESTORED'
   | 'AUTOMATION_EXECUTION'
+  | 'DATA_EXPORTED'
   | 'AUTOMATION_CONTROL';
 
 export interface AuditFieldDiff {

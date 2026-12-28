@@ -88,7 +88,7 @@ import { buildReplacementBatch } from '../utils/reservationReplacement';
 import { getSeriesEditStartDate, isRecurringSeriesReservation } from '../utils/recurringEdits';
 import { belongsToSeries, isDateInSeriesScope, schedulesFromReservations } from '../utils/recurringSchedule';
 import { CAKE_CAPACITY, CAKE_STOCK_CHANGED, isCakeDate, isMunicipalActivity, type CakeStock } from '../utils/reservationCakes';
-import { dataRequest } from '../firebase/gateway';
+import { readCakeStock } from '../services/cakeStockService';
 import { isReservationActiveForAvailability } from '../utils/conflictDetector';
 
 import type { SeriesItemSlot } from '../hooks/useReservationSaveHandler';
@@ -237,7 +237,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   const municipal = isMunicipalActivity(formData.tipoActividad);
   const refreshCakeStock = useCallback(async () => {
     try {
-      const result = await dataRequest('/api/reservations/cake-stock', {});
+      const result = await readCakeStock();
       setCakeInventory(result);
       setCakeStockFailed(false);
     } catch {

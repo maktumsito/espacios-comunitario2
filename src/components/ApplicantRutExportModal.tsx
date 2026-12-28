@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { Reservation } from '../types';
 import { reloadAllFromFirestore } from '../services/reservationService';
-import { dataRequest } from '../firebase/gateway';
+import { recordAuditEntry } from '../services/auditLogService';
 import { showToast } from '../services/toastNotificationService';
 import { normalizeApplicantNameKey, normalizeApplicantRutKey } from '../services/applicantDirectoryService';
 import {
@@ -106,7 +106,7 @@ export const ApplicantRutExportModal: React.FC<ApplicantRutExportModalProps> = (
   }, [extraction.records, searchTerm]);
 
   const recordAuditExport = (formatLabel: string, count: number) => {
-    void dataRequest('/api/audit/record', {
+    void recordAuditEntry({
       action: 'DATA_EXPORTED',
       description: `Extracción de solicitantes (${formatLabel}): ${count} registros solo Nombre y RUT (sin talleres ni actividad municipal)`,
       reservaId: 'applicant_rut_export',

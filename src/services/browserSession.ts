@@ -7,7 +7,7 @@ export const SESSION_REJECTED_EVENT = 'auth-session-rejected';
 let boundIdentity: string | null | undefined;
 
 export function isSupportedBrowserSessionToken(token: string): boolean {
-  return !token.startsWith('cookie.') && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token);
+  return !token.startsWith('cookie.') && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?$/.test(token);
 }
 
 function sharedIdentity(): string | null {

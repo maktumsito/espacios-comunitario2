@@ -19,7 +19,7 @@ import {
   fetchReservationsByDateRange,
   queryReservationsByDateRange
 } from '../services/reservationService';
-import { dataRequest } from '../firebase/gateway';
+import { recordAuditEntry } from '../services/auditLogService';
 import { showToast } from '../services/toastNotificationService';
 import { addChileCalendarDays, getChileLocalDateString } from '../utils/dateUtils';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
@@ -310,10 +310,11 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
 
   const recordAuditExportIfNeeded = (formatLabel: string) => {
     if (!criteria.includePersonalData) return;
-    void dataRequest('/api/audit/record', {
+    void recordAuditEntry({
       action: 'DATA_EXPORTED',
       description: `Planilla filtrada (${formatLabel}) de ${rows.length} actividades (${startDate} a ${endDate}) con datos personales`,
-      reservaId: 'filtered_schedule_export'
+      reservaId: 'filtered_schedule_export',
+      user: currentUser,
     }).catch(() => {});
   };
 

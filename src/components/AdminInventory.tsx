@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { dataRequest } from '../firebase/gateway';
+import { collection, doc, getDocs, limit, query, setDoc, updateDoc, dataRequest, usesDataApi } from '../firebase/gateway';
+import { getDb } from '../firebase/config';
 import { ConfirmationModal } from './common/ConfirmationModal';
 import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
 
@@ -50,11 +51,26 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
   useEffect(() => {
     const controller = new AbortController();
     setRevalidating(true);
-    dataRequest('/api/inventario/articulos', { locationId: location.id, generation: location.generation }, controller.signal)
-      .then(result => {
+    const fetchArticles = usesDataApi()
+      ? dataRequest('/api/inventario/articulos', { locationId: location.id, generation: location.generation }, controller.signal).then(r => r.items as Article[])
+      : getDocs(query(collection(getDb(), 'inventario_lugares', location.id, 'articulos'), limit(500))).then(snap =>
+          snap.docs
+            .map(d => {
+              const data = d.data() as Record<string, any>;
+              return {
+                id: d.id,
+                name: String(data.name || d.id),
+                quantity: Number(data.quantity ?? 0),
+                minimumQuantity: typeof data.minimumQuantity === 'number' ? data.minimumQuantity : null,
+              } as Article;
+            })
+            .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+        );
+    fetchArticles
+      .then(fetchedItems => {
         if (!controller.signal.aborted) {
-          setItems(result.items);
-          writeSwrCache(cacheKey, result.items);
+          setItems(fetchedItems);
+          writeSwrCache(cacheKey, fetchedItems);
           setError('');
         }
       })
@@ -88,12 +104,30 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
     setError('');
     setNotice('');
     try {
-      const { item } = await dataRequest('/api/inventario/guardar-articulo', {
-        locationId: location.id, generation: location.generation, name,
-        quantity: Number(quantity), previousQuantity: editing?.quantity ?? null,
-        minimumQuantity: minimumQuantity === '' ? null : Number(minimumQuantity),
-        previousMinimumQuantity: editing?.minimumQuantity ?? null,
-      });
+      let item: Article;
+      if (usesDataApi()) {
+        const res = await dataRequest('/api/inventario/guardar-articulo', {
+          locationId: location.id, generation: location.generation, name,
+          quantity: Number(quantity), previousQuantity: editing?.quantity ?? null,
+          minimumQuantity: minimumQuantity === '' ? null : Number(minimumQuantity),
+          previousMinimumQuantity: editing?.minimumQuantity ?? null,
+        });
+        item = res.item;
+      } else {
+        const cleanName = name.trim().slice(0, 120);
+        const qty = Number(quantity);
+        const minQty = minimumQuantity === '' ? null : Number(minimumQuantity);
+        if (!Number.isFinite(qty) || qty < 0) throw new Error('La cantidad debe ser un número mayor o igual a 0.');
+        if (minQty !== null && (!Number.isFinite(minQty) || minQty < 0)) throw new Error('El stock mínimo debe ser mayor o igual a 0.');
+        const itemId = editing?.id || cleanName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80) || `art_${Date.now()}`;
+        await setDoc(doc(getDb(), 'inventario_lugares', location.id, 'articulos', itemId), {
+          name: cleanName,
+          quantity: qty,
+          minimumQuantity: minQty,
+          updatedAt: new Date().toISOString(),
+        }, { merge: true });
+        item = { id: itemId, name: cleanName, quantity: qty, minimumQuantity: minQty };
+      }
       setItems(current => {
         const next = includeRecord(current ?? [], item);
         writeSwrCache(cacheKey, next);
@@ -202,11 +236,28 @@ export function AdminInventory() {
   useEffect(() => {
     const controller = new AbortController();
     setRevalidating(true);
-    dataRequest('/api/inventario/lugares', {}, controller.signal)
-      .then(result => {
+    const fetchLocations = usesDataApi()
+      ? dataRequest('/api/inventario/lugares', {}, controller.signal).then(r => r.locations as Location[])
+      : getDocs(query(collection(getDb(), 'inventario_lugares'), limit(200))).then(snap =>
+          snap.docs
+            .map(d => {
+              const data = d.data() as Record<string, any>;
+              return {
+                id: d.id,
+                name: String(data.name || d.id),
+                generation: String(data.generation || '1'),
+                archivedAt: data.archivedAt,
+              };
+            })
+            .filter(entry => !entry.archivedAt)
+            .map(({ id, name: locName, generation }) => ({ id, name: locName, generation }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+        );
+    fetchLocations
+      .then(fetchedLocations => {
         if (!controller.signal.aborted) {
-          setLocations(result.locations);
-          writeSwrCache(LOCATIONS_CACHE_KEY, result.locations);
+          setLocations(fetchedLocations);
+          writeSwrCache(LOCATIONS_CACHE_KEY, fetchedLocations);
           setError('');
         }
       })
@@ -227,7 +278,22 @@ export function AdminInventory() {
     setError('');
     setNotice('');
     try {
-      const { location } = await dataRequest('/api/inventario/crear-lugar', { name });
+      let location: Location;
+      if (usesDataApi()) {
+        const res = await dataRequest('/api/inventario/crear-lugar', { name });
+        location = res.location;
+      } else {
+        const cleanName = name.trim().slice(0, 120);
+        const locId = cleanName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80) || `loc_${Date.now()}`;
+        const generation = String(Date.now());
+        await setDoc(doc(getDb(), 'inventario_lugares', locId), {
+          name: cleanName,
+          generation,
+          archivedAt: null,
+          updatedAt: new Date().toISOString(),
+        }, { merge: true });
+        location = { id: locId, name: cleanName, generation };
+      }
       setLocations(current => {
         const next = includeRecord(current ?? [], location);
         writeSwrCache(LOCATIONS_CACHE_KEY, next);
@@ -246,7 +312,13 @@ export function AdminInventory() {
     setSaving(true);
     setNotice('');
     try {
-      await dataRequest('/api/inventario/eliminar-lugar', { locationId: place.id, generation: place.generation });
+      if (usesDataApi()) {
+        await dataRequest('/api/inventario/eliminar-lugar', { locationId: place.id, generation: place.generation });
+      } else {
+        await updateDoc(doc(getDb(), 'inventario_lugares', place.id), {
+          archivedAt: new Date().toISOString(),
+        });
+      }
       setLocations(current => {
         const next = current?.filter(entry => entry.id !== place.id) ?? null;
         if (next) writeSwrCache(LOCATIONS_CACHE_KEY, next);

@@ -4,11 +4,9 @@ import { DataViewPoller } from './dataViewPoller';
 import { readBrowserSessionToken } from '../services/browserSession';
 export * from "firebase/firestore";
 
-// Browsers use authenticated HTTP. Server code adapts the Admin SDK; Vitest
-// can still exercise local SDK mocks and the shared transactional domain code.
-export const usesDataApi = () =>
-  typeof window !== "undefined" &&
-  !(typeof process !== "undefined" && process.env.VITEST);
+// Starter Tier uses the native Firebase Client SDK directly with hardened
+// firestore.rules (server-side Admin SDK Firestore access is not available).
+export const usesDataApi = () => false;
 export const sessionToken = readBrowserSessionToken;
 export class DataApiError extends Error {
   constructor(
@@ -181,6 +179,13 @@ export const limit = constraint(
   (...args: any[]) => (sdk.limit as any)(...args),
   ([count]) => ({ type: "limit", count }),
 ) as typeof sdk.limit;
+export const documentId = (() => {
+  try {
+    return typeof sdk.documentId === "function" ? sdk.documentId() : ("__name__" as any);
+  } catch {
+    return "__name__" as any;
+  }
+}) as typeof sdk.documentId;
 export const startAfter = constraint(
   (...args: any[]) => (sdk.startAfter as any)(...args),
   (values) => ({ type: "startAfter", values }),
@@ -244,13 +249,15 @@ function wrap(snapshot: any): any {
 }
 const cache = new Map<string, any>();
 let cacheToken = "";
-function key(ref: any) {
+function key(ref: any, light = false) {
   const token = sessionToken();
   if (cacheToken !== token) {
     cache.clear();
     cacheToken = token;
   }
-  return JSON.stringify(describe(ref));
+  const desc = describe(ref);
+  const isLight = light && desc.kind === "query" && desc.path === "reservas";
+  return JSON.stringify(isLight ? { ...desc, light: true } : desc);
 }
 function clientSnapshot(
   ref: any,
@@ -303,38 +310,48 @@ function clientSnapshot(
           })),
   };
 }
-async function read(ref: any) {
-  const result = await dataRequest("/api/data/read", describe(ref));
-  cache.set(key(ref), result.docs);
+async function read(ref: any, preferLight = false) {
+  const desc = describe(ref);
+  const isLight = preferLight && desc.kind === "query" && desc.path === "reservas";
+  const payload = isLight ? { ...desc, light: true } : desc;
+  const result = await dataRequest("/api/data/read", payload);
+  cache.set(key(ref, isLight), result.docs);
   return clientSnapshot(ref, result.docs);
 }
 export const getDoc = ((ref: any) =>
   usesDataApi()
-    ? read(ref)
+    ? read(ref, false)
     : native(ref)
       ? ref.get().then(wrap)
       : sdk.getDoc(ref)) as typeof sdk.getDoc;
 export const getDocFromServer = ((ref: any) =>
   usesDataApi()
-    ? read(ref)
+    ? read(ref, false)
     : native(ref)
       ? ref.get().then(wrap)
       : sdk.getDocFromServer(ref)) as typeof sdk.getDocFromServer;
 export const getDocs = ((ref: any) =>
   usesDataApi()
-    ? read(ref)
+    ? read(ref, true)
     : native(ref)
       ? ref.get().then(wrap)
       : sdk.getDocs(ref)) as typeof sdk.getDocs;
 export const getDocsFromServer = ((ref: any) =>
   usesDataApi()
-    ? read(ref)
+    ? read(ref, false)
     : native(ref)
       ? ref.get().then(wrap)
       : sdk.getDocsFromServer(ref)) as typeof sdk.getDocsFromServer;
 export const getDocsFromCache = ((ref: any) =>
   usesDataApi()
-    ? Promise.resolve(clientSnapshot(ref, cache.get(key(ref)) || [], [], true))
+    ? Promise.resolve(
+        clientSnapshot(
+          ref,
+          cache.get(key(ref, true)) || cache.get(key(ref, false)) || [],
+          [],
+          true,
+        ),
+      )
     : sdk.getDocsFromCache(ref)) as typeof sdk.getDocsFromCache;
 export const setDoc = ((ref: any, data: any, options?: any) =>
   usesDataApi()

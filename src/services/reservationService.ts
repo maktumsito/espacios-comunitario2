@@ -3,11 +3,16 @@ import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
 import {
   collection,
   doc,
+  documentId,
   getDocs,
   getDoc,
+  limit,
   query,
+  startAfter,
   where,
   orderBy,
+  runTransaction,
+  usesDataApi,
   Unsubscribe
 } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
@@ -738,7 +743,8 @@ export function subscribeToReservations(
     const activeQuery = query(
       reservasCol,
       where('fecha', '>=', activeWindowStartDate),
-      orderBy('fecha', 'asc')
+      orderBy('fecha', 'asc'),
+      limit(5000)
     );
 
     const unsubscribe = onSnapshot(
@@ -1143,15 +1149,42 @@ export async function seedAllToFirestore(
   }
 }
 
+const FULL_RELOAD_PAGE_SIZE = 500;
+const MAX_FULL_RELOAD_PAGES = 100;
+
 export async function reloadAllFromFirestore(): Promise<Reservation[]> {
   const db = getDb();
   const reservasCol = collection(db, COLLECTION_NAME);
-  const snapshot = await getDocs(reservasCol);
   const list: Reservation[] = [];
+  const seen = new Set<string>();
+  let lastDocId: string | null = null;
 
-  snapshot.forEach((docSnap) => {
-    list.push(normalizeReservationFromFirestore(docSnap.id, docSnap.data()));
-  });
+  for (let page = 0; page < MAX_FULL_RELOAD_PAGES; page++) {
+    const constraints: any[] = [
+      orderBy(documentId(), 'asc'),
+      limit(FULL_RELOAD_PAGE_SIZE),
+    ];
+    if (lastDocId) {
+      constraints.splice(1, 0, startAfter(lastDocId));
+    }
+    const snapshot = await getDocs(query(reservasCol, ...constraints));
+    if (snapshot.empty) break;
+
+    let addedInPage = 0;
+    let pageLastId: string | null = null;
+    snapshot.forEach((docSnap) => {
+      pageLastId = docSnap.id;
+      if (seen.has(docSnap.id)) return;
+      seen.add(docSnap.id);
+      addedInPage++;
+      list.push(normalizeReservationFromFirestore(docSnap.id, docSnap.data()));
+    });
+
+    if (snapshot.size < FULL_RELOAD_PAGE_SIZE || !pageLastId || pageLastId === lastDocId || addedInPage === 0) {
+      break;
+    }
+    lastDocId = pageLastId;
+  }
 
   list.sort((a, b) => {
     if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
@@ -1266,6 +1299,8 @@ export async function queryReservationsByDates(dates: readonly string[]): Promis
  * Queries all occurrences of a recurring series by its canonical series ID.
  * Optionally filters for occurrences on or after a given date ("esta y las siguientes").
  */
+const SERIES_QUERY_LIMIT = 250;
+
 export async function queryReservationsBySeries(
   seriesId: string,
   fromDate?: string
@@ -1273,9 +1308,17 @@ export async function queryReservationsBySeries(
   if (!seriesId) return [];
   const db = getDb();
   const reservasCol = collection(db, COLLECTION_NAME);
+  const serieConstraints: any[] = [where('serieRecurrente', '==', seriesId)];
+  const recurrenteConstraints: any[] = [where('recurrenteId', '==', seriesId)];
+  if (fromDate) {
+    serieConstraints.push(where('fecha', '>=', fromDate), orderBy('fecha', 'asc'));
+    recurrenteConstraints.push(where('fecha', '>=', fromDate), orderBy('fecha', 'asc'));
+  }
+  serieConstraints.push(limit(SERIES_QUERY_LIMIT));
+  recurrenteConstraints.push(limit(SERIES_QUERY_LIMIT));
   const snapshots = await Promise.all([
-    getDocs(query(reservasCol, where('serieRecurrente', '==', seriesId))),
-    getDocs(query(reservasCol, where('recurrenteId', '==', seriesId)))
+    getDocs(query(reservasCol, ...serieConstraints)),
+    getDocs(query(reservasCol, ...recurrenteConstraints))
   ]);
   if (snapshots.some(snapshot => snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) {
     throw new Error('No se pudieron confirmar todas las sesiones de la serie.');
@@ -1359,6 +1402,7 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return 0;
   if (!isCoordinatorOrAdmin(getStoredAuthUser())) return 0;
   const PURGE_KEY = 'espacios_last_slot_purge_v1';
+  const PURGE_META_KEY = 'espacios_last_slot_purge_meta_v1';
   try {
     const lastPurge = localStorage.getItem(PURGE_KEY);
     const now = Date.now();
@@ -1368,25 +1412,80 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
       return 0; // Throttle: already checked within the last 7 days
     }
 
-    // Call backend endpoint to safely purge on server side with Firebase admin permissions
-    const token = getAuthSessionToken();
-    const res = await fetch('/api/admin/purge-expired-slots', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify({ daysOld })
-    });
+    if (usesDataApi()) {
+      const token = getAuthSessionToken();
+      const res = await fetch('/api/admin/purge-expired-slots', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ daysOld })
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      localStorage.setItem(PURGE_KEY, String(now));
-      return data.purgedCount || 0;
+      if (res.ok) {
+        const data = await res.json();
+        localStorage.setItem(PURGE_KEY, String(now));
+        return data.purgedCount || 0;
+      }
+      return 0;
     }
-    
-    // A failed check remains retryable; the server applies its own daily guard.
-    return 0;
+
+    const db = getDb();
+    const cutoffDateStr = addChileCalendarDays(getChileLocalDateString(), -Math.max(1, Math.floor(daysOld)));
+    let purgedCount = 0;
+    let lastDocId: string | undefined;
+
+    for (let pageIndex = 0; pageIndex < 25; pageIndex++) {
+      const constraints: any[] = [
+        where(documentId(), '<', `${cutoffDateStr}_`),
+        orderBy(documentId()),
+        limit(200),
+      ];
+      if (lastDocId) constraints.push(startAfter(lastDocId));
+      const snap = await getDocs(query(collection(db, SLOTS_COLLECTION), ...constraints));
+      if (snap.empty) break;
+
+      const candidateIds = snap.docs
+        .filter((d) => {
+          const id = d.id;
+          const datePrefix = id.slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(datePrefix) || datePrefix >= cutoffDateStr) return false;
+          const bookings = (d.data() as any)?.bookings;
+          return !Array.isArray(bookings) || bookings.length === 0;
+        })
+        .map((d) => d.id);
+
+      for (let i = 0; i < candidateIds.length; i += 25) {
+        const chunk = candidateIds.slice(i, i + 25);
+        const removed = await runTransaction(db, async (tx) => {
+          const docs = await Promise.all(chunk.map((id) => tx.get(doc(db, SLOTS_COLLECTION, id))));
+          let count = 0;
+          for (const slotSnap of docs) {
+            if (!slotSnap.exists()) continue;
+            const bookings = (slotSnap.data() as any)?.bookings;
+            if (!Array.isArray(bookings) || bookings.length === 0) {
+              tx.delete(slotSnap.ref);
+              count++;
+            }
+          }
+          return count;
+        });
+        purgedCount += removed;
+      }
+
+      if (snap.size < 200) break;
+      lastDocId = snap.docs[snap.docs.length - 1].id;
+    }
+
+    localStorage.setItem(PURGE_KEY, String(now));
+    localStorage.setItem(PURGE_META_KEY, JSON.stringify({
+      checkedAt: new Date(now).toISOString(),
+      daysOld,
+      purgedCount,
+      ok: true,
+    }));
+    return purgedCount;
   } catch {
     return 0;
   }

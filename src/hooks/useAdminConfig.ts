@@ -103,9 +103,10 @@ export function useAdminConfig(
   const [equipment, setEquipment] = useState<EquipmentItem[]>(() => getStoredEquipment());
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>(() => getAllAuthorizedUsers());
 
-  // Subscribe to Users from Firestore across all devices
+  // Subscribe to Users from Firestore only for Administrators and Coordinators
+  const canReadUsersDirectory = Boolean(enabled && currentUser && isCoordinatorOrAdmin(currentUser));
   useEffect(() => {
-    if (!enabled) return;
+    if (!canReadUsersDirectory) return;
     const unsubUsers = subscribeToUsers((data) => {
       setUserAccounts(data);
     });
@@ -114,7 +115,7 @@ export function useAdminConfig(
         unsubUsers();
       }
     };
-  }, [enabled]);
+  }, [canReadUsersDirectory]);
 
   // Subscribe to Admin Configuration from Firestore (Spaces, Loans, Activities)
   useEffect(() => {

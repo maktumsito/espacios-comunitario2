@@ -6,7 +6,9 @@ import {
   deleteSpaceRating,
   getLocalRatingsCache,
   checkAutomaticMondayEmail,
-  isRatingAllowedForReservation
+  isRatingAllowedForReservation,
+  hasMoreRatings as checkHasMoreRatings,
+  loadMoreRatings as fetchMoreRatings,
 } from '../services/ratingService';
 import { showToast } from '../services/toastNotificationService';
 import { getOptimisticOverlayRevision, optimisticOverlay } from '../services/optimisticOverlay';
@@ -14,6 +16,8 @@ import { getOptimisticOverlayRevision, optimisticOverlay } from '../services/opt
 export interface UseRatingsStateReturn {
   ratings: SpaceRating[];
   setRatings: React.Dispatch<React.SetStateAction<SpaceRating[]>>;
+  hasMoreRatings: boolean;
+  loadMoreRatings: () => Promise<SpaceRating[]>;
   handleSaveRating: (rating: SpaceRating, targetReservation?: Reservation | null) => Promise<void>;
   handleDeleteRating: (ratingId: string) => Promise<void>;
   checkRatingAllowed: (reservation: Reservation) => { allowed: boolean; reason?: string };
@@ -34,12 +38,15 @@ export function useRatingsState(reservations: Reservation[], {
   const lastMondayCheckRatingsRef = useRef<SpaceRating[] | null>(null);
   const ratingOpSeq = useRef(0);
 
+  const [hasMore, setHasMore] = useState(false);
+
   // Subscribe to Space Ratings from Firestore & Local Storage
   useEffect(() => {
     if (!enabled) return;
     const unsubRatings = subscribeToRatings(
       (data) => {
         setConfirmedRatings(data);
+        setHasMore(checkHasMoreRatings());
       },
       (error) => {
         console.warn('Ratings sync notice:', error);
@@ -52,6 +59,13 @@ export function useRatingsState(reservations: Reservation[], {
       }
     };
   }, [enabled]);
+
+  const loadMoreRatings = useCallback(async () => {
+    const page = await fetchMoreRatings();
+    setConfirmedRatings(getLocalRatingsCache());
+    setHasMore(checkHasMoreRatings());
+    return page;
+  }, []);
 
   // Automated Monday Email Check for Birthday Loans (only on Mondays and when ratings change)
   useEffect(() => {
@@ -134,6 +148,8 @@ export function useRatingsState(reservations: Reservation[], {
   return {
     ratings,
     setRatings: setConfirmedRatings,
+    hasMoreRatings: hasMore,
+    loadMoreRatings,
     handleSaveRating,
     handleDeleteRating,
     checkRatingAllowed

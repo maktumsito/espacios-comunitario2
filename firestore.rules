@@ -1,7 +1,312 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Access is exclusively through the authenticated API (Admin SDK + IAM).
-    match /{document=**} { allow read, write: if false; }
+    // ===============================================================
+    // Helper Functions (Authentication, RBAC & Data Validation)
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Verified Master Admin bootstrap account for Starter Tier project
+    function isBootstrapAdmin() {
+      return isAuthenticated() && authEmail() == 'cristianshute@gmail.com';
+    }
+
+    function hasDirectoryEntry() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/auth_directory/$(authEmail()));
+    }
+
+    function directoryData() {
+      return get(/databases/$(database)/documents/auth_directory/$(authEmail())).data;
+    }
+
+    function isAuthorizedStaff() {
+      return isBootstrapAdmin() || hasDirectoryEntry();
+    }
+
+    function isMasterAdmin() {
+      return isBootstrapAdmin()
+        || (hasDirectoryEntry() && directoryData().isMasterAdmin == true);
+    }
+
+    function normalizedRole() {
+      return hasDirectoryEntry() && directoryData().role is string
+        ? directoryData().role.lower()
+        : '';
+    }
+
+    function isAdmin() {
+      return isMasterAdmin() || normalizedRole() == 'administrador';
+    }
+
+    function isCoordinatorOrAdmin() {
+      return isAdmin() || normalizedRole() == 'coordinador';
+    }
+
+    function hasDefaultWriteRole() {
+      return normalizedRole() == 'administrador'
+        || normalizedRole() == 'coordinador'
+        || normalizedRole() == 'recepción'
+        || normalizedRole() == 'recepcion'
+        || normalizedRole() == 'gestión'
+        || normalizedRole() == 'gestion';
+    }
+
+    function canCreateReservations() {
+      return isMasterAdmin()
+        || (hasDirectoryEntry()
+            && (directoryData().keys().hasAny(['canCreateReservations'])
+                ? directoryData().canCreateReservations == true
+                : hasDefaultWriteRole()));
+    }
+
+    function canEditReservations() {
+      return isMasterAdmin()
+        || (hasDirectoryEntry()
+            && (directoryData().keys().hasAny(['canEditReservations'])
+                ? directoryData().canEditReservations == true
+                : hasDefaultWriteRole()));
+    }
+
+    function canDeleteReservations() {
+      return isMasterAdmin()
+        || (hasDirectoryEntry()
+            && (directoryData().keys().hasAny(['canDeleteReservations'])
+                ? directoryData().canDeleteReservations == true
+                : isCoordinatorOrAdmin()));
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !data.keys().hasAny([field])
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeString(val) {
+      return val is string && val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidAuthDirectoryEntry(data, emailKey) {
+      return data.email is string
+        && data.email == emailKey
+        && data.email.size() <= 150
+        && isValidString(data.username, 120)
+        && isValidString(data.name, 150)
+        && isValidString(data.role, 50)
+        && (!data.keys().hasAny(['isMasterAdmin']) || data.isMasterAdmin is bool)
+        && (!data.keys().hasAny(['canCreateReservations']) || data.canCreateReservations is bool)
+        && (!data.keys().hasAny(['canEditReservations']) || data.canEditReservations is bool)
+        && (!data.keys().hasAny(['canDeleteReservations']) || data.canDeleteReservations is bool);
+    }
+
+    function isValidReservation(data) {
+      return isValidString(data.id, 128)
+        && isValidDateString(data.fecha)
+        && isValidTimeString(data.horaInicio)
+        && isValidTimeString(data.horaFin)
+        && isValidString(data.espacio, 150)
+        && isValidString(data.responsable, 200)
+        && isValidString(data.tipoActividad, 100)
+        && isValidString(data.descripcion, 2500)
+        && isValidOptionalString(data, 'telefonoContacto', 60)
+        && isValidOptionalString(data, 'emailContacto', 150)
+        && isValidOptionalString(data, 'rut', 25)
+        && isValidOptionalString(data, 'domicilio', 300)
+        && isValidOptionalString(data, 'comentarios', 2500);
+    }
+
+    function isValidSpaceBlock(data) {
+      return isValidString(data.id, 128)
+        && isValidString(data.espacio, 150)
+        && isValidDateString(data.fechaInicio)
+        && isValidDateString(data.fechaFin)
+        && isValidString(data.motivo, 120)
+        && data.todoElDia is bool
+        && data.activo is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Secure authorization directory keyed by verified lowercased email
+    match /auth_directory/{emailKey} {
+      allow get: if isAuthenticated() && (emailKey == authEmail() || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidAuthDirectoryEntry(request.resource.data, emailKey);
+      allow delete: if isMasterAdmin() && emailKey != 'cristianshute@gmail.com';
+    }
+
+    // System user profiles (PII protected: Coordinators/Admins only)
+    match /usuarios_sistema/{userId} {
+      allow read: if isCoordinatorOrAdmin();
+      allow create, update: if isAdmin()
+        && isValidString(request.resource.data.username, 120)
+        && isValidString(request.resource.data.name, 150)
+        && isValidString(request.resource.data.role, 50);
+      allow delete: if isMasterAdmin();
+    }
+
+    // Reservations and externalized commitment letter attachments
+    match /reservas/{reservaId} {
+      allow read: if isAuthorizedStaff();
+      allow create: if canCreateReservations() && isValidReservation(request.resource.data);
+      allow update: if canEditReservations() && isValidReservation(request.resource.data);
+      allow delete: if canDeleteReservations();
+
+      match /adjuntos/{adjuntoId} {
+        allow read: if isAuthorizedStaff();
+        allow create, update: if (canCreateReservations() || canEditReservations())
+          && isValidString(request.resource.data.name, 200)
+          && isValidString(request.resource.data.type, 100)
+          && request.resource.data.dataUrl is string;
+        allow delete: if canEditReservations() || canDeleteReservations();
+      }
+    }
+
+    // Atomic schedule concurrency slots
+    match /schedule_slots/{slotId} {
+      allow read: if isAuthorizedStaff();
+      allow create, update: if (canCreateReservations() || canEditReservations() || canDeleteReservations())
+        && request.resource.data.bookings is list;
+      allow delete: if canDeleteReservations() || isCoordinatorOrAdmin();
+    }
+
+    // Space maintenance blocks
+    match /bloqueos_espacios/{bloqueoId} {
+      allow read: if isAuthorizedStaff();
+      allow create, update: if isCoordinatorOrAdmin() && isValidSpaceBlock(request.resource.data);
+      allow delete: if isCoordinatorOrAdmin();
+    }
+
+    // Space inspections & ratings
+    match /calificaciones_espacios/{calificacionId} {
+      allow read: if isAuthorizedStaff();
+      allow create, update: if (canCreateReservations() || canEditReservations())
+        && isValidString(request.resource.data.reservationId, 128)
+        && isValidString(request.resource.data.espacio, 150);
+      allow delete: if isCoordinatorOrAdmin();
+    }
+
+    // System catalogs and configuration
+    match /configuracion_sistema/{configId} {
+      allow read: if isAuthorizedStaff();
+      allow create, update, delete: if isCoordinatorOrAdmin();
+    }
+
+    // Audit changelog and partitioned snapshots
+    match /audit_logs/{logId} {
+      allow read: if isCoordinatorOrAdmin();
+      allow create: if isAuthorizedStaff()
+        && isValidString(request.resource.data.action, 80)
+        && isValidString(request.resource.data.description, 2000);
+      allow update: if isCoordinatorOrAdmin();
+      allow delete: if isMasterAdmin();
+
+      match /partes/{parteId} {
+        allow read: if isCoordinatorOrAdmin();
+        allow create: if isAuthorizedStaff() && request.resource.data.payload is string;
+        allow update, delete: if isMasterAdmin();
+      }
+    }
+
+    // Database backups and partitioned chunks
+    match /copias_seguridad/{backupId} {
+      allow read: if isCoordinatorOrAdmin();
+      allow create, update: if isCoordinatorOrAdmin();
+      allow delete: if isMasterAdmin() && resource.data.protected != true;
+
+      match /partes/{parteId} {
+        allow read: if isCoordinatorOrAdmin();
+        allow create, update: if isCoordinatorOrAdmin() && request.resource.data.payload is string;
+        allow delete: if isMasterAdmin()
+          && (!exists(/databases/$(database)/documents/copias_seguridad/$(backupId))
+              || get(/databases/$(database)/documents/copias_seguridad/$(backupId)).data.protected != true);
+      }
+    }
+
+    // Push notification device tokens (owner or admin only)
+    match /fcm_tokens/{tokenId} {
+      allow read: if isAuthenticated()
+        && (resource.data.ownerUid == request.auth.uid
+            || resource.data.email == authEmail()
+            || isAdmin());
+      allow create, update: if isAuthorizedStaff()
+        && isValidString(request.resource.data.token, 500)
+        && (!request.resource.data.keys().hasAny(['ownerUid'])
+            || request.resource.data.ownerUid == request.auth.uid);
+      allow delete: if isAuthenticated()
+        && (resource.data.ownerUid == request.auth.uid
+            || resource.data.email == authEmail()
+            || isAdmin());
+    }
+
+    // Broadcast notifications
+    match /fcm_notificaciones/{notificationId} {
+      allow read: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && isValidString(request.resource.data.title, 200)
+        && isValidString(request.resource.data.body, 1000);
+      allow update, delete: if isCoordinatorOrAdmin();
+    }
+
+    // Physical inventory locations and items
+    match /inventario_lugares/{locationId} {
+      allow read: if isAuthorizedStaff();
+      allow create, update, delete: if isCoordinatorOrAdmin();
+
+      match /articulos/{itemId} {
+        allow read: if isAuthorizedStaff();
+        allow create, update, delete: if isCoordinatorOrAdmin();
+      }
+    }
+
+    // Transactional campaign inventory (cakes) & outbox
+    match /_reservation_inventory/{inventoryId} {
+      allow read: if isAuthorizedStaff();
+      allow create, update: if isCoordinatorOrAdmin() || canCreateReservations() || canEditReservations();
+      allow delete: if isMasterAdmin();
+    }
+
+    match /_reservation_cake_mail/{noticeId} {
+      allow read: if isCoordinatorOrAdmin();
+      allow create, update: if isCoordinatorOrAdmin() || canCreateReservations() || canEditReservations();
+      allow delete: if isMasterAdmin();
+    }
+
+    // Immutable maintenance & security audit logs
+    match /maintenance_logs/{logId} {
+      allow read: if isCoordinatorOrAdmin();
+      allow create: if isCoordinatorOrAdmin();
+      allow update, delete: if false;
+    }
+
+    match /security_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isCoordinatorOrAdmin();
+      allow update, delete: if false;
+    }
+
+    // Default deny for all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }

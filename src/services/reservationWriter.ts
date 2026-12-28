@@ -234,21 +234,33 @@ export function reservationContent(
     if (key === "equipamientoSolicitado" && Array.isArray(val) && val.length === 0) {
       continue;
     }
+    if (key === "cartaCompromisoAdjunta" && val && typeof val === "object" && !Array.isArray(val)) {
+      const { storedExternally: _ignored, ...rest } = val as Record<string, unknown>;
+      filtered[key] = rest;
+      continue;
+    }
     filtered[key] = val;
   }
   return JSON.stringify(canonicalizeForComparison(filtered));
 }
+
+/** Heavy signed letters (> 16 KB base64) are stored in a subcollection doc so list reads stay small. */
+export const EXTERNAL_ATTACHMENT_THRESHOLD = 16_384;
 
 /** Resolve lightweight attachment metadata against the transaction's current row. */
 export function resolveReservationAttachment(next: Reservation, existing?: Reservation) {
   const attachment = next.cartaCompromisoAdjunta;
   if (!attachment || attachment.dataUrl) return attachment;
   const stored = existing?.cartaCompromisoAdjunta;
-  if (!stored?.dataUrl || stored.name !== attachment.name || stored.uploadedAt !== attachment.uploadedAt
+  const hasStoredPayload = Boolean(stored?.dataUrl || stored?.storedExternally);
+  if (!hasStoredPayload || stored?.name !== attachment.name || stored?.uploadedAt !== attachment.uploadedAt
     || (existing?.version || 0) !== (next.version || 0)) {
     throw new ReservationInputError('La carta adjunta cambió o no está disponible. Consulta la reserva y vuelve a adjuntar el archivo.');
   }
-  return { ...attachment, dataUrl: stored.dataUrl };
+  if (stored?.storedExternally && !stored.dataUrl) {
+    return { ...attachment, dataUrl: '', storedExternally: true };
+  }
+  return { ...attachment, dataUrl: stored!.dataUrl };
 }
 
 export function hasReservationMaterialChange(
@@ -388,15 +400,21 @@ export function planWriteChunks(
           .filter(item => Number(item.quantity) > 0)
           .map(item => `equip_${row.fecha}_${item.equipmentId}`)
         : [];
+    const attachmentKey =
+      (nextRow?.cartaCompromisoAdjunta?.dataUrl?.length || 0) > EXTERNAL_ATTACHMENT_THRESHOLD ||
+      prevRow?.cartaCompromisoAdjunta?.storedExternally
+        ? [`attachment_${id}`]
+        : [];
     const keys = new Set([
       ...allSlotKeys(prevRow, true),
       ...allSlotKeys(nextRow),
       ...equipKeys(prevRow),
       ...equipKeys(nextRow),
+      ...attachmentKey,
     ]);
     keysById.set(id, keys);
     for (const key of keys) {
-      if (key.startsWith('equip_')) continue;
+      if (key.startsWith('equip_') || key.startsWith('attachment_')) continue;
       const owner = slotOwner.get(key);
       if (owner) parent.set(root(id), root(owner));
       else slotOwner.set(key, id);
@@ -1030,12 +1048,48 @@ export async function writeReservations(
         for (const id of chunk) {
           if (unchangedIds.has(id)) continue;
           const r = saved.find((r) => r.id === id);
-          if (r && (r as any).lastOperationId !== operationId)
+          const existing = current.get(id);
+          const hadExternalAttachment = Boolean(existing?.cartaCompromisoAdjunta?.storedExternally);
+          if (r && (r as any).lastOperationId !== operationId) {
+            const attachment = r.cartaCompromisoAdjunta;
+            const shouldExternalize = Boolean(
+              attachment &&
+                typeof attachment.dataUrl === "string" &&
+                attachment.dataUrl.length > EXTERNAL_ATTACHMENT_THRESHOLD,
+            );
+            let docPayload = clean(r) as Record<string, any>;
+            if (shouldExternalize && attachment) {
+              tx.set(doc(db, "reservas", id, "adjuntos", "carta_compromiso"), {
+                name: attachment.name,
+                type: attachment.type,
+                size: attachment.size,
+                dataUrl: attachment.dataUrl,
+                uploadedAt: attachment.uploadedAt,
+                ...(attachment.uploadedBy ? { uploadedBy: attachment.uploadedBy } : {}),
+                ...(attachment.notes ? { notes: attachment.notes } : {}),
+                updatedAt: new Date().toISOString(),
+              });
+              docPayload = {
+                ...docPayload,
+                cartaCompromisoAdjunta: {
+                  ...docPayload.cartaCompromisoAdjunta,
+                  dataUrl: "",
+                  storedExternally: true,
+                },
+              };
+            } else if (hadExternalAttachment && !attachment?.storedExternally) {
+              tx.delete(doc(db, "reservas", id, "adjuntos", "carta_compromiso"));
+            }
             tx.set(doc(db, "reservas", id), {
-              ...clean(r),
+              ...docPayload,
               lastOperationId: operationId,
             });
-          else if (!r && current.has(id)) tx.delete(doc(db, "reservas", id));
+          } else if (!r && current.has(id)) {
+            if (hadExternalAttachment) {
+              tx.delete(doc(db, "reservas", id, "adjuntos", "carta_compromiso"));
+            }
+            tx.delete(doc(db, "reservas", id));
+          }
         }
         if (typeof hook === "function") hook();
         if (auditRef && restoration) {

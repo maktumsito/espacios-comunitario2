@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Cake } from 'lucide-react';
-import { dataRequest } from '../firebase/gateway';
+import { readCakeStock, adjustCakeStock } from '../services/cakeStockService';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { CAKE_END, CAKE_START, CAKE_STOCK_CHANGED, type CakeStock } from '../utils/reservationCakes';
 import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
@@ -28,7 +28,7 @@ export function AdminCakeStock() {
   const refresh = useCallback(async () => {
     setRevalidating(true);
     try {
-      const fresh = await dataRequest('/api/reservations/cake-stock', {});
+      const fresh = await readCakeStock();
       setStock(fresh);
       writeSwrCache(CAKE_STOCK_CACHE_KEY, fresh);
       setError('');
@@ -62,13 +62,13 @@ export function AdminCakeStock() {
     setError('');
     setNotice('');
     try {
-      const updated = await dataRequest('/api/reservations/cake-stock/adjust', { operationId, delta, reason });
+      const updated = await adjustCakeStock({ operationId, delta, reason });
       setStock(updated);
       writeSwrCache(CAKE_STOCK_CACHE_KEY, updated);
       pending.current = null;
       setQuantity('');
       setReason('');
-      setNotice('Stock actualizado. El aviso quedó programado por correo.');
+      setNotice('Stock actualizado en Firestore.');
       window.dispatchEvent(new Event(CAKE_STOCK_CHANGED));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'No se pudo confirmar el ajuste.');

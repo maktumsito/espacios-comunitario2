@@ -187,6 +187,68 @@ export default function App() {
     }
     return stored;
   });
+  const isVitestRuntime = typeof process !== 'undefined' && Boolean((process as any)?.env?.VITEST);
+  const [firebaseAuthChecked, setFirebaseAuthChecked] = useState(() => isVitestRuntime || !getStoredAuthUser());
+
+  useEffect(() => {
+    if (isVitestRuntime || !currentUser) {
+      setFirebaseAuthChecked(true);
+      return;
+    }
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    (async () => {
+      try {
+        const [{ onIdTokenChanged }, { getFirebaseAuth }, { storeBrowserSessionToken }] = await Promise.all([
+          import('firebase/auth'),
+          import('./firebase/authClient'),
+          import('./services/browserSession'),
+        ]);
+        const firebaseAuth = getFirebaseAuth();
+        if (typeof firebaseAuth.authStateReady === 'function') {
+          await firebaseAuth.authStateReady();
+        }
+        if (!active) return;
+        if (!firebaseAuth.currentUser) {
+          clearAuthUser();
+          setCurrentUser(null);
+          setSessionExpired(true);
+          setFirebaseAuthChecked(true);
+          return;
+        }
+        try {
+          const freshToken = await firebaseAuth.currentUser.getIdToken();
+          storeBrowserSessionToken(freshToken);
+        } catch {
+          // Non-fatal; Firestore SDK uses its own internal Firebase Auth token.
+        }
+        setFirebaseAuthChecked(true);
+        unsubscribe = onIdTokenChanged(firebaseAuth, async (fbUser) => {
+          if (!active) return;
+          if (!fbUser) {
+            clearAuthUser();
+            setCurrentUser(null);
+            setSessionExpired(true);
+            return;
+          }
+          try {
+            const refreshed = await fbUser.getIdToken();
+            storeBrowserSessionToken(refreshed);
+          } catch {
+            // ignore transient refresh failure
+          }
+        });
+      } catch {
+        if (active) setFirebaseAuthChecked(true);
+      }
+    })();
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [Boolean(currentUser), isVitestRuntime]);
+
+  const isSessionReady = Boolean(currentUser) && firebaseAuthChecked;
   const [currentView, setCurrentView] = useState<ViewMode>(() => getInitialViewMode());
   const [isViewTransitionPending, startViewTransition] = useTransition();
   const [pendingView, setPendingView] = useState<ViewMode | null>(null);
@@ -319,7 +381,7 @@ export default function App() {
     triggerSyncToast, loadHistoricalMonth,
     isReadScopeReady, readError, readErrorCode, isRetryingRead, retryRead,
   } = useReservationsState({
-    enabled: Boolean(currentUser), dateRange: reservationReadScope, allowMaintenance: canWrite,
+    enabled: isSessionReady, dateRange: reservationReadScope, allowMaintenance: canWrite,
   });
   const reservationEditorRows = useMemo(() => {
     if (editorSeriesRows.length === 0) return reservations;
@@ -376,8 +438,8 @@ export default function App() {
     handleDeleteUser,
     handleResetUsers
   } = useAdminConfig(currentUser, triggerSyncToast, {
-    enabled: Boolean(currentUser),
-    equipmentEnabled: Boolean(currentUser) && (isReservationModalOpen ||
+    enabled: isSessionReady,
+    equipmentEnabled: isSessionReady && (isReservationModalOpen ||
       (currentView === 'admin' && adminSubTab === 'equipment')),
   });
 
@@ -388,7 +450,7 @@ export default function App() {
     handleDeleteRating: deleteRating,
     checkRatingAllowed
   } = useRatingsState(reservations, {
-    enabled: Boolean(currentUser) && (
+    enabled: isSessionReady && (
       currentView === 'mobile' ||
       currentView === 'ratings' ||
       currentView === 'directory' ||
@@ -423,7 +485,7 @@ export default function App() {
     handleSaveBlock,
     handleSaveBlocksBatch,
     handleDeleteBlock
-  } = useSpaceBlocks({ triggerSyncToast, enabled: Boolean(currentUser), startDate: reservationReadScope?.startDate });
+  } = useSpaceBlocks({ triggerSyncToast, enabled: isSessionReady, startDate: reservationReadScope?.startDate });
   const agendaDataPending = Boolean(visibleAgendaScope) && (!isReadScopeReady || !isBlocksReadReady || !historicalAgenda.isReady);
   const dataReadError = readError || blocksReadError || historicalAgenda.hasError;
 
@@ -616,7 +678,7 @@ export default function App() {
   }, [navigateToView]);
 
   useKeyboardShortcuts({
-    enabled: Boolean(currentUser),
+    enabled: isSessionReady,
     onToggleCommandPalette: handleToggleCommandPalette,
     onOpenNewReservation: handleOpenNewReservationShortcut,
     onNavigateView: handleShortcutNavigateView,

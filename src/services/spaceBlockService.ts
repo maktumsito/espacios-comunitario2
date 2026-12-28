@@ -6,6 +6,8 @@ import {
   deleteDoc,
   query,
   where,
+  orderBy,
+  limit,
   writeBatch,
   Unsubscribe
 } from '../firebase/gateway';
@@ -53,16 +55,20 @@ export function setLocalCachedBlocks(blocks: SpaceBlock[]): void {
   }
 }
 
+const MAX_SPACE_BLOCKS_SUBSCRIPTION = 500;
+
 /**
- * Subscribe to all space blocks in real time from Firestore
+ * Subscribe to space blocks in real time from Firestore with bounded queries.
  */
 export function subscribeToSpaceBlocks(
   onUpdate: (blocks: SpaceBlock[], serverConfirmed: boolean) => void,
   onError?: (err: any) => void,
   startDate?: string,
 ): Unsubscribe {
+  const matchesScope = (block: SpaceBlock) =>
+    !startDate || (block.activo !== false && block.fechaFin >= startDate);
   // Emit initial local cache immediately
-  const initial = getLocalCachedBlocks().filter(block => !startDate || block.fechaFin >= startDate);
+  const initial = getLocalCachedBlocks().filter(matchesScope);
   onUpdate(initial, false);
 
   const db = getDb();
@@ -72,13 +78,23 @@ export function subscribeToSpaceBlocks(
   }
 
   const collRef = startDate
-    ? query(collection(db, COLLECTION_NAME), where('fechaFin', '>=', startDate))
-    : collection(db, COLLECTION_NAME);
+    ? query(
+        collection(db, COLLECTION_NAME),
+        where('activo', '==', true),
+        where('fechaFin', '>=', startDate),
+        orderBy('fechaFin', 'asc'),
+        limit(MAX_SPACE_BLOCKS_SUBSCRIPTION),
+      )
+    : query(
+        collection(db, COLLECTION_NAME),
+        orderBy('fechaFin', 'desc'),
+        limit(MAX_SPACE_BLOCKS_SUBSCRIPTION),
+      );
   return onSnapshot(
     collRef,
     (snapshot) => {
       if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
-        onUpdate(getLocalCachedBlocks().filter(block => !startDate || block.fechaFin >= startDate), false);
+        onUpdate(getLocalCachedBlocks().filter(matchesScope), false);
         return;
       }
       const list: SpaceBlock[] = [];

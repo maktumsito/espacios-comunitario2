@@ -1,9 +1,9 @@
 import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
-import { collection, doc, deleteDoc, Unsubscribe, query, orderBy, limit } from '../firebase/gateway';
+import { collection, doc, documentId, deleteDoc, getDoc, getDocs, setDoc, where, usesDataApi, Unsubscribe, query, orderBy, limit, startAfter } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { SpaceRating, Reservation } from '../types';
 import { addChileCalendarDays, formatDateDDMMYYYY, formatDateYYYYMMDD, getChileDateTimeParts } from '../utils/dateUtils';
-import { getAuthSessionToken } from './authService';
+import { getAuthSessionToken, getStoredAuthUser } from './authService';
 import { getLocalCache } from './reservationService';
 
 // ==========================================
@@ -301,6 +301,65 @@ export function isRatingAllowedForReservation(
       }
     }
 
+    const RATINGS_PAGE_SIZE = 100;
+    let ratingsPageCursor: { createdAt: string; id: string } | null = null;
+    let ratingsHasMore = false;
+    let ratingsPageLoading: Promise<SpaceRating[]> | null = null;
+    let loadedOlderRatings: SpaceRating[] = [];
+
+    function mergeRatingsLists(...sources: readonly (readonly SpaceRating[])[]): SpaceRating[] {
+      const byId = new Map<string, SpaceRating>();
+      for (const source of sources) {
+        for (const row of source) {
+          if (row?.id) byId.set(row.id, row);
+        }
+      }
+      return [...byId.values()].sort((a, b) => {
+        const cmp = (b.createdAt || '').localeCompare(a.createdAt || '');
+        return cmp !== 0 ? cmp : (b.id || '').localeCompare(a.id || '');
+      });
+    }
+
+    export function hasMoreRatings(): boolean {
+      return ratingsHasMore;
+    }
+
+    export async function loadMoreRatings(): Promise<SpaceRating[]> {
+      if (!ratingsHasMore || !ratingsPageCursor) return [];
+      if (ratingsPageLoading) return ratingsPageLoading;
+      ratingsPageLoading = (async () => {
+        const db = getDb();
+        const snapshot = await getDocs(
+          query(
+            collection(db, COLLECTION_NAME),
+            orderBy('createdAt', 'desc'),
+            orderBy(documentId(), 'desc'),
+            startAfter(ratingsPageCursor.createdAt, ratingsPageCursor.id),
+            limit(RATINGS_PAGE_SIZE),
+          ),
+        );
+        ratingsHasMore = snapshot.size === RATINGS_PAGE_SIZE;
+        if (snapshot.docs.length) {
+          const lastDoc = snapshot.docs[snapshot.docs.length - 1];
+          const lastData = lastDoc.data() as SpaceRating;
+          ratingsPageCursor = { createdAt: String(lastData?.createdAt || ''), id: lastDoc.id };
+        }
+        const page: SpaceRating[] = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as SpaceRating),
+          id: docSnap.id,
+        }));
+        loadedOlderRatings = mergeRatingsLists(loadedOlderRatings, page);
+        const merged = mergeRatingsLists(getLocalRatingsCache(), page);
+        setLocalRatingsCache(merged);
+        return page;
+      })();
+      try {
+        return await ratingsPageLoading;
+      } finally {
+        ratingsPageLoading = null;
+      }
+    }
+
     /**
      * Subscribes to Firestore collection updates while instantly emitting local cache (Stale-While-Revalidate).
      */
@@ -308,30 +367,50 @@ export function isRatingAllowedForReservation(
       onData: (ratings: SpaceRating[], isFromFirestore?: boolean) => void,
       onError: (error: unknown) => void
     ): Unsubscribe {
+      ratingsHasMore = false;
+      ratingsPageCursor = null;
+      loadedOlderRatings = [];
       // Step 1: Emit local cache immediately for instantaneous UI render
       const initial = getLocalRatingsCache();
       onData(initial, false);
 
       try {
         const db = getDb();
-        const ratingsQuery = query(collection(db, COLLECTION_NAME), orderBy('createdAt', 'desc'), limit(150));
+        const ratingsQuery = query(
+          collection(db, COLLECTION_NAME),
+          orderBy('createdAt', 'desc'),
+          orderBy(documentId(), 'desc'),
+          limit(RATINGS_PAGE_SIZE)
+        );
 
         return onSnapshot(
           ratingsQuery,
           (snapshot) => {
             if (!snapshot.empty) {
-              const list: SpaceRating[] = snapshot.docs.map((docSnap) => ({
+              const snapshotDocs = snapshot.docs || [];
+              if (!loadedOlderRatings.length) {
+                ratingsHasMore = snapshot.size === RATINGS_PAGE_SIZE;
+                const lastDoc = snapshotDocs[snapshotDocs.length - 1];
+                ratingsPageCursor = lastDoc
+                  ? { createdAt: String((lastDoc.data() as SpaceRating)?.createdAt || ''), id: lastDoc.id }
+                  : null;
+              }
+              const list: SpaceRating[] = snapshotDocs.map((docSnap) => ({
                 ...(docSnap.data() as SpaceRating),
                 id: docSnap.id
               }));
 
-              // Sort descending by creation date
-              list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+              const merged = loadedOlderRatings.length
+                ? mergeRatingsLists(loadedOlderRatings, list)
+                : mergeRatingsLists(list);
 
-              setLocalRatingsCache(list);
-              onData(list, true);
+              setLocalRatingsCache(merged);
+              onData(merged, true);
             } else {
               if (snapshot.metadata.fromCache) return onData(getLocalRatingsCache(), false);
+              ratingsHasMore = false;
+              ratingsPageCursor = null;
+              loadedOlderRatings = [];
               setLocalRatingsCache([]);
               onData([], true);
             }
@@ -359,8 +438,67 @@ export function isRatingAllowedForReservation(
         if (!eligibility.allowed) throw new Error(eligibility.reason || 'La actividad no puede evaluarse todavía.');
       }
 
-      // The server validates even when the reservation is outside the visible cache.
-      // A network failure preserves the form/queue without writing unvalidated data.
+      if (!usesDataApi()) {
+        const db = getDb();
+        const reservationId = String(rating.reservationId || target?.id || '').trim();
+        if (!/^[\w-]{1,128}$/.test(reservationId)) {
+          throw new Error('Identificador de reserva inválido para emitir una evaluación.');
+        }
+        const resSnap = await getDoc(doc(db, 'reservas', reservationId));
+        const authoritative = resSnap.exists() ? ({ ...resSnap.data(), id: resSnap.id } as Reservation) : target;
+        if (!authoritative) {
+          throw new Error(`La reserva "${reservationId}" no fue encontrada en Firestore.`);
+        }
+        const status = String((authoritative as any).estado || 'activa').trim().toLowerCase();
+        if (['cancelada', 'rechazada', 'eliminada'].includes(status) || (authoritative as any).eliminada === true) {
+          throw new Error('No es posible evaluar una reserva cancelada, rechazada o eliminada.');
+        }
+        const eligibility = isRatingAllowedForReservation(authoritative);
+        if (!eligibility.allowed) {
+          throw new Error(eligibility.reason || 'No es posible calificar un evento antes de su hora de término.');
+        }
+
+        const existingSnap = await getDocs(
+          query(collection(db, COLLECTION_NAME), where('reservationId', '==', reservationId), limit(1))
+        );
+        const canonicalId = !existingSnap.empty
+          ? existingSnap.docs[0].id
+          : (/^[\w-]{1,128}$/.test(String(rating.id || '').trim())
+              ? String(rating.id).trim()
+              : `calif_${crypto.randomUUID().slice(0, 12)}`);
+        const existingCreatedAt = !existingSnap.empty ? (existingSnap.docs[0].data() as any)?.createdAt : undefined;
+        const actor = getStoredAuthUser()?.name || getStoredAuthUser()?.username || rating.auxiliarName || 'Administrador';
+        const nowIso = new Date().toISOString();
+        const saved: SpaceRating = {
+          ...rating,
+          id: canonicalId,
+          reservationId,
+          fecha: authoritative.fecha || rating.fecha,
+          espacio: authoritative.espacio || rating.espacio,
+          tipoActividad: authoritative.tipoActividad || rating.tipoActividad,
+          responsable: authoritative.responsable || rating.responsable,
+          auxiliarName: rating.auxiliarName || actor,
+          createdBy: actor,
+          createdAt: existingCreatedAt || rating.createdAt || nowIso,
+        };
+        await setDoc(doc(db, COLLECTION_NAME, canonicalId), {
+          ...saved,
+          reservaId: reservationId,
+          puntaje: saved.puntajeGeneral,
+          evaluadoPor: actor,
+          updatedAt: nowIso,
+        }, { merge: true });
+
+        const current = getLocalRatingsCache();
+        const exists = current.some(row => row.id === saved.id || row.reservationId === saved.reservationId);
+        setLocalRatingsCache(exists
+          ? current.map(row => row.id === saved.id || row.reservationId === saved.reservationId ? saved : row)
+          : [saved, ...current]);
+        dequeuePendingRating(rating.id);
+        return saved;
+      }
+
+      // Legacy server API path
       const token = getAuthSessionToken();
       const response = await fetch('/api/ratings/validate-and-save', {
         method: 'POST',
