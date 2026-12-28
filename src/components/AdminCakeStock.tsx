@@ -68,7 +68,7 @@ export function AdminCakeStock() {
       pending.current = null;
       setQuantity('');
       setReason('');
-      setNotice('Stock actualizado en Firestore.');
+      setNotice('Stock actualizado correctamente en Firestore.');
       window.dispatchEvent(new Event(CAKE_STOCK_CHANGED));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'No se pudo confirmar el ajuste.');

@@ -1,7 +1,8 @@
-import { collection, getDocs, limit, orderBy, query, dataRequest, usesDataApi } from '../firebase/gateway';
+import { collection, dataRequest, getDocs, limit, orderBy, query, usesDataApi } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { readPendingOperations } from './reservationOperationJournal';
 import { getLocalStorageStats } from './storageService';
+import { SLOT_CLEANUP_META_KEY } from './reservationService';
 import type { DatabaseBackupMetadata } from './backupService';
 
 export interface MaintenanceStatus {
@@ -15,34 +16,49 @@ export interface MaintenanceStatus {
 function readLocalSlotCleanupMeta(): MaintenanceStatus['slotCleanup'] {
   if (typeof localStorage === 'undefined') return null;
   try {
-    const raw = localStorage.getItem('espacios_last_slot_purge_meta_v1');
-    return raw ? JSON.parse(raw) : null;
+    const raw = localStorage.getItem(SLOT_CLEANUP_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.checkedAt === 'string') return parsed;
   } catch {
-    return null;
+    // ignore
   }
+  return null;
 }
 
-async function readClientMaintenanceStatus(): Promise<MaintenanceStatus> {
+async function readRemoteDiagnosticsFromClient(): Promise<MaintenanceStatus> {
   const db = getDb();
-  const [backupsSnap, logsSnap] = await Promise.all([
+  const [backupsRes, logsRes] = await Promise.allSettled([
     getDocs(query(collection(db, 'copias_seguridad'), orderBy('timestamp', 'desc'), limit(25))),
     getDocs(query(collection(db, 'maintenance_logs'), orderBy('timestamp', 'desc'), limit(25))),
   ]);
-  const backups = backupsSnap.docs.map(d => ({ ...(d.data() as DatabaseBackupMetadata), id: d.id }));
-  const logs = logsSnap.docs.map(d => {
-    const data = d.data() as Record<string, any>;
-    return {
-      id: d.id,
-      timestamp: String(data.timestamp || ''),
-      actor: String(data.actor || ''),
-      action: String(data.action || ''),
-      backupId: String(data.backupId || ''),
-    };
-  });
+
+  if (backupsRes.status === 'rejected' && logsRes.status === 'rejected') {
+    throw backupsRes.reason || new Error('No se pudo verificar la base de datos.');
+  }
+
+  const backups: DatabaseBackupMetadata[] =
+    backupsRes.status === 'fulfilled'
+      ? backupsRes.value.docs.map(d => ({ ...(d.data() as Record<string, any>), id: d.id } as DatabaseBackupMetadata))
+      : [];
+  const logs: MaintenanceStatus['logs'] =
+    logsRes.status === 'fulfilled'
+      ? logsRes.value.docs.map(d => {
+          const data = d.data() as Record<string, any>;
+          return {
+            id: d.id,
+            timestamp: String(data.timestamp || ''),
+            actor: String(data.actor || 'Sistema'),
+            action: String(data.action || ''),
+            backupId: String(data.backupId || ''),
+          };
+        })
+      : [];
+
   return {
     checkedAt: new Date().toISOString(),
     backups,
-    limited: false,
+    limited: backupsRes.status === 'rejected' || logsRes.status === 'rejected',
     slotCleanup: readLocalSlotCleanupMeta(),
     logs,
   };
@@ -52,16 +68,21 @@ export async function readSystemDiagnostics() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
+    const remotePromise = usesDataApi()
+      ? (dataRequest('/api/maintenance/status', {}, controller.signal) as Promise<MaintenanceStatus>)
+      : readRemoteDiagnosticsFromClient();
     const [remote, pending] = await Promise.allSettled([
-      usesDataApi()
-        ? (dataRequest('/api/maintenance/status', {}, controller.signal) as Promise<MaintenanceStatus>)
-        : readClientMaintenanceStatus(),
+      remotePromise,
       readPendingOperations(),
     ]);
-    return { remote: remote.status === 'fulfilled' ? remote.value : null,
+    return {
+      remote: remote.status === 'fulfilled' ? remote.value : null,
       remoteError: remote.status === 'rejected' ? remote.reason?.message || 'No se pudo verificar la base de datos.' : '',
       pendingCount: pending.status === 'fulfilled' ? pending.value.length : null,
       pendingError: pending.status === 'rejected' ? 'No se pudo verificar el registro de guardados pendientes.' : '',
-      storage: getLocalStorageStats() };
-  } finally { clearTimeout(timeout); }
+      storage: getLocalStorageStats(),
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }

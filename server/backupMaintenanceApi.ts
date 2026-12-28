@@ -10,61 +10,15 @@ export function registerBackupMaintenanceApi(app: Express, db: Firestore, sessio
   app.post('/api/maintenance/status', sessions.requireAuth, async (req, res) => {
     try {
       requireManager((req as any).user);
-      const rawLimit = req.body?.limit;
-      const pageSize =
-        rawLimit === undefined
-          ? 50
-          : Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100
-            ? rawLimit
-            : (() => {
-                throw new ApiFailure(400, 'Límite de copias no válido.');
-              })();
-      const rawCursor = req.body?.cursor;
-      let cursor: { timestamp: string; id: string } | null = null;
-      if (rawCursor !== undefined && rawCursor !== null) {
-        if (
-          typeof rawCursor !== 'object' ||
-          typeof rawCursor.timestamp !== 'string' ||
-          !rawCursor.timestamp ||
-          rawCursor.timestamp.length > 64 ||
-          typeof rawCursor.id !== 'string' ||
-          !/^[\w-]{1,180}$/.test(rawCursor.id)
-        ) {
-          throw new ApiFailure(400, 'Cursor de copias de seguridad no válido.');
-        }
-        cursor = { timestamp: rawCursor.timestamp, id: rawCursor.id };
-      }
-      let backupsQuery: any = db
-        .collection('copias_seguridad')
-        .select('timestamp', 'fecha', 'tipo', 'totalReservas', 'tamanoBytes', 'checksum', 'protected')
-        .orderBy('timestamp', 'desc');
-      if (typeof backupsQuery.orderBy === 'function') {
-        backupsQuery = backupsQuery.orderBy('__name__', 'desc');
-      }
-      if (cursor && typeof backupsQuery.startAfter === 'function') {
-        backupsQuery = backupsQuery.startAfter(cursor.timestamp, cursor.id);
-      }
       const [backups, logs] = await Promise.all([
-        backupsQuery.limit(pageSize + 1).get(),
+        db.collection('copias_seguridad').select('timestamp', 'fecha', 'tipo', 'totalReservas', 'tamanoBytes', 'checksum', 'protected')
+          .orderBy('timestamp', 'desc').limit(50).get(),
         db.collection('maintenance_logs').orderBy('timestamp', 'desc').limit(10).get(),
       ]);
-      const hasMore = backups.docs.length > pageSize;
-      const pageDocs = hasMore ? backups.docs.slice(0, pageSize) : backups.docs;
-      const lastDoc = pageDocs.at(-1);
-      const nextCursor =
-        hasMore && lastDoc
-          ? { timestamp: String(lastDoc.data()?.timestamp || ''), id: lastDoc.id }
-          : null;
-      res.set('Cache-Control', 'no-store').json({
-        success: true,
-        checkedAt: new Date().toISOString(),
+      res.set('Cache-Control', 'no-store').json({ success: true, checkedAt: new Date().toISOString(),
         slotCleanup: slotStatus?.() ?? null,
-        backups: pageDocs.map((doc: any) => ({ ...doc.data(), id: doc.id, storageStatus: 'firestore_confirmed' })),
-        limited: hasMore || pageDocs.length === pageSize,
-        hasMore,
-        nextCursor,
-        logs: logs.docs.map((doc: any) => ({ ...doc.data(), id: doc.id })),
-      });
+        backups: backups.docs.map(doc => ({ ...doc.data(), id: doc.id, storageStatus: 'firestore_confirmed' })),
+        limited: backups.size === 50, logs: logs.docs.map(doc => ({ ...doc.data(), id: doc.id })) });
     } catch (error) { apiError(res, error); }
   });
   for (const action of ['protect', 'delete'] as const) {

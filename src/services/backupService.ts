@@ -1042,21 +1042,6 @@ export async function restoreDatabaseFromBackup(
   }
 }
 
-const FIRESTORE_BATCH_LIMIT = 400;
-
-async function commitWriteBatchOps(
-  db: ReturnType<typeof getDb>,
-  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>,
-): Promise<void> {
-  for (let i = 0; i < ops.length; i += FIRESTORE_BATCH_LIMIT) {
-    const batch = writeBatch(db);
-    for (const op of ops.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
-      op(batch);
-    }
-    await batch.commit();
-  }
-}
-
 /**
  * Permanently deletes a backup record and its partitioned chunks.
  */
@@ -1070,17 +1055,19 @@ export async function deleteDatabaseBackup(backupId: string): Promise<boolean> {
     const db = getDb();
     const metadata = await getDoc(doc(db, BACKUP_COLLECTION, backupId));
     if (metadata.exists() && metadata.get('protected') === true) throw new Error('La copia está protegida y no puede eliminarse.');
-    // Batch chunk deletions + parent metadata deletion into <= 400-op writeBatches
+    // 1. Delete all chunk documents from subcollection 'partes'
     const partesRef = collection(db, BACKUP_COLLECTION, backupId, "partes");
     const partesSnap = await getDocs(partesRef);
-    const deleteOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
     if (!partesSnap.empty) {
-      partesSnap.docs.forEach((d) => {
-        deleteOps.push((batch) => batch.delete(d.ref));
-      });
+      for (let i = 0; i < partesSnap.docs.length; i += 4) {
+        await Promise.all(
+          partesSnap.docs.slice(i, i + 4).map((d) => deleteDoc(d.ref)),
+        );
+      }
     }
-    deleteOps.push((batch) => batch.delete(doc(db, BACKUP_COLLECTION, backupId)));
-    await commitWriteBatchOps(db, deleteOps);
+
+    // 2. Delete parent metadata document
+    await deleteDoc(doc(db, BACKUP_COLLECTION, backupId));
   } catch (err) {
     throw err;
   }
@@ -1139,14 +1126,20 @@ export async function setBackupProtection(backupId: string, protectedCopy: boole
     await dataRequest('/api/maintenance/backups/protect', { backupId, protected: protectedCopy });
   } else {
     const db = getDb();
+    const actor = getStoredAuthUser();
     const nowIso = new Date().toISOString();
-    const actor = getStoredAuthUser()?.username || getStoredAuthUser()?.name || 'admin';
+    const logId = `maint_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const batch = writeBatch(db);
-    batch.set(doc(db, BACKUP_COLLECTION, backupId), { protected: protectedCopy, updatedAt: nowIso }, { merge: true });
-    batch.set(doc(db, 'maintenance_logs', `maint_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`), {
+    batch.set(
+      doc(db, BACKUP_COLLECTION, backupId),
+      { protected: protectedCopy, updatedAt: nowIso },
+      { merge: true },
+    );
+    batch.set(doc(db, 'maintenance_logs', logId), {
+      id: logId,
       timestamp: nowIso,
-      actor,
-      action: protectedCopy ? 'BACKUP_PROTECT' : 'BACKUP_UNPROTECT',
+      actor: actor?.name || actor?.username || 'Administrador',
+      action: protectedCopy ? 'BACKUP_PROTECTED' : 'BACKUP_UNPROTECTED',
       backupId,
     });
     await batch.commit();
@@ -1156,33 +1149,23 @@ export async function setBackupProtection(backupId: string, protectedCopy: boole
 
 async function restoreBackupEntitiesLocally(data: DatabaseBackupData) {
   const db = getDb();
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const batch = writeBatch(db);
   for (const [id, value] of [
     ["espacios", data.espacios],
     ["tipos_prestamo", data.tiposPrestamo],
     ["tipos_actividad", data.tiposActividad],
-  ]) {
-    ops.push((batch) => batch.set(doc(db, "configuracion_sistema", id as string), { data: value }));
-  }
-  ops.push((batch) =>
-    batch.set(doc(db, "configuracion_sistema", "equipamiento"), {
-      items: data.equipamiento,
-    }),
-  );
+  ])
+    batch.set(doc(db, "configuracion_sistema", id as string), { data: value });
+  batch.set(doc(db, "configuracion_sistema", "equipamiento"), {
+    items: data.equipamiento,
+  });
   for (const [name, rows] of [
     ["calificaciones_espacios", data.calificaciones],
     ...(data.bloqueos ? [["bloqueos_espacios", data.bloqueos]] : []),
   ] as [string, any[]][]) {
     const old = await getDocs(collection(db, name));
-    const incomingIds = new Set(rows.map((r) => r.id));
-    old.docs.forEach((d) => {
-      if (!incomingIds.has(d.id)) {
-        ops.push((batch) => batch.delete(d.ref));
-      }
-    });
-    rows.forEach((r) => {
-      ops.push((batch) => batch.set(doc(db, name, r.id), r));
-    });
+    old.docs.forEach((d) => batch.delete(d.ref));
+    rows.forEach((r) => batch.set(doc(db, name, r.id), r));
   }
-  await commitWriteBatchOps(db, ops);
+  await batch.commit();
 }

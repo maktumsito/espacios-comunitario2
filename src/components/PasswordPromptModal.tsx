@@ -13,7 +13,6 @@ import {
   AlertCircle,
   X,
   ShieldCheck,
-  Loader2,
 } from 'lucide-react';
 
 interface PasswordPromptModalProps {
@@ -29,14 +28,14 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   onSuccess,
   actionDescription = 'editar o crear reservas'
 }) => {
-  const legacyServerAuth = usesDataApi();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [selectedAccount, setSelectedAccount] = useState<LoginAccount | null>(null);
+  const useServerLogin = usesDataApi();
   const [isLoading, setIsLoading] = useState(false);
   const pendingRef = useRef(false);
-  const accounts = useLoginAccounts(isOpen && legacyServerAuth);
+  const accounts = useLoginAccounts(isOpen && useServerLogin);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -47,14 +46,13 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!legacyServerAuth) return;
     if (!accounts.loading && selectedAccount && !accounts.users.some(user => user.username === selectedAccount.username)) {
       setSelectedAccount(null);
       setPassword('');
     }
-  }, [legacyServerAuth, accounts.loading, accounts.users, selectedAccount]);
+  }, [accounts.loading, accounts.users, selectedAccount]);
 
-  useEffect(() => { if (legacyServerAuth && selectedAccount) inputRef.current?.focus(); }, [legacyServerAuth, selectedAccount]);
+  useEffect(() => { if (selectedAccount) inputRef.current?.focus(); }, [selectedAccount]);
 
   if (!isOpen) return null;
 
@@ -72,25 +70,9 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
     inputRef.current?.focus();
   };
 
-  const handleGoogleVerify = async () => {
-    if (pendingRef.current) return;
-    setErrorMessage('');
-    pendingRef.current = true;
-    setIsLoading(true);
-    try {
-      const user = await authenticateWithGoogleFirebase();
-      onSuccess(user);
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'No se pudo validar tu cuenta de Google. Intenta nuevamente.');
-    } finally {
-      pendingRef.current = false;
-      setIsLoading(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pendingRef.current || !legacyServerAuth) return;
+    if (pendingRef.current) return;
     setErrorMessage('');
 
     if (!selectedAccount || accounts.loading) {
@@ -123,6 +105,22 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
     }
   };
 
+  const handleGoogleReauth = async () => {
+    if (pendingRef.current) return;
+    setErrorMessage('');
+    pendingRef.current = true;
+    setIsLoading(true);
+    try {
+      const user = await authenticateWithGoogleFirebase();
+      onSuccess(user);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'No se pudo confirmar tu cuenta de Google. Intenta nuevamente.');
+    } finally {
+      pendingRef.current = false;
+      setIsLoading(false);
+    }
+  };
+
   const close = () => { if (!pendingRef.current) onClose(); };
 
   const headerElement = (
@@ -133,7 +131,7 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
         </div>
         <div>
           <h3 className="font-bold text-base text-white">
-            Verificación Requerida
+            Clave de Edición Requerida
           </h3>
           <p className="text-xs text-slate-300">
             Para {actionDescription}
@@ -164,9 +162,9 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
       <div className="mb-4 p-3 rounded-xl bg-blue-50/80 border border-blue-200/80 text-blue-900 text-xs leading-relaxed flex items-start gap-2.5">
         <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
         <span>
-          {legacyServerAuth
+          {useServerLogin
             ? 'Selecciona tu usuario e ingresa tu contraseña personal para habilitar la edición.'
-            : 'Confirma tu identidad con tu cuenta de Google autorizada para habilitar esta acción.'}
+            : 'Confirma tu identidad con tu cuenta autorizada de Google para habilitar la edición.'}
         </span>
       </div>
 
@@ -177,7 +175,7 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
         </div>
       )}
 
-      {!legacyServerAuth ? (
+      {!useServerLogin ? (
         <div className="flex items-center justify-end space-x-2 pt-2">
           <button
             type="button"
@@ -190,12 +188,12 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
           <button
             id="btn-confirm-google"
             type="button"
-            onClick={handleGoogleVerify}
+            onClick={handleGoogleReauth}
             disabled={isLoading}
             className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-            <span>{isLoading ? 'Verificando...' : 'Confirmar con Google'}</span>
+            <span>{isLoading ? 'Verificando Google...' : 'Confirmar con Google'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       ) : (
@@ -260,6 +258,7 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
           </form>
         </>
       )}
+
     </BaseModal>
   );
 };

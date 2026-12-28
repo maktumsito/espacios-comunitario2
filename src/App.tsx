@@ -1,6 +1,7 @@
 import { useDraftNotice } from './hooks/useDraftNotice';
 import type { SuggestedReservationSlot } from './utils/conflictRecommender';
-import { isSupportedBrowserSessionToken } from './services/browserSession';
+import { isSupportedBrowserSessionToken, storeBrowserSessionToken } from './services/browserSession';
+import { usesDataApi } from './firebase/gateway';
 import { ReservationVisualsProvider } from './contexts/ReservationVisualsContext';
 import { NotificationPortal } from './components/common/NotificationPortal';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, useTransition, useDeferredValue } from 'react';
@@ -152,7 +153,10 @@ import {
   isCoordinatorOrAdmin,
   userCanCreateReservations,
   userCanEditReservations,
-  userCanDeleteReservations
+  userCanDeleteReservations,
+  resolveFirebaseAuthProfile,
+  saveAuthUser,
+  SESSION_DURATION_MS
 } from './services/authService';
 import { LoginScreen } from './components/LoginScreen';
 import { AppFooter } from './components/AppFooter';
@@ -187,66 +191,73 @@ export default function App() {
     }
     return stored;
   });
-  const isVitestRuntime = typeof process !== 'undefined' && Boolean((process as any)?.env?.VITEST);
-  const [firebaseAuthChecked, setFirebaseAuthChecked] = useState(() => isVitestRuntime || !getStoredAuthUser());
+  const [firebaseAuthChecked, setFirebaseAuthChecked] = useState<boolean>(() => usesDataApi());
 
   useEffect(() => {
-    if (isVitestRuntime || !currentUser) {
-      setFirebaseAuthChecked(true);
-      return;
-    }
-    let active = true;
+    if (usesDataApi()) return;
+    let cancelled = false;
     let unsubscribe: (() => void) | undefined;
+
     (async () => {
       try {
-        const [{ onIdTokenChanged }, { getFirebaseAuth }, { storeBrowserSessionToken }] = await Promise.all([
+        const [{ onIdTokenChanged }, { getFirebaseAuth }] = await Promise.all([
           import('firebase/auth'),
           import('./firebase/authClient'),
-          import('./services/browserSession'),
         ]);
-        const firebaseAuth = getFirebaseAuth();
-        if (typeof firebaseAuth.authStateReady === 'function') {
-          await firebaseAuth.authStateReady();
-        }
-        if (!active) return;
-        if (!firebaseAuth.currentUser) {
-          clearAuthUser();
-          setCurrentUser(null);
-          setSessionExpired(true);
-          setFirebaseAuthChecked(true);
-          return;
-        }
-        try {
-          const freshToken = await firebaseAuth.currentUser.getIdToken();
-          storeBrowserSessionToken(freshToken);
-        } catch {
-          // Non-fatal; Firestore SDK uses its own internal Firebase Auth token.
-        }
-        setFirebaseAuthChecked(true);
-        unsubscribe = onIdTokenChanged(firebaseAuth, async (fbUser) => {
-          if (!active) return;
-          if (!fbUser) {
-            clearAuthUser();
+        const auth = getFirebaseAuth();
+        await auth.authStateReady();
+        if (cancelled) return;
+
+        unsubscribe = onIdTokenChanged(auth, async (fbUser) => {
+          if (cancelled) return;
+          if (!fbUser || !fbUser.emailVerified || !fbUser.email) {
+            if (getStoredAuthUser()) {
+              clearAuthUser();
+            }
             setCurrentUser(null);
-            setSessionExpired(true);
+            setFirebaseAuthChecked(true);
             return;
           }
+
           try {
-            const refreshed = await fbUser.getIdToken();
-            storeBrowserSessionToken(refreshed);
-          } catch {
-            // ignore transient refresh failure
+            const token = await fbUser.getIdToken();
+            if (cancelled) return;
+            const stored = getStoredAuthUser();
+            const emailLower = fbUser.email.trim().toLowerCase();
+            if (stored && (stored.email?.toLowerCase() === emailLower || stored.username.toLowerCase() === emailLower)) {
+              try { storeBrowserSessionToken(token); } catch {}
+              setCurrentUser(stored);
+            } else {
+              const profile = await resolveFirebaseAuthProfile(emailLower, fbUser.displayName);
+              if (cancelled) return;
+              if (profile) {
+                saveAuthUser(profile, SESSION_DURATION_MS, {
+                  token,
+                  expiresAt: Date.now() + SESSION_DURATION_MS,
+                });
+                setCurrentUser(profile);
+              } else {
+                clearAuthUser();
+                setCurrentUser(null);
+              }
+            }
+          } catch (err) {
+            console.warn('Error sincronizando sesión de Firebase Auth:', err);
+          } finally {
+            if (!cancelled) setFirebaseAuthChecked(true);
           }
         });
-      } catch {
-        if (active) setFirebaseAuthChecked(true);
+      } catch (err) {
+        console.warn('No se pudo inicializar Firebase Auth:', err);
+        if (!cancelled) setFirebaseAuthChecked(true);
       }
     })();
+
     return () => {
-      active = false;
+      cancelled = true;
       unsubscribe?.();
     };
-  }, [Boolean(currentUser), isVitestRuntime]);
+  }, []);
 
   const isSessionReady = Boolean(currentUser) && firebaseAuthChecked;
   const [currentView, setCurrentView] = useState<ViewMode>(() => getInitialViewMode());
@@ -678,7 +689,7 @@ export default function App() {
   }, [navigateToView]);
 
   useKeyboardShortcuts({
-    enabled: isSessionReady,
+    enabled: Boolean(currentUser),
     onToggleCommandPalette: handleToggleCommandPalette,
     onOpenNewReservation: handleOpenNewReservationShortcut,
     onNavigateView: handleShortcutNavigateView,
@@ -1477,6 +1488,14 @@ export default function App() {
     pendingView !== currentView &&
     !isTargetLoaded(pendingView)
   );
+
+  if (!firebaseAuthChecked) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <PageLoadingSkeleton label="Verificando sesión..." />
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return <LoginScreen onLoginSuccess={handleAuthSuccess} sessionExpired={sessionExpired} sessionChanged={sessionChanged} />;

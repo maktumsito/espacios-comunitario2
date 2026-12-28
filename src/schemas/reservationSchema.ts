@@ -90,7 +90,6 @@ export const CommitmentLetterAttachmentSchema = z.object({
   uploadedAt: z.string().max(64),
   uploadedBy: z.string().max(200).optional(),
   notes: z.string().max(1000).optional(),
-  storedExternally: z.boolean().optional(),
 }).strip();
 
 /**

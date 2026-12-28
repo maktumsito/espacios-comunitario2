@@ -295,19 +295,7 @@ export async function commitTrusted(
           const existingBirthdayRows: Reservation[] = [];
           for (let i = 0; i < birthdayDates.length; i += 30) {
             const slice = birthdayDates.slice(i, i + 30);
-            let birthdayQuery: any = db.collection('reservas').where('fecha', 'in', slice);
-            if (typeof birthdayQuery.select === 'function') {
-              birthdayQuery = birthdayQuery.select(
-                'fecha',
-                'tipoActividad',
-                'estado',
-                'eliminada',
-                'espacio',
-                'horaInicio',
-                'horaFin',
-              );
-            }
-            const snap = await tx.get(birthdayQuery);
+            const snap = await tx.get(db.collection('reservas').where('fecha', 'in', slice));
             snap.docs.forEach((docSnap: any) => {
               existingBirthdayRows.push({ ...docSnap.data(), id: docSnap.id } as Reservation);
             });
@@ -362,20 +350,10 @@ export async function commitTrusted(
           findMaintenanceBlockConflicts(
             activeChangedOccupancy,
             // Long blocks starting before the reservation must still match.
-            // Filter to active blocks only (covered by composite index activo ASC, fechaFin ASC).
-            (await tx.get(
-              db
-                .collection("bloqueos_espacios")
-                .where("activo", "==", true)
-                .where(
-                  "fechaFin",
-                  ">=",
-                  activeChangedOccupancy.reduce(
-                    (date, r) => (r.fecha < date ? r.fecha : date),
-                    activeChangedOccupancy[0].fecha,
-                  ),
-                ),
-            )).docs.map((d: any) => ({ ...d.data(), id: d.id })),
+            // A single range field avoids the extra index-range read category.
+            (await tx.get(db.collection("bloqueos_espacios").where(
+              "fechaFin", ">=", activeChangedOccupancy.reduce((date, r) => r.fecha < date ? r.fecha : date, activeChangedOccupancy[0].fecha),
+            ))).docs.map((d: any) => ({ ...d.data(), id: d.id })),
           ).length
         )
           throw new ApiFailure(
@@ -397,23 +375,7 @@ export async function commitTrusted(
               throw new ApiFailure(400, 'La distribución solo puede modificar las ocurrencias seleccionadas, conservando la serie.');
           }
           const previousDay = new Date(Date.parse(`${options.distributionDate}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-          let agendaQuery: any = db.collection('reservas').where('fecha', '>=', previousDay).where('fecha', '<=', options.distributionDate);
-          if (typeof agendaQuery.select === 'function') {
-            agendaQuery = agendaQuery.select(
-              'fecha',
-              'horaInicio',
-              'horaFin',
-              'espacio',
-              'estado',
-              'eliminada',
-              'terminaDiaSiguiente',
-              'tipoActividad',
-              'tipoPrestamo',
-              'responsable',
-              'descripcion',
-            );
-          }
-          const agenda = await tx.get(agendaQuery);
+          const agenda = await tx.get(db.collection('reservas').where('fecha', '>=', previousDay).where('fecha', '<=', options.distributionDate));
           if (findReservationConflicts(active, agenda.docs.map((doc: any) => ({ ...doc.data(), id: doc.id })), { excludeReservationIds: new Set(chunk), allowCandidateSelfConflicts: false }).length)
             throw new ApiFailure(409, 'Conflicto en la agenda actual. Recalcula la distribución.');
         }

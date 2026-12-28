@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDoc, getDocs, limit, query, setDoc, where, usesDataApi } from '../firebase/gateway';
+import { collection, doc, getDoc, getDocs, query, setDoc, usesDataApi, where } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
+import type { Reservation } from '../types';
 import { gmailServerRequest } from '../services/gmailConnectionClient';
 import {
   IMPORTANT_EMAIL_FIELDS,
@@ -13,13 +14,13 @@ import {
   type ImportantEmailField,
   type ImportantEmailState,
 } from '../utils/importantReservationsEmail';
-import type { Reservation } from '../types';
+
+const IMPORTANT_EMAIL_CONFIG_DOC = 'important_reservations_email';
+const IMPORTANT_EMAIL_STATE_DOC = 'important_reservations_email_state';
 
 type Preview = ReturnType<typeof buildImportantReservationsEmail>;
 const inputClass = 'rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white w-full';
 const buttonClass = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
-const CONFIG_DOC_ID = 'important_reservations_email';
-const STATE_DOC_ID = 'important_reservations_email_state';
 
 export function ImportantReservationsEmailConfig() {
   const [config, setConfig] = useState<ImportantEmailConfig>(defaultImportantEmailConfig);
@@ -34,7 +35,7 @@ export function ImportantReservationsEmailConfig() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    const loadConfig = async () => {
       if (usesDataApi()) {
         const data = await gmailServerRequest('important-reservations/config');
         if (!active) return;
@@ -46,21 +47,25 @@ export function ImportantReservationsEmailConfig() {
         setLoaded(true);
         return;
       }
+
       const db = getDb();
       const [cfgSnap, stateSnap] = await Promise.all([
-        getDoc(doc(db, 'configuracion_sistema', CONFIG_DOC_ID)),
-        getDoc(doc(db, 'configuracion_sistema', STATE_DOC_ID)),
+        getDoc(doc(db, 'configuracion_sistema', IMPORTANT_EMAIL_CONFIG_DOC)),
+        getDoc(doc(db, 'configuracion_sistema', IMPORTANT_EMAIL_STATE_DOC)),
       ]);
       if (!active) return;
-      const rawConfig = cfgSnap.exists() ? (cfgSnap.data() as any)?.data : undefined;
-      const parsed = rawConfig ? importantEmailConfigSchema.parse(rawConfig) : defaultImportantEmailConfig();
-      const rawState = stateSnap.exists() ? (stateSnap.data() as any)?.data : {};
-      setConfig(parsed);
-      setRecipients(parsed.recipients.join(', '));
+      const rawCfg = cfgSnap.exists() ? (cfgSnap.data() as any)?.data ?? cfgSnap.data() : undefined;
+      const parsedResult = rawCfg ? importantEmailConfigSchema.safeParse(rawCfg) : null;
+      const resolved = parsedResult?.success ? parsedResult.data : defaultImportantEmailConfig();
+      const rawState = stateSnap.exists() ? (stateSnap.data() as any)?.data ?? stateSnap.data() : {};
+      setConfig(resolved);
+      setRecipients(resolved.recipients.join(', '));
       setState(rawState || {});
-      setMigrationNotice(rawConfig ? (importantEmailMigrationNotice(rawConfig) || '') : '');
+      setMigrationNotice(importantEmailMigrationNotice(rawCfg) || '');
       setLoaded(true);
-    })().catch(err => {
+    };
+
+    loadConfig().catch(err => {
       if (active) setError(err instanceof Error ? err.message : 'No se pudo cargar la configuración.');
     });
     return () => { active = false; };
@@ -86,9 +91,13 @@ export function ImportantReservationsEmailConfig() {
         const data = await gmailServerRequest(`important-reservations/${action}`, parsed.data);
         if (action === 'preview') setPreview(data);
         else { setMigrationNotice(''); setConfig(data.config); setRecipients(data.config.recipients.join(', ')); setNotice('Configuración de importantes guardada.'); }
-      } else if (action === 'config') {
-        await setDoc(doc(getDb(), 'configuracion_sistema', CONFIG_DOC_ID), {
-          id: CONFIG_DOC_ID,
+        return;
+      }
+
+      const db = getDb();
+      if (action === 'config') {
+        await setDoc(doc(db, 'configuracion_sistema', IMPORTANT_EMAIL_CONFIG_DOC), {
+          id: IMPORTANT_EMAIL_CONFIG_DOC,
           data: parsed.data,
           updatedAt: new Date().toISOString(),
         });
@@ -99,9 +108,9 @@ export function ImportantReservationsEmailConfig() {
       } else {
         const range = resolveImportantEmailRange(parsed.data);
         const snap = await getDocs(
-          query(collection(getDb(), 'reservas'), where('fecha', '>=', range.from), where('fecha', '<=', range.to), limit(1000))
+          query(collection(db, 'reservas'), where('fecha', '>=', range.from), where('fecha', '<=', range.to)),
         );
-        const rows = snap.docs.map(d => ({ ...(d.data() as Reservation), id: d.id }));
+        const rows = snap.docs.map(d => ({ ...(d.data() as Record<string, any>), id: d.id } as Reservation));
         setPreview(buildImportantReservationsEmail(parsed.data, rows));
       }
     } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo procesar la solicitud.'); }

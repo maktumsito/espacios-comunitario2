@@ -1,7 +1,9 @@
-import { collection, doc, getDoc, getDocs, limit, query, where, dataRequest, usesDataApi } from '../firebase/gateway';
+import { collection, dataRequest, doc, getDoc, getDocs, query, usesDataApi, where } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
-import type { DistributionSnapshot, DistributionProposal, Reservation, SpaceBlock, SpaceInfo, EquipmentItem } from '../types';
-import { commitReservationChanges } from './reservationService';
+import type { DistributionSnapshot, DistributionProposal, EquipmentItem, Reservation, SpaceBlock, SpaceInfo } from '../types';
+import { commitReservationChanges, normalizeReservationFromFirestore } from './reservationService';
+import { getStoredSpaces } from './adminConfigService';
+import { getStoredEquipment } from './equipmentService';
 import { validateReservationWithZod } from '../schemas/reservationSchema';
 import { prepareReservation } from './reservationWriter';
 
@@ -15,31 +17,42 @@ export async function loadDistributionSnapshot(fecha: string, signal?: AbortSign
     return response.snapshot;
   }
 
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const db = getDb();
   const endDate = fechaFin && fechaFin >= fecha ? fechaFin : fecha;
+  const reservationsQuery = endDate > fecha
+    ? query(collection(db, 'reservas'), where('fecha', '>=', fecha), where('fecha', '<=', endDate))
+    : query(collection(db, 'reservas'), where('fecha', '==', fecha));
+  const blocksQuery = query(collection(db, 'bloqueos_espacios'), where('activo', '==', true));
+
   const [resSnap, blocksSnap, spacesSnap, equipmentSnap] = await Promise.all([
-    getDocs(query(collection(db, 'reservas'), where('fecha', '>=', fecha), where('fecha', '<=', endDate), limit(1000))),
-    getDocs(query(collection(db, 'bloqueos_espacios'), where('activo', '==', true), limit(500))),
+    getDocs(reservationsQuery),
+    getDocs(blocksQuery),
     getDoc(doc(db, 'configuracion_sistema', 'espacios')),
     getDoc(doc(db, 'configuracion_sistema', 'equipamiento')),
   ]);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-  const reservations = resSnap.docs.map(d => ({ ...(d.data() as Reservation), id: d.id }));
-  const blocks = blocksSnap.docs
-    .map(d => ({ ...(d.data() as SpaceBlock), id: d.id }))
-    .filter(b => b.activo !== false && b.fechaFin >= fecha && b.fechaInicio <= endDate);
-  const spacesData = spacesSnap.exists() ? (spacesSnap.data() as any)?.data : [];
-  const equipmentData = equipmentSnap.exists() ? ((equipmentSnap.data() as any)?.items || (equipmentSnap.data() as any)?.data) : [];
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  const reservations: Reservation[] = resSnap.docs.map(d =>
+    normalizeReservationFromFirestore(d.id, d.data() as Record<string, any>),
+  );
+  const blocks: SpaceBlock[] = blocksSnap.docs
+    .map(d => ({ ...(d.data() as Record<string, any>), id: d.id } as SpaceBlock))
+    .filter(b => b.activo !== false && b.fechaInicio <= endDate && b.fechaFin >= fecha);
+  const rawSpaces = spacesSnap.exists() ? (spacesSnap.data() as any)?.data : null;
+  const spaces: SpaceInfo[] = Array.isArray(rawSpaces) ? rawSpaces : getStoredSpaces();
+  const rawEquipment = equipmentSnap.exists() ? ((equipmentSnap.data() as any)?.items || (equipmentSnap.data() as any)?.data) : null;
+  const equipment: EquipmentItem[] = Array.isArray(rawEquipment) ? rawEquipment : getStoredEquipment();
 
   return {
     fecha,
     loadedAt: new Date().toISOString(),
     reservations,
     blocks,
-    spaces: Array.isArray(spacesData) ? (spacesData as SpaceInfo[]) : [],
-    equipment: Array.isArray(equipmentData) ? (equipmentData as EquipmentItem[]) : [],
+    spaces,
+    equipment,
   };
 }
 

@@ -4,7 +4,6 @@ import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
 import {
   collection,
   doc,
-  documentId,
   query,
   orderBy,
   limit,
@@ -43,7 +42,7 @@ let inMemoryAuditLogs: AuditChangeLogEntry[] | null = null;
 let hydration: Promise<void> | null = null;
 let restoreInFlight = false;
 const AUDIT_PAGE_SIZE = 100;
-let auditPageCursor: { timestamp: string; id: string } | null = null;
+let auditPageCursor: any = null;
 let auditHasMore = false;
 let auditPageLoading: Promise<AuditChangeLogEntry[]> | null = null;
 
@@ -53,21 +52,9 @@ export async function loadMoreAuditLogs(): Promise<AuditChangeLogEntry[]> {
   if (!auditHasMore || !auditPageCursor) return [];
   if (auditPageLoading) return auditPageLoading;
   auditPageLoading = (async () => {
-    const snapshot = await getDocs(
-      query(
-        collection(getDb(), AUDIT_COLLECTION_NAME),
-        orderBy('timestamp', 'desc'),
-        orderBy(documentId(), 'desc'),
-        startAfter(auditPageCursor.timestamp, auditPageCursor.id),
-        limit(AUDIT_PAGE_SIZE),
-      ),
-    );
+    const snapshot = await getDocs(query(collection(getDb(), AUDIT_COLLECTION_NAME), orderBy('timestamp', 'desc'), startAfter(auditPageCursor), limit(AUDIT_PAGE_SIZE)));
     auditHasMore = snapshot.size === AUDIT_PAGE_SIZE;
-    if (snapshot.docs.length) {
-      const lastDoc = snapshot.docs[snapshot.docs.length - 1];
-      const lastData = (typeof lastDoc.data === 'function' ? lastDoc.data() : undefined) as AuditChangeLogEntry | undefined;
-      auditPageCursor = { timestamp: String(lastData?.timestamp || ''), id: lastDoc.id };
-    }
+    if (snapshot.docs.length) auditPageCursor = snapshot.docs[snapshot.docs.length - 1];
     const page = snapshot.docs.map(docSnap => ({ ...(docSnap.data() as AuditChangeLogEntry), id: docSnap.id }));
     const merged = mergeAuditHistory(getAuditHistory(), page);
     saveAuditHistory(merged);
@@ -352,7 +339,7 @@ export function subscribeToAuditLogs(
     const db = getDb();
     const auditCol = collection(db, AUDIT_COLLECTION_NAME);
     // Load the newest page first; the modal can fetch older pages as needed.
-    const q = query(auditCol, orderBy('timestamp', 'desc'), orderBy(documentId(), 'desc'), limit(AUDIT_PAGE_SIZE));
+    const q = query(auditCol, orderBy('timestamp', 'desc'), limit(AUDIT_PAGE_SIZE));
 
     const unsubscribe = onSnapshot(
       q,
@@ -360,11 +347,7 @@ export function subscribeToAuditLogs(
         if (!snapshot.empty) {
           const snapshotDocs = snapshot.docs || [];
           auditHasMore = snapshot.size === AUDIT_PAGE_SIZE;
-          const lastDoc = snapshotDocs[snapshotDocs.length - 1];
-          const lastData = (lastDoc && typeof lastDoc.data === 'function' ? lastDoc.data() : undefined) as AuditChangeLogEntry | undefined;
-          auditPageCursor = lastDoc
-            ? { timestamp: String(lastData?.timestamp || ''), id: lastDoc.id }
-            : null;
+          auditPageCursor = snapshotDocs[snapshotDocs.length - 1] || null;
           const list: AuditChangeLogEntry[] = [];
           snapshot.forEach((docSnap) => {
             list.push({

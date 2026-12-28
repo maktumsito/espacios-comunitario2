@@ -38,6 +38,7 @@ import {
   deleteUserAccount,
   resetUsersToDefault,
   subscribeToUsers,
+  syncAuthDirectoryFromUsers,
   isCoordinatorOrAdmin
 } from '../services/authService';
 
@@ -103,19 +104,25 @@ export function useAdminConfig(
   const [equipment, setEquipment] = useState<EquipmentItem[]>(() => getStoredEquipment());
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>(() => getAllAuthorizedUsers());
 
-  // Subscribe to Users from Firestore only for Administrators and Coordinators
-  const canReadUsersDirectory = Boolean(enabled && currentUser && isCoordinatorOrAdmin(currentUser));
+  const canReadUsers = isCoordinatorOrAdmin(currentUser);
+  const authDirSyncedRef = useRef(false);
+
+  // Subscribe to Users from Firestore across all devices (Coordinators/Admins only)
   useEffect(() => {
-    if (!canReadUsersDirectory) return;
-    const unsubUsers = subscribeToUsers((data) => {
+    if (!enabled || !canReadUsers) return;
+    const unsubUsers = subscribeToUsers((data, isLive) => {
       setUserAccounts(data);
+      if (isLive && !authDirSyncedRef.current && data.length > 0) {
+        authDirSyncedRef.current = true;
+        void syncAuthDirectoryFromUsers(data);
+      }
     });
     return () => {
       if (typeof unsubUsers === 'function') {
         unsubUsers();
       }
     };
-  }, [canReadUsersDirectory]);
+  }, [enabled, canReadUsers]);
 
   // Subscribe to Admin Configuration from Firestore (Spaces, Loans, Activities)
   useEffect(() => {

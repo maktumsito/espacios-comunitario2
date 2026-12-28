@@ -165,26 +165,6 @@ function reference(db: Firestore, body: any, user: any): any {
       if (!Number.isInteger(c.count) || c.count < 1 || c.count > 10000)
         throw new ApiFailure(400, "Límite no válido.");
       query = query.limit(c.count);
-    } else if (c.type === "startAfter") {
-      if (
-        !Array.isArray(c.values) ||
-        c.values.length < 1 ||
-        c.values.length > 6 ||
-        c.values.some(
-          (v: unknown) =>
-            !(
-              (typeof v === "string" && v.length <= 512) ||
-              (typeof v === "number" && Number.isFinite(v)) ||
-              typeof v === "boolean"
-            ),
-        )
-      ) {
-        throw new ApiFailure(400, "Cursor de paginación no válido.");
-      }
-      if (typeof query.startAfter !== "function") {
-        throw new ApiFailure(400, "Paginación por cursor no disponible en esta consulta.");
-      }
-      query = query.startAfter(...c.values);
     } else throw new ApiFailure(400, "Restricción no soportada.");
   }
   return query;
@@ -211,45 +191,6 @@ function records(snapshot: any, path: string, light = false) {
         },
       ]
     : snapshot.docs.map((d: any) => ({ id: d.id, data: sanitize(d.data()) }));
-}
-async function hydrateExternalReservationAttachments(db: Firestore, docs: any[]) {
-  const targets = docs.filter(
-    (entry) =>
-      entry?.id &&
-      entry?.data?.cartaCompromisoAdjunta?.storedExternally === true &&
-      !entry.data.cartaCompromisoAdjunta.dataUrl,
-  );
-  if (!targets.length) return docs;
-  const attachmentById = new Map<string, string>();
-  for (let i = 0; i < targets.length; i += 100) {
-    const slice = targets.slice(i, i + 100);
-    const refs = slice.map((entry) => db.doc(`reservas/${entry.id}/adjuntos/carta_compromiso`));
-    const snaps = typeof db.getAll === "function"
-      ? await db.getAll(...refs)
-      : await Promise.all(refs.map((r) => r.get()));
-    slice.forEach((entry, idx) => {
-      const snap = snaps[idx];
-      const dataUrl = snap?.exists ? snap.data()?.dataUrl : undefined;
-      if (typeof dataUrl === "string" && dataUrl) {
-        attachmentById.set(entry.id, dataUrl);
-      }
-    });
-  }
-  if (!attachmentById.size) return docs;
-  return docs.map((entry) => {
-    const dataUrl = attachmentById.get(entry?.id);
-    if (!dataUrl || !entry?.data?.cartaCompromisoAdjunta) return entry;
-    return {
-      ...entry,
-      data: {
-        ...entry.data,
-        cartaCompromisoAdjunta: {
-          ...entry.data.cartaCompromisoAdjunta,
-          dataUrl,
-        },
-      },
-    };
-  });
 }
 function projectUserDocsForCaller(docs: any[], path: string, user: any) {
   if (!path.startsWith("usuarios_sistema") || manager(user)) return docs;
@@ -472,7 +413,7 @@ export function registerDataApi(
     path: string;
     kind: string;
     light: boolean;
-    dateRange: { start: string; end: string | null; limit?: number } | null;
+    dateRange: { start: string; end: string | null } | null;
     readySettled: boolean;
     docs: any[];
     docsByteSize: number;
@@ -487,19 +428,15 @@ export function registerDataApi(
     failReady?: (error: any) => void;
   };
   const views = new Map<string, ActiveViewEntry>();
-  const parseReservasLightDateRange = (constraints: unknown): { start: string; end: string | null; limit?: number } | null => {
+  const parseReservasLightDateRange = (constraints: unknown): { start: string; end: string | null } | null => {
     if (!constraints) return { start: '', end: null };
     if (!Array.isArray(constraints)) return null;
-    const range: { start: string | null; end: string | null; limit?: number } = { start: null, end: null };
+    const range: { start: string | null; end: string | null } = { start: null, end: null };
     for (const raw of constraints) {
-      const c = raw as { type?: string; field?: string; op?: string; direction?: string; value?: unknown; count?: unknown } | undefined;
+      const c = raw as { type?: string; field?: string; op?: string; direction?: string; value?: unknown } | undefined;
       if (!c) return null;
       if (c.type === 'orderBy') {
         if (c.field !== 'fecha' || (c.direction && c.direction !== 'asc')) return null;
-        continue;
-      }
-      if (c.type === 'limit' && typeof c.count === 'number' && Number.isInteger(c.count) && c.count > 0) {
-        range.limit = range.limit === undefined ? c.count : Math.min(range.limit, c.count);
         continue;
       }
       if (c.type === 'where' && c.field === 'fecha') {
@@ -516,7 +453,7 @@ export function registerDataApi(
       return null;
     }
     if (range.start !== null && range.end !== null && range.end < range.start) return null;
-    return { start: range.start ?? '', end: range.end, ...(range.limit !== undefined ? { limit: range.limit } : {}) };
+    return { start: range.start ?? '', end: range.end };
   };
   const disposeView = (key: string, view: { stop: () => void; failReady?: (error: any) => void }, reason?: any) => {
     if (views.get(key) !== view) return;
@@ -543,19 +480,7 @@ export function registerDataApi(
       }
       const ref = reference(db, req.body, user);
       const snapshot = await ref.get();
-      const isLightReservas =
-        req.body?.light === true &&
-        req.body?.path === "reservas" &&
-        req.body?.kind === "query";
-      let docs = records(snapshot, req.body.path, isLightReservas);
-      if (
-        !isLightReservas &&
-        typeof req.body?.path === "string" &&
-        (req.body.path === "reservas" || req.body.path.startsWith("reservas/"))
-      ) {
-        docs = await hydrateExternalReservationAttachments(db, docs);
-      }
-      docs = projectUserDocsForCaller(docs, req.body.path, user);
+      const docs = projectUserDocsForCaller(records(snapshot, req.body.path), req.body.path, user);
       const content = Buffer.from(
         JSON.stringify({ success: true, docs }),
       );
@@ -593,7 +518,6 @@ export function registerDataApi(
             candidate.readySettled &&
             candidate.version &&
             candidate.dateRange &&
-            (candidate.dateRange.limit === undefined || candidate.docs.length < candidate.dateRange.limit) &&
             candidate.dateRange.start <= targetRange.start &&
             (candidate.dateRange.end === null ||
               (targetRange.end !== null && candidate.dateRange.end >= targetRange.end))
@@ -614,7 +538,7 @@ export function registerDataApi(
           if (body.version === sliceVersion) {
             return { view: supersetView, isSlice: true, message: { version: sliceVersion, unchanged: true } };
           }
-          const sortedSlice = supersetView.docs
+          const slicedDocs = supersetView.docs
             .filter((doc: any) => {
               const fecha = doc?.data?.fecha;
               return (
@@ -630,7 +554,6 @@ export function registerDataApi(
               if (fa !== fb) return fa < fb ? -1 : 1;
               return 0;
             });
-          const slicedDocs = targetRange.limit !== undefined ? sortedSlice.slice(0, targetRange.limit) : sortedSlice;
           return {
             view: supersetView,
             isSlice: true,
@@ -1298,52 +1221,14 @@ export function registerDataApi(
     sessions.requireAuth,
     wrap(async (req, res) => {
       requireManager((req as any).user);
-      const rawLimit = req.body?.limit;
-      const pageSize =
-        rawLimit === undefined
-          ? 200
-          : Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 200
-            ? rawLimit
-            : (() => {
-                throw new ApiFailure(400, "Límite de registros de seguridad no válido.");
-              })();
-      const rawCursor = req.body?.cursor;
-      let cursor: { timestamp: string; id: string } | null = null;
-      if (rawCursor !== undefined && rawCursor !== null) {
-        if (
-          typeof rawCursor !== "object" ||
-          typeof rawCursor.timestamp !== "string" ||
-          !rawCursor.timestamp ||
-          rawCursor.timestamp.length > 64 ||
-          typeof rawCursor.id !== "string" ||
-          !/^[\w-]{1,180}$/.test(rawCursor.id)
-        ) {
-          throw new ApiFailure(400, "Cursor de registros de seguridad no válido.");
-        }
-        cursor = { timestamp: rawCursor.timestamp, id: rawCursor.id };
-      }
-      let q: any = db
+      const snapshot = await db
         .collection("security_audit_logs")
-        .orderBy("timestamp", "desc");
-      if (typeof q.orderBy === "function") {
-        q = q.orderBy("__name__", "desc");
-      }
-      if (cursor && typeof q.startAfter === "function") {
-        q = q.startAfter(cursor.timestamp, cursor.id);
-      }
-      const snapshot = await q.limit(pageSize + 1).get();
-      const hasMore = snapshot.docs.length > pageSize;
-      const pageDocs = hasMore ? snapshot.docs.slice(0, pageSize) : snapshot.docs;
-      const lastDoc = pageDocs.at(-1);
-      const nextCursor =
-        hasMore && lastDoc
-          ? { timestamp: String(lastDoc.data()?.timestamp || ""), id: lastDoc.id }
-          : null;
+        .orderBy("timestamp", "desc")
+        .limit(200)
+        .get();
       res.set("Cache-Control", "no-store").json({
         success: true,
-        logs: pageDocs.map((d: any) => ({ ...d.data(), id: d.id })),
-        hasMore,
-        nextCursor,
+        logs: snapshot.docs.map((d) => ({ ...d.data(), id: d.id })),
       });
     }),
   );

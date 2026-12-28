@@ -18,16 +18,6 @@ export async function persistAuditEntry(entry: AuditChangeLogEntry): Promise<voi
   const { previousState, newState, ...metadata } = cleaned;
   const parts = splitBackupPayload(JSON.stringify({ previousState, newState }));
   // Bound total request bytes, including large attachments.
-  // When all parts fit in a single batch (<= 8), commit parts + manifest atomically.
-  if (parts.length <= 8) {
-    const batch = writeBatch(db);
-    parts.forEach((payload, index) => {
-      batch.set(doc(db, 'audit_logs', entry.id, 'partes', String(index)), { index, payload });
-    });
-    batch.set(ref, { ...metadata, snapshotParts: parts.length });
-    await batch.commit();
-    return;
-  }
   for (let start = 0; start < parts.length; start += 8) {
     const batch = writeBatch(db);
     parts.slice(start, start + 8).forEach((payload, offset) => {

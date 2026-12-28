@@ -62,6 +62,7 @@ const TIMEZONE = 'America/Santiago';
 
 const serverFirestoreEnabled = isServerFirestoreEnabled();
 
+// Privileged database access is only active in emulator/server-managed environments.
 function getServerDb(): Firestore | null {
   if (!serverFirestoreEnabled) return null;
   try { return getServerDatabase() as unknown as Firestore; }
@@ -77,7 +78,7 @@ const securityAudit = new SecurityAuditLogger(
     : null
 );
 
-let memoryGmailCredentials: string | null = null;
+let inMemoryGmailCredentials: string | null = null;
 const gmailConnection = new GmailConnection({
   clientId: process.env.GMAIL_OAUTH_CLIENT_ID,
   clientSecret: process.env.GMAIL_OAUTH_CLIENT_SECRET,
@@ -88,14 +89,14 @@ const gmailConnection = new GmailConnection({
   store: {
     async read() {
       const db = getServerDb();
-      if (!db) return memoryGmailCredentials;
+      if (!db) return inMemoryGmailCredentials;
       const snap = await getDocFromServer(doc(db, 'configuracion_sistema', 'gmail_oauth_credentials'));
       return snap.exists() ? snap.data().encrypted || null : null;
     },
     async write(encrypted) {
       const db = getServerDb();
       if (!db) {
-        memoryGmailCredentials = encrypted;
+        inMemoryGmailCredentials = encrypted;
         return;
       }
       await setDoc(doc(db, 'configuracion_sistema', 'gmail_oauth_credentials'), { encrypted, updatedAt: new Date().toISOString() });
@@ -791,56 +792,53 @@ async function startServer() {
     return true;
   }
 
+  // IAM-free Firebase ID token verification for Starter Tier stateless routes.
   const requireFirebaseTokenAuth: express.RequestHandler = async (req, res, next) => {
-    const header = req.get('authorization') || '';
-    const token = header.replace(/^Bearer\s+/i, '').trim();
-    if (!token) {
-      res.status(401).json({ success: false, error: 'Inicia sesión con tu cuenta de Google para continuar.' });
+    const authHeader = req.headers.authorization || '';
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match) {
+      res.status(401).json({ success: false, error: 'Inicia sesión para continuar.' });
       return;
     }
     try {
-      const identity = await serverAuth().verifyIdToken(token);
-      if (identity.email_verified !== true || !identity.email) {
-        res.status(403).json({ success: false, error: 'Se requiere una cuenta con correo verificado.' });
+      const decoded = await serverAuth().verifyIdToken(match[1].trim());
+      if (!decoded.email || decoded.email_verified !== true) {
+        res.status(403).json({ success: false, error: 'Tu cuenta requiere correo verificado.' });
         return;
       }
-      const email = identity.email.trim().toLowerCase();
-      const isBootstrapAdmin = email === 'cristianshute@gmail.com';
+      const email = decoded.email.toLowerCase();
       (req as any).user = {
+        uid: decoded.uid,
         username: email,
-        name: identity.name || email,
-        email,
-        role: isBootstrapAdmin ? 'Administrador' : 'Usuario',
         u: email,
-        r: isBootstrapAdmin ? 'Administrador' : 'Usuario',
-        isMasterAdmin: isBootstrapAdmin,
-        canCreateReservations: true,
-        canEditReservations: true,
-        canDeleteReservations: isBootstrapAdmin,
+        name: decoded.name || email,
+        role: email === 'cristianshute@gmail.com' ? 'Administrador' : 'Coordinador',
       };
       next();
     } catch {
-      res.status(401).json({ success: false, error: 'Sesión de Firebase no válida o vencida. Inicia sesión nuevamente.' });
+      res.status(401).json({ success: false, error: 'Sesión expirada o inválida. Vuelve a iniciar sesión.' });
     }
   };
 
   let stopDataApi: (() => void) | undefined;
-  const requireAuth: express.RequestHandler = serverFirestoreEnabled
-    ? appSessions.requireAuth
-    : requireFirebaseTokenAuth;
-
+  if (serverFirestoreEnabled) {
+    // Only server-issued, signed sessions can authorize Admin-SDK API requests.
+    appSessions.register(app, async () => {
+      const snapshot = await getServerDatabase().collection('usuarios_sistema')
+        .select('username', 'name', 'role', 'initials', 'avatarColor').get();
+      return snapshot.docs.map(doc => doc.data() as UserAccount);
+    });
+    stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
+    registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
+    registerRequestAiApi(app, appSessions);
+    registerBackupApi(app, getServerDatabase(), appSessions, securityAudit);
+    registerBackupMaintenanceApi(app, getServerDatabase(), appSessions, () => purgeExpiredSlotsServer.status());
+  } else {
+    registerRequestAiApi(app, { requireAuth: requireFirebaseTokenAuth } as unknown as AppSessions);
+  }
+  const requireAuth = serverFirestoreEnabled ? appSessions.requireAuth : requireFirebaseTokenAuth;
   const requireManagerMiddleware: express.RequestHandler = (req, res, next) => {
     const user = (req as any).user;
-    if (!serverFirestoreEnabled) {
-      // On Starter Tier, client-side RBAC + firestore.rules enforce collection roles;
-      // stateless Express routes require a cryptographically verified Firebase ID token.
-      if (!user?.email) {
-        res.status(401).json({ success: false, error: 'Inicia sesión nuevamente.' });
-        return;
-      }
-      next();
-      return;
-    }
     if (!user || !manager(user)) {
       void securityAudit.log({
         eventType: 'ACCESS_DENIED',
@@ -856,20 +854,6 @@ async function startServer() {
     }
     next();
   };
-
-  if (serverFirestoreEnabled) {
-    appSessions.register(app, async () => {
-      const snapshot = await getServerDatabase().collection('usuarios_sistema')
-        .select('username', 'name', 'role', 'initials', 'avatarColor').get();
-      return snapshot.docs.map(doc => doc.data() as UserAccount);
-    });
-    stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
-    registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
-    registerBackupApi(app, getServerDatabase(), appSessions, securityAudit);
-    registerBackupMaintenanceApi(app, getServerDatabase(), appSessions, () => purgeExpiredSlotsServer.status());
-  }
-
-  registerRequestAiApi(app, { requireAuth } as AppSessions);
   if (!localTestMode) gmailConnection.register(app, (req, res, next) => {
     void requireAuth(req, res, () => requireManagerMiddleware(req, res, next));
   }, requireAuth);
@@ -965,7 +949,7 @@ async function startServer() {
   });
 
   if (serverFirestoreEnabled) {
-    // Trigger scheduled automated dispatch manually / on-demand (emulator/server-db mode only)
+    // Trigger scheduled automated dispatch manually / on-demand
     registerImportantEmailRoutes(app, requireAuth, importantEmailService);
     registerScheduledCheck(app, () => process.env.EMAIL_SCHEDULER_SECRET, async () => {
       const [scheduled, cakes] = await Promise.allSettled([
@@ -989,146 +973,155 @@ async function startServer() {
         });
       }
     });
+  }
 
-    // -------------------------------------------------------------
-    // VALIDATION & RATINGS API (Emulator / server-db mode only)
-    // -------------------------------------------------------------
-    app.post('/api/ratings/validate-and-save', requireAuth, requireReservationWriter, async (req, res) => {
-      try {
-        const { rating, reservation } = req.body;
-        if (!rating) {
-          return res.status(400).json({
-            success: false,
-            error: 'Faltan datos obligatorios: rating es requerido.'
-          });
-        }
+  // -------------------------------------------------------------
+  // VALIDATION & RATINGS API (Only when server-side Firestore is enabled)
+  // -------------------------------------------------------------
+  if (serverFirestoreEnabled) {
+  app.post('/api/ratings/validate-and-save', requireAuth, requireReservationWriter, async (req, res) => {
+    try {
+      const { rating, reservation } = req.body;
+      if (!rating) {
+        return res.status(400).json({
+          success: false,
+          error: 'Faltan datos obligatorios: rating es requerido.'
+        });
+      }
 
-        const reservationId = String(rating.reservaId || rating.reservationId || reservation?.id || '').trim();
-        if (!/^[\w-]{1,128}$/.test(reservationId)) {
-          return res.status(400).json({
-            success: false,
-            error: 'Identificador de reserva (reservaId) inválido o ausente para emitir una evaluación.'
-          });
-        }
+      const reservationId = String(rating.reservaId || rating.reservationId || reservation?.id || '').trim();
+      if (!/^[\w-]{1,128}$/.test(reservationId)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Identificador de reserva (reservaId) inválido o ausente para emitir una evaluación.'
+        });
+      }
 
-        const db = getServerDb();
-        let dbReservation: any = null;
+      const db = getServerDb();
+      let dbReservation: any = null;
 
-        if (db) {
-          try {
-            const snap = await getDocFromServer(doc(db, 'reservas', reservationId));
-            if (snap.exists()) {
-              dbReservation = snap.data();
-            }
-          } catch (dbErr) {
-            console.warn('[Server] Error fetching authoritative reservation from Firestore:', dbErr);
-            return res.status(503).json({ success: false, error: 'No se pudo verificar la reserva oficial. Intenta nuevamente.' });
+      // Consultar reserva autoritativa directamente desde Firestore para evitar manipulación del cliente
+      if (db) {
+        try {
+          const snap = await getDocFromServer(doc(db, 'reservas', reservationId));
+          if (snap.exists()) {
+            dbReservation = snap.data();
           }
+        } catch (dbErr) {
+          console.warn('[Server] Error fetching authoritative reservation from Firestore:', dbErr);
+          return res.status(503).json({ success: false, error: 'No se pudo verificar la reserva oficial. Intenta nuevamente.' });
         }
+      }
 
-        if (!dbReservation) {
-          if (localTestMode && reservation && reservation.fecha && reservation.horaFin) {
-            dbReservation = reservation;
-          } else {
-            return res.status(404).json({
-              success: false,
-              error: `La reserva "${reservationId}" no fue encontrada en los registros autoritativos de Firestore.`
-            });
-          }
-        }
-
-        const reservationStatus = String(dbReservation.estado || 'activa').trim().toLowerCase();
-        if (['cancelada', 'rechazada', 'eliminada'].includes(reservationStatus) || dbReservation.eliminada === true) {
-          return res.status(409).json({
+      // Si no se encontró en la base de datos, fallback o error
+      if (!dbReservation) {
+        if (localTestMode && reservation && reservation.fecha && reservation.horaFin) {
+          dbReservation = reservation;
+        } else {
+          return res.status(404).json({
             success: false,
-            error: 'No es posible evaluar una reserva cancelada, rechazada o eliminada.'
+            error: `La reserva "${reservationId}" no fue encontrada en los registros autoritativos de Firestore.`
           });
         }
+      }
 
-        const santiago = getSantiagoTime();
-        const eventDate = reservationEndDate(dbReservation);
-        const rawEndTime = String(dbReservation.horaFin || '23:59').trim();
-        const [endH = '23', endM = '59'] = rawEndTime.split(':');
-        const eventEndTime = `${endH.padStart(2, '0')}:${endM.padStart(2, '0')}`;
+      const reservationStatus = String(dbReservation.estado || 'activa').trim().toLowerCase();
+      if (['cancelada', 'rechazada', 'eliminada'].includes(reservationStatus) || dbReservation.eliminada === true) {
+        return res.status(409).json({
+          success: false,
+          error: 'No es posible evaluar una reserva cancelada, rechazada o eliminada.'
+        });
+      }
 
-        const isFuture = (eventDate > santiago.dateStr) || (eventDate === santiago.dateStr && eventEndTime > santiago.timeFormatted);
-        if (isFuture) {
-          return res.status(400).json({
-            success: false,
-            code: 'FUTURE_EVENT_BLOCKED',
-            error: `Bloqueo de seguridad: No es posible calificar un evento futuro o antes de su hora de término. La actividad oficial concluye a las ${eventEndTime} del ${eventDate} (Hora actual: ${santiago.timeFormatted} del ${santiago.dateStr}).`,
-            santiagoTime: `${santiago.dateStr} ${santiago.timeFormatted}`,
-            eventEnd: `${eventDate} ${eventEndTime}`
-          });
-        }
+      const santiago = getSantiagoTime();
+      const eventDate = reservationEndDate(dbReservation);
+      const rawEndTime = String(dbReservation.horaFin || '23:59').trim();
+      const [endH = '23', endM = '59'] = rawEndTime.split(':');
+      const eventEndTime = `${endH.padStart(2, '0')}:${endM.padStart(2, '0')}`;
 
-        const rawRatingId = String(rating.id || '').trim();
-        const requestedRatingId = /^[\w-]{1,128}$/.test(rawRatingId)
-          ? rawRatingId
-          : `calif_${crypto.randomUUID().slice(0, 12)}`;
-        const actorName = String((req as any).user?.u || 'Administrador').slice(0, 100);
-        const nowIso = new Date().toISOString();
+      // Comparación estricta de tiempo de finalización contra hora de Santiago (Chile)
+      const isFuture = (eventDate > santiago.dateStr) || (eventDate === santiago.dateStr && eventEndTime > santiago.timeFormatted);
+      if (isFuture) {
+        return res.status(400).json({
+          success: false,
+          code: 'FUTURE_EVENT_BLOCKED',
+          error: `Bloqueo de seguridad: No es posible calificar un evento futuro o antes de su hora de término. La actividad oficial concluye a las ${eventEndTime} del ${eventDate} (Hora actual: ${santiago.timeFormatted} del ${santiago.dateStr}).`,
+          santiagoTime: `${santiago.dateStr} ${santiago.timeFormatted}`,
+          eventEnd: `${eventDate} ${eventEndTime}`
+        });
+      }
 
-        let cleanRating = buildConfirmedRating(rating, { ...dbReservation, id: reservationId },
-          requestedRatingId, actorName, nowIso);
+      // Sanitizar payload estricto y garantizar unicidad transaccional por reservationId
+      const rawRatingId = String(rating.id || '').trim();
+      const requestedRatingId = /^[\w-]{1,128}$/.test(rawRatingId)
+        ? rawRatingId
+        : `calif_${crypto.randomUUID().slice(0, 12)}`;
+      const actorName = String((req as any).user?.u || 'Administrador').slice(0, 100);
+      const nowIso = new Date().toISOString();
 
-        if (db) {
-          cleanRating = await runTransaction(db as any, async (tx: any) => {
-            const existingQuery = query(
-              collection(db, 'calificaciones_espacios'),
-              where('reservationId', '==', reservationId)
-            );
-            const existingSnap = await tx.get(existingQuery);
-            const canonicalId = !existingSnap.empty ? existingSnap.docs[0].id : requestedRatingId;
-            if (existingSnap.empty && rawRatingId && /^[\w-]{1,128}$/.test(rawRatingId)) {
-              const targetSnap = await tx.get(doc(db, 'calificaciones_espacios', canonicalId));
-              if (targetSnap.exists()) {
-                const targetData = targetSnap.data() as any;
-                const targetResId = targetData?.reservaId || targetData?.reservationId;
-                if (targetResId && targetResId !== reservationId) {
-                  throw Object.assign(new Error('No puedes sobrescribir una calificación perteneciente a otra reserva.'), { status: 409 });
-                }
+      let cleanRating = buildConfirmedRating(rating, { ...dbReservation, id: reservationId },
+        requestedRatingId, actorName, nowIso);
+
+      if (db) {
+        cleanRating = await runTransaction(db as any, async (tx: any) => {
+          const existingQuery = query(
+            collection(db, 'calificaciones_espacios'),
+            where('reservationId', '==', reservationId)
+          );
+          const existingSnap = await tx.get(existingQuery);
+          const canonicalId = !existingSnap.empty ? existingSnap.docs[0].id : requestedRatingId;
+          if (existingSnap.empty && rawRatingId && /^[\w-]{1,128}$/.test(rawRatingId)) {
+            const targetSnap = await tx.get(doc(db, 'calificaciones_espacios', canonicalId));
+            if (targetSnap.exists()) {
+              const targetData = targetSnap.data() as any;
+              const targetResId = targetData?.reservaId || targetData?.reservationId;
+              if (targetResId && targetResId !== reservationId) {
+                throw Object.assign(new Error('No puedes sobrescribir una calificación perteneciente a otra reserva.'), { status: 409 });
               }
             }
-            const existingCreatedAt = !existingSnap.empty ? existingSnap.docs[0].data()?.createdAt : undefined;
-            const canonicalRating = buildConfirmedRating(
-              rating,
-              { ...dbReservation, id: reservationId },
-              canonicalId,
-              actorName,
-              existingCreatedAt || nowIso
-            );
-            tx.set(doc(db, 'calificaciones_espacios', canonicalId), canonicalRating, { merge: true });
-            return canonicalRating;
-          });
-        }
-
-        return res.json({
-          success: true,
-          valid: true,
-          message: 'Calificación validada contra reserva oficial y guardada en Firestore.',
-          ratingId: cleanRating.id,
-          rating: cleanRating
+          }
+          const existingCreatedAt = !existingSnap.empty ? existingSnap.docs[0].data()?.createdAt : undefined;
+          const canonicalRating = buildConfirmedRating(
+            rating,
+            { ...dbReservation, id: reservationId },
+            canonicalId,
+            actorName,
+            existingCreatedAt || nowIso
+          );
+          tx.set(doc(db, 'calificaciones_espacios', canonicalId), canonicalRating, { merge: true });
+          return canonicalRating;
         });
-      } catch (e: any) {
-        if (e?.status === 409) {
-          return res.status(409).json({ success: false, error: e.message });
-        }
-        console.error('[Server] Error validating rating:', e);
-        return res.status(500).json({ success: false, error: e?.message || 'Error validando calificación' });
       }
-    });
 
-    app.post('/api/admin/purge-expired-slots', requireAuth, requireManagerMiddleware, async (req, res) => {
-      try {
-        const daysOld = Number(req.body?.daysOld) || 30;
-        const result = await purgeExpiredSlotsServer(daysOld);
-        res.json({ success: true, ...result });
-      } catch (err: any) {
-        console.error('[Server] Error in purge-expired-slots:', err);
-        res.status(500).json({ success: false, error: err?.message || 'Error purgando slots' });
+      return res.json({
+        success: true,
+        valid: true,
+        message: 'Calificación validada contra reserva oficial y guardada en Firestore.',
+        ratingId: cleanRating.id,
+        rating: cleanRating
+      });
+    } catch (e: any) {
+      if (e?.status === 409) {
+        return res.status(409).json({ success: false, error: e.message });
       }
-    });
+      console.error('[Server] Error validating rating:', e);
+      return res.status(500).json({ success: false, error: e?.message || 'Error validando calificación' });
+    }
+  });
+
+  // -------------------------------------------------------------
+  // ADMIN CLEANUP & MAINTENANCE API (Executed safely from backend)
+  // -------------------------------------------------------------
+  app.post('/api/admin/purge-expired-slots', requireAuth, requireManagerMiddleware, async (req, res) => {
+    try {
+      const daysOld = Number(req.body?.daysOld) || 30;
+      const result = await purgeExpiredSlotsServer(daysOld);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      console.error('[Server] Error in purge-expired-slots:', err);
+      res.status(500).json({ success: false, error: err?.message || 'Error purgando slots' });
+    }
+  });
   }
 
   // -------------------------------------------------------------
@@ -1187,10 +1180,12 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Server] Running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'}, serverFirestore: ${serverFirestoreEnabled ? 'emulator' : 'client-sdk'})`);
+    console.log(`[Server] Background server running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'})`);
     console.log(`[Server] Chile Time: ${getSantiagoTime().dateStr} ${getSantiagoTime().timeFormatted}`);
     if (serverFirestoreEnabled) {
       startBackgroundScheduler();
+    } else {
+      console.log('[Server] Client Firestore SDK mode active (Starter Tier): server-side Firestore Admin SDK scheduler disabled.');
     }
   });
 

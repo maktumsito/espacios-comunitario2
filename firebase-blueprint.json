@@ -72,25 +72,6 @@
       },
       "required": ["username", "name", "passwordHash", "role"]
     },
-    "AuthDirectoryEntry": {
-      "title": "AuthDirectoryEntry",
-      "description": "Directorio seguro de autorización RBAC indexado por correo verificado de Firebase Auth para evaluación O(1) en firestore.rules",
-      "type": "object",
-      "properties": {
-        "email": { "type": "string", "maxLength": 150 },
-        "username": { "type": "string", "maxLength": 120 },
-        "name": { "type": "string", "maxLength": 150 },
-        "role": { "type": "string", "maxLength": 50 },
-        "initials": { "type": "string", "maxLength": 10 },
-        "avatarColor": { "type": "string", "maxLength": 50 },
-        "isMasterAdmin": { "type": "boolean" },
-        "canCreateReservations": { "type": "boolean" },
-        "canEditReservations": { "type": "boolean" },
-        "canDeleteReservations": { "type": "boolean" },
-        "updatedAt": { "type": "string", "maxLength": 64 }
-      },
-      "required": ["email", "username", "name", "role"]
-    },
     "CalificacionEspacio": {
       "title": "CalificacionEspacio",
       "description": "Evaluación e inspección del estado de entrega y uso de un recinto",
@@ -252,114 +233,87 @@
       },
       "required": ["id", "espacio", "fechaInicio", "fechaFin", "motivo", "todoElDia", "activo"]
     },
-    "ReservaAdjunto": {
-      "title": "ReservaAdjunto",
-      "description": "Contenido binario (dataUrl base64) externalizado de la carta de compromiso adjunta a una reserva para mantener livianas las lecturas de listado",
+    "AuthDirectoryEntry": {
+      "title": "AuthDirectoryEntry",
+      "description": "Directorio RBAC indexado por correo verificado en minúsculas para autorización O(1) en reglas de Firestore",
       "type": "object",
       "properties": {
-        "name": { "type": "string", "maxLength": 200 },
-        "type": { "type": "string", "maxLength": 100 },
-        "size": { "type": "number" },
-        "dataUrl": { "type": "string" },
-        "uploadedAt": { "type": "string", "maxLength": 64 },
-        "uploadedBy": { "type": "string", "maxLength": 200 },
-        "notes": { "type": "string", "maxLength": 1000 },
-        "updatedAt": { "type": "string", "maxLength": 64 }
+        "email": { "type": "string", "maxLength": 150 },
+        "username": { "type": "string", "maxLength": 150 },
+        "name": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "maxLength": 60 },
+        "initials": { "type": "string", "maxLength": 10 },
+        "avatarColor": { "type": "string", "maxLength": 50 },
+        "isMasterAdmin": { "type": "boolean" },
+        "canCreateReservations": { "type": "boolean" },
+        "canEditReservations": { "type": "boolean" },
+        "canDeleteReservations": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 50 }
       },
-      "required": ["name", "type", "size", "dataUrl", "uploadedAt"]
-    },
-    "AuditLogParte": {
-      "title": "AuditLogParte",
-      "description": "Fragmento particionado del estado previo y posterior de una operación de auditoría de gran tamaño",
-      "type": "object",
-      "properties": {
-        "index": { "type": "number" },
-        "payload": { "type": "string" }
-      },
-      "required": ["payload"]
-    },
-    "InventarioLugar": {
-      "title": "InventarioLugar",
-      "description": "Ubicación física o bodega registrada en el inventario del centro comunitario",
-      "type": "object",
-      "properties": {
-        "name": { "type": "string", "maxLength": 120 },
-        "generation": { "type": "string", "maxLength": 64 },
-        "archivedAt": { "type": "string", "maxLength": 64 }
-      },
-      "required": ["name"]
-    },
-    "InventarioArticulo": {
-      "title": "InventarioArticulo",
-      "description": "Artículo de stock físico asociado a una ubicación del inventario",
-      "type": "object",
-      "properties": {
-        "name": { "type": "string", "maxLength": 120 },
-        "quantity": { "type": "number" },
-        "minimumQuantity": { "type": ["number", "null"] }
-      },
-      "required": ["name", "quantity"]
-    },
-    "ReservationInventory": {
-      "title": "ReservationInventory",
-      "description": "Control transaccional de stock institucional reservado (por ejemplo, campaña de tortas)",
-      "type": "object",
-      "properties": {
-        "capacity": { "type": "number" },
-        "assigned": { "type": "number" },
-        "updatedAt": { "type": "string", "maxLength": 64 }
-      },
-      "required": ["capacity", "assigned"]
-    },
-    "ReservationCakeMail": {
-      "title": "ReservationCakeMail",
-      "description": "Cola persistente de avisos por correo para cambios y asignaciones de stock de tortas",
-      "type": "object",
-      "properties": {
-        "state": { "type": "string", "maxLength": 50 },
-        "available": { "type": "number" },
-        "nextAttemptAt": { "type": "number" },
-        "updatedAt": { "type": "string", "maxLength": 64 }
-      },
-      "required": ["state"]
-    },
-    "SecurityAuditLog": {
-      "title": "SecurityAuditLog",
-      "description": "Registro inmutable de eventos de seguridad, autenticación, permisos y respaldos",
-      "type": "object",
-      "properties": {
-        "timestamp": { "type": "string", "maxLength": 64 },
-        "eventType": { "type": "string", "maxLength": 80 },
-        "actor": { "type": "string", "maxLength": 150 },
-        "actorRole": { "type": "string", "maxLength": 50 },
-        "target": { "type": "string", "maxLength": 200 },
-        "outcome": { "type": "string", "maxLength": 30 },
-        "ip": { "type": "string", "maxLength": 100 },
-        "correlationId": { "type": "string", "maxLength": 128 }
-      },
-      "required": ["timestamp", "eventType", "outcome"]
+      "required": ["email", "username", "name", "role"]
     },
     "MaintenanceLog": {
       "title": "MaintenanceLog",
-      "description": "Bitácora de operaciones administrativas de mantención y conservación de copias de seguridad",
+      "description": "Registro inmutable de acciones de mantenimiento y protección de copias de seguridad",
       "type": "object",
       "properties": {
-        "timestamp": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 60 },
         "actor": { "type": "string", "maxLength": 150 },
         "action": { "type": "string", "maxLength": 80 },
-        "backupId": { "type": "string", "maxLength": 180 }
+        "backupId": { "type": "string", "maxLength": 128 }
       },
-      "required": ["timestamp", "actor", "action"]
+      "required": ["id", "timestamp", "actor", "action"]
+    },
+    "InventarioLugar": {
+      "title": "InventarioLugar",
+      "description": "Ubicación física o bodega de inventario comunitario",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "generation": { "type": "string", "maxLength": 50 },
+        "archived": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "name", "generation"]
+    },
+    "InventarioArticulo": {
+      "title": "InventarioArticulo",
+      "description": "Artículo registrado dentro de un lugar de inventario",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "minimumQuantity": { "type": ["number", "null"] },
+        "generation": { "type": "string", "maxLength": 50 },
+        "archived": { "type": "boolean" }
+      },
+      "required": ["id", "name", "quantity", "generation"]
+    },
+    "CakeInventory": {
+      "title": "CakeInventory",
+      "description": "Control de stock de tortas para actividades municipales",
+      "type": "object",
+      "properties": {
+        "capacity": { "type": "number" },
+        "available": { "type": "number" },
+        "assigned": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["capacity", "available"]
     }
   },
   "firestore": {
-    "/reservas/{reservaId}": {
+    "/reservas_comunitarias_v2/{reservaId}": {
       "schema": "Reserva",
       "description": "Colección principal de reservas de espacios comunitarios"
     },
-    "/reservas/{reservaId}/adjuntos/{adjuntoId}": {
-      "schema": "ReservaAdjunto",
-      "description": "Subcolección de adjuntos pesados (carta_compromiso) externalizados del documento principal de reserva"
+    "/reservas/{reservaId}": {
+      "schema": "Reserva",
+      "description": "Colección heredada de reservas de espacios comunitarios"
     },
     "/bloqueos_espacios/{bloqueoId}": {
       "schema": "BloqueoEspacio",
@@ -368,10 +322,6 @@
     "/usuarios_sistema/{username}": {
       "schema": "UsuarioSistema",
       "description": "Colección de usuarios autorizados del sistema"
-    },
-    "/auth_directory/{emailKey}": {
-      "schema": "AuthDirectoryEntry",
-      "description": "Directorio de permisos por correo verificado utilizado por Firebase Auth y firestore.rules"
     },
     "/calificaciones_espacios/{calificacionId}": {
       "schema": "CalificacionEspacio",
@@ -384,10 +334,6 @@
     "/audit_logs/{logId}": {
       "schema": "AuditLog",
       "description": "Colección de registros de auditoría y trazabilidad histórica"
-    },
-    "/audit_logs/{logId}/partes/{parteId}": {
-      "schema": "AuditLogParte",
-      "description": "Fragmentos particionados de instantáneas de auditoría para operaciones masivas"
     },
     "/fcm_tokens/{tokenId}": {
       "schema": "FcmToken",
@@ -409,29 +355,25 @@
       "schema": "ScheduleSlot",
       "description": "Bloqueos y franjas para concurrencia atómica de reservas con runTransaction"
     },
-    "/inventario_lugares/{locationId}": {
-      "schema": "InventarioLugar",
-      "description": "Colección de bodegas y ubicaciones de inventario físico"
-    },
-    "/inventario_lugares/{locationId}/articulos/{itemId}": {
-      "schema": "InventarioArticulo",
-      "description": "Artículos de inventario pertenecientes a cada ubicación física"
-    },
-    "/_reservation_inventory/{inventoryId}": {
-      "schema": "ReservationInventory",
-      "description": "Contadores transaccionales de stock de campaña vinculados a reservas"
-    },
-    "/_reservation_cake_mail/{noticeId}": {
-      "schema": "ReservationCakeMail",
-      "description": "Avisos de correo pendientes y conciliados para movimientos de stock de tortas"
-    },
-    "/security_audit_logs/{logId}": {
-      "schema": "SecurityAuditLog",
-      "description": "Auditoría de seguridad de inicios de sesión, permisos y configuración"
+    "/auth_directory/{emailKey}": {
+      "schema": "AuthDirectoryEntry",
+      "description": "Directorio RBAC por correo verificado para reglas de seguridad de Firestore"
     },
     "/maintenance_logs/{logId}": {
       "schema": "MaintenanceLog",
-      "description": "Historial de acciones de protección, rotación y eliminación de respaldos"
+      "description": "Bitácora inmutable de mantenimiento del sistema"
+    },
+    "/inventario_lugares/{locationId}": {
+      "schema": "InventarioLugar",
+      "description": "Lugares físicos y bodegas de inventario"
+    },
+    "/inventario_lugares/{locationId}/articulos/{articleId}": {
+      "schema": "InventarioArticulo",
+      "description": "Artículos y alertas de stock por ubicación"
+    },
+    "/_reservation_inventory/{itemId}": {
+      "schema": "CakeInventory",
+      "description": "Inventario transaccional de tortas municipales"
     }
   }
 }

@@ -6,10 +6,7 @@ vi.mock('firebase/firestore', () => ({
   collection: (_db: unknown, path: string) => ({ type: 'collection', path }),
   doc: (_db: unknown, collection: string, id: string) => ({ type: 'document', path: `${collection}/${id}` }),
   query: (ref: any, ...constraints: any[]) => ({ ...ref, type: 'query', constraints }),
-  where: (field: unknown, op: unknown, value: unknown) => ({ field, op, value }),
-  orderBy: (field: unknown, direction = 'asc') => ({ type: 'orderBy', field, direction }),
-  limit: (count: number) => ({ type: 'limit', count }),
-  documentId: () => '__name__',
+  where: (field: unknown, op: unknown, value: unknown) => ({ field, op, value }), documentId: () => '__name__',
   queryEqual: (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b), refEqual: (a: any, b: any) => a.path === b.path,
   onSnapshot: sdk.listen, getDocs: sdk.read,
 }));
@@ -30,22 +27,8 @@ it('subscribes only to the three catalogue documents and releases the shared lis
 it('retains spanning blocks by querying their end date, while administration can still load history', () => {
   const stopRange = subscribeToSpaceBlocks(vi.fn(), undefined, '2026-10-06');
   const stopAll = subscribeToSpaceBlocks(vi.fn());
-  expect(sdk.listen.mock.calls[0][0]).toMatchObject({
-    path: 'bloqueos_espacios',
-    constraints: [
-      { field: 'activo', op: '==', value: true },
-      { field: 'fechaFin', op: '>=', value: '2026-10-06' },
-      { type: 'orderBy', field: 'fechaFin', direction: 'asc' },
-      { type: 'limit', count: 500 },
-    ],
-  });
-  expect(sdk.listen.mock.calls[1][0]).toMatchObject({
-    path: 'bloqueos_espacios',
-    constraints: [
-      { type: 'orderBy', field: 'fechaFin', direction: 'desc' },
-      { type: 'limit', count: 500 },
-    ],
-  });
+  expect(sdk.listen.mock.calls[0][0]).toMatchObject({ constraints: [{ field: 'fechaFin', op: '>=', value: '2026-10-06' }] });
+  expect(sdk.listen.mock.calls[1][0]).toEqual({ type: 'collection', path: 'bloqueos_espacios' });
   stopRange(); stopAll();
 });
 

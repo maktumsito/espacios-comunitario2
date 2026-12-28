@@ -13,6 +13,7 @@ import {
 import type { Reservation } from '../types';
 import { reloadAllFromFirestore } from '../services/reservationService';
 import { recordAuditEntry } from '../services/auditLogService';
+import { getStoredAuthUser } from '../services/authService';
 import { showToast } from '../services/toastNotificationService';
 import { normalizeApplicantNameKey, normalizeApplicantRutKey } from '../services/applicantDirectoryService';
 import {
@@ -110,6 +111,7 @@ export const ApplicantRutExportModal: React.FC<ApplicantRutExportModalProps> = (
       action: 'DATA_EXPORTED',
       description: `Extracción de solicitantes (${formatLabel}): ${count} registros solo Nombre y RUT (sin talleres ni actividad municipal)`,
       reservaId: 'applicant_rut_export',
+      user: getStoredAuthUser(),
     }).catch(() => {});
   };
 

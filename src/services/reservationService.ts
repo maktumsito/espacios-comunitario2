@@ -3,14 +3,13 @@ import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
 import {
   collection,
   doc,
-  documentId,
   getDocs,
   getDoc,
-  limit,
   query,
-  startAfter,
   where,
   orderBy,
+  limit,
+  startAfter,
   runTransaction,
   usesDataApi,
   Unsubscribe
@@ -743,8 +742,7 @@ export function subscribeToReservations(
     const activeQuery = query(
       reservasCol,
       where('fecha', '>=', activeWindowStartDate),
-      orderBy('fecha', 'asc'),
-      limit(5000)
+      orderBy('fecha', 'asc')
     );
 
     const unsubscribe = onSnapshot(
@@ -1149,42 +1147,15 @@ export async function seedAllToFirestore(
   }
 }
 
-const FULL_RELOAD_PAGE_SIZE = 500;
-const MAX_FULL_RELOAD_PAGES = 100;
-
 export async function reloadAllFromFirestore(): Promise<Reservation[]> {
   const db = getDb();
   const reservasCol = collection(db, COLLECTION_NAME);
+  const snapshot = await getDocs(reservasCol);
   const list: Reservation[] = [];
-  const seen = new Set<string>();
-  let lastDocId: string | null = null;
 
-  for (let page = 0; page < MAX_FULL_RELOAD_PAGES; page++) {
-    const constraints: any[] = [
-      orderBy(documentId(), 'asc'),
-      limit(FULL_RELOAD_PAGE_SIZE),
-    ];
-    if (lastDocId) {
-      constraints.splice(1, 0, startAfter(lastDocId));
-    }
-    const snapshot = await getDocs(query(reservasCol, ...constraints));
-    if (snapshot.empty) break;
-
-    let addedInPage = 0;
-    let pageLastId: string | null = null;
-    snapshot.forEach((docSnap) => {
-      pageLastId = docSnap.id;
-      if (seen.has(docSnap.id)) return;
-      seen.add(docSnap.id);
-      addedInPage++;
-      list.push(normalizeReservationFromFirestore(docSnap.id, docSnap.data()));
-    });
-
-    if (snapshot.size < FULL_RELOAD_PAGE_SIZE || !pageLastId || pageLastId === lastDocId || addedInPage === 0) {
-      break;
-    }
-    lastDocId = pageLastId;
-  }
+  snapshot.forEach((docSnap) => {
+    list.push(normalizeReservationFromFirestore(docSnap.id, docSnap.data()));
+  });
 
   list.sort((a, b) => {
     if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
@@ -1299,8 +1270,6 @@ export async function queryReservationsByDates(dates: readonly string[]): Promis
  * Queries all occurrences of a recurring series by its canonical series ID.
  * Optionally filters for occurrences on or after a given date ("esta y las siguientes").
  */
-const SERIES_QUERY_LIMIT = 250;
-
 export async function queryReservationsBySeries(
   seriesId: string,
   fromDate?: string
@@ -1308,17 +1277,9 @@ export async function queryReservationsBySeries(
   if (!seriesId) return [];
   const db = getDb();
   const reservasCol = collection(db, COLLECTION_NAME);
-  const serieConstraints: any[] = [where('serieRecurrente', '==', seriesId)];
-  const recurrenteConstraints: any[] = [where('recurrenteId', '==', seriesId)];
-  if (fromDate) {
-    serieConstraints.push(where('fecha', '>=', fromDate), orderBy('fecha', 'asc'));
-    recurrenteConstraints.push(where('fecha', '>=', fromDate), orderBy('fecha', 'asc'));
-  }
-  serieConstraints.push(limit(SERIES_QUERY_LIMIT));
-  recurrenteConstraints.push(limit(SERIES_QUERY_LIMIT));
   const snapshots = await Promise.all([
-    getDocs(query(reservasCol, ...serieConstraints)),
-    getDocs(query(reservasCol, ...recurrenteConstraints))
+    getDocs(query(reservasCol, where('serieRecurrente', '==', seriesId))),
+    getDocs(query(reservasCol, where('recurrenteId', '==', seriesId)))
   ]);
   if (snapshots.some(snapshot => snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) {
     throw new Error('No se pudieron confirmar todas las sesiones de la serie.');
@@ -1398,11 +1359,12 @@ export async function deleteAllHolidayReservations(): Promise<{
  * `daysOld` (default 30 days) to keep Firestore within quotas and reduce query overhead.
  * Runs at most once every 7 days.
  */
+export const SLOT_CLEANUP_META_KEY = 'espacios_slot_cleanup_meta_v1';
+
 export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<number> {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return 0;
   if (!isCoordinatorOrAdmin(getStoredAuthUser())) return 0;
   const PURGE_KEY = 'espacios_last_slot_purge_v1';
-  const PURGE_META_KEY = 'espacios_last_slot_purge_meta_v1';
   try {
     const lastPurge = localStorage.getItem(PURGE_KEY);
     const now = Date.now();
@@ -1433,58 +1395,62 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
 
     const db = getDb();
     const cutoffDateStr = addChileCalendarDays(getChileLocalDateString(), -Math.max(1, Math.floor(daysOld)));
+    const PAGE_SIZE = 150;
     let purgedCount = 0;
-    let lastDocId: string | undefined;
+    let cursor: any = undefined;
 
-    for (let pageIndex = 0; pageIndex < 25; pageIndex++) {
+    for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
       const constraints: any[] = [
-        where(documentId(), '<', `${cutoffDateStr}_`),
-        orderBy(documentId()),
-        limit(200),
+        where('fecha', '<', cutoffDateStr),
+        orderBy('fecha', 'asc'),
+        limit(PAGE_SIZE),
       ];
-      if (lastDocId) constraints.push(startAfter(lastDocId));
-      const snap = await getDocs(query(collection(db, SLOTS_COLLECTION), ...constraints));
-      if (snap.empty) break;
+      if (cursor) constraints.push(startAfter(cursor));
 
-      const candidateIds = snap.docs
+      const pageSnap = await getDocs(query(collection(db, SLOTS_COLLECTION), ...constraints));
+      if (pageSnap.empty) break;
+
+      const emptyExpiredIds = pageSnap.docs
         .filter((d) => {
-          const id = d.id;
-          const datePrefix = id.slice(0, 10);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(datePrefix) || datePrefix >= cutoffDateStr) return false;
-          const bookings = (d.data() as any)?.bookings;
-          return !Array.isArray(bookings) || bookings.length === 0;
+          const data = d.data() as Record<string, any>;
+          const fecha = typeof data?.fecha === 'string' ? data.fecha : '';
+          const reservations = Array.isArray(data?.reservations) ? data.reservations : [];
+          return Boolean(fecha) && fecha < cutoffDateStr && reservations.length === 0;
         })
         .map((d) => d.id);
 
-      for (let i = 0; i < candidateIds.length; i += 25) {
-        const chunk = candidateIds.slice(i, i + 25);
-        const removed = await runTransaction(db, async (tx) => {
-          const docs = await Promise.all(chunk.map((id) => tx.get(doc(db, SLOTS_COLLECTION, id))));
-          let count = 0;
-          for (const slotSnap of docs) {
-            if (!slotSnap.exists()) continue;
-            const bookings = (slotSnap.data() as any)?.bookings;
-            if (!Array.isArray(bookings) || bookings.length === 0) {
-              tx.delete(slotSnap.ref);
-              count++;
+      if (emptyExpiredIds.length > 0) {
+        purgedCount += await runTransaction(db, async (tx) => {
+          const snaps = await Promise.all(emptyExpiredIds.map((id) => tx.get(doc(db, SLOTS_COLLECTION, id))));
+          let deletedInTx = 0;
+          for (const snap of snaps) {
+            if (!snap.exists()) continue;
+            const data = snap.data() as Record<string, any>;
+            const fecha = typeof data?.fecha === 'string' ? data.fecha : '';
+            const reservations = Array.isArray(data?.reservations) ? data.reservations : [];
+            if (fecha && fecha < cutoffDateStr && reservations.length === 0) {
+              tx.delete(snap.ref);
+              deletedInTx++;
             }
           }
-          return count;
+          return deletedInTx;
         });
-        purgedCount += removed;
       }
 
-      if (snap.size < 200) break;
-      lastDocId = snap.docs[snap.docs.length - 1].id;
+      if (pageSnap.size < PAGE_SIZE) break;
+      cursor = pageSnap.docs[pageSnap.docs.length - 1];
     }
 
     localStorage.setItem(PURGE_KEY, String(now));
-    localStorage.setItem(PURGE_META_KEY, JSON.stringify({
-      checkedAt: new Date(now).toISOString(),
-      daysOld,
-      purgedCount,
-      ok: true,
-    }));
+    localStorage.setItem(
+      SLOT_CLEANUP_META_KEY,
+      JSON.stringify({
+        checkedAt: new Date(now).toISOString(),
+        daysOld,
+        purgedCount,
+        ok: true,
+      }),
+    );
     return purgedCount;
   } catch {
     return 0;
