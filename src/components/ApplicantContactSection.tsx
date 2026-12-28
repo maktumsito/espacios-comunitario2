@@ -38,6 +38,8 @@ export interface ApplicantContactSectionProps {
   allReservations?: readonly Reservation[];
 }
 
+const MAX_DATALIST_OPTIONS = 60;
+
 export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = ({
   formData,
   setFormData,
@@ -54,6 +56,30 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
   allReservations,
   editingReservation,
 }) => {
+  const deferredResponsable = React.useDeferredValue(formData.responsable || '');
+  const visibleResponsablesOptions = React.useMemo(() => {
+    if (uniqueResponsablesList.length <= MAX_DATALIST_OPTIONS) {
+      return uniqueResponsablesList;
+    }
+    const query = deferredResponsable.trim().toLowerCase();
+    if (!query) {
+      return uniqueResponsablesList.slice(0, MAX_DATALIST_OPTIONS);
+    }
+    const prefix: typeof uniqueResponsablesList = [];
+    const contains: typeof uniqueResponsablesList = [];
+    for (let i = 0; i < uniqueResponsablesList.length; i++) {
+      const item = uniqueResponsablesList[i];
+      const lower = item.responsable.toLowerCase();
+      if (lower.startsWith(query)) {
+        prefix.push(item);
+        if (prefix.length >= MAX_DATALIST_OPTIONS) break;
+      } else if (contains.length < MAX_DATALIST_OPTIONS && lower.includes(query)) {
+        contains.push(item);
+      }
+    }
+    if (prefix.length >= MAX_DATALIST_OPTIONS) return prefix;
+    return prefix.concat(contains.slice(0, MAX_DATALIST_OPTIONS - prefix.length));
+  }, [uniqueResponsablesList, deferredResponsable]);
   const previous = React.useMemo(() => {
     if (!formData.rut || !rutValidation.isValid || !allReservations) return;
     const history = editingReservation ? allReservations.filter(row => row.id !== editingReservation.id) : allReservations;
@@ -96,7 +122,7 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs font-medium"
           />
           <datalist id="datalist-responsables">
-            {uniqueResponsablesList.map((item) => (
+            {visibleResponsablesOptions.map((item) => (
               <option key={item.responsable} value={item.responsable}>
                 {item.rut ? `RUT: ${item.rut}` : ''}
               </option>

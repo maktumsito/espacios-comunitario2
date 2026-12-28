@@ -462,12 +462,24 @@ export function hasEnabledSpace(name: string, spaces: readonly SpaceInfo[]): boo
   return !disabled.has(normalizeSpace(name)) && getConstituentSpaces(name).some(room => !disabled.has(room));
 }
 
+const enabledSpaceFilterCache = new WeakMap<readonly any[], Map<string, any[]>>();
+
 /** Keep shared bookings visible in their remaining active rooms, and preserve the
  * original objects for editing, conflict detection and historical reporting. */
 export function filterEnabledSpaceReservations<T extends { espacio: string }>(rows: readonly T[], spaces: readonly SpaceInfo[]): T[] {
   const disabled = getDisabledSpaceNames(spaces);
-  if (!disabled.size) return [...rows];
-  return rows.filter(row => !disabled.has(normalizeSpace(row.espacio)) && getConstituentSpaces(row.espacio).some(room => !disabled.has(room)));
+  if (!disabled.size) return rows as T[];
+  const disabledKey = [...disabled].sort().join('\0');
+  let byKey = enabledSpaceFilterCache.get(rows);
+  if (!byKey) {
+    byKey = new Map<string, any[]>();
+    enabledSpaceFilterCache.set(rows, byKey);
+  }
+  const cached = byKey.get(disabledKey);
+  if (cached) return cached as T[];
+  const filtered = rows.filter(row => !disabled.has(normalizeSpace(row.espacio)) && getConstituentSpaces(row.espacio).some(room => !disabled.has(room)));
+  byKey.set(disabledKey, filtered);
+  return filtered;
 }
 
 /** A daily-view reorder contains only visible columns. Retain all other catalog

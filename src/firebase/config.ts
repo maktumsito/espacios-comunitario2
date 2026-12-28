@@ -11,6 +11,7 @@ import {
   getDocFromServer,
 } from 'firebase/firestore';
 import { firestoreReadPolicy } from './readPolicy';
+import { usesDataApi } from './gateway';
 import { getAuth, Auth, connectAuthEmulator } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 const localTestMode = (import.meta as any).env?.VITE_LOCAL_TEST_MODE === 'true' || (typeof process !== 'undefined' && process.env.VITE_LOCAL_TEST_MODE === 'true');
@@ -66,7 +67,7 @@ export function getDb(): Firestore {
 }
 
 export async function testConnection(): Promise<void> {
-  if (connectionTested || typeof window === 'undefined' || (typeof process !== 'undefined' && process.env.VITEST)) {
+  if (connectionTested || typeof window === 'undefined' || usesDataApi() || (typeof process !== 'undefined' && process.env.VITEST)) {
     return;
   }
   connectionTested = true;

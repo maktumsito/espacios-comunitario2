@@ -8,7 +8,17 @@ vi.mock('../firebase/config', () => ({
   getFirebaseApp: () => undefined,
   getFirebaseAuth: () => undefined,
   auth: undefined,
+  testConnection: async () => undefined,
+  loadFirebaseApp: async () => undefined,
   testFirestoreConnection: async () => false,
+}));
+
+vi.mock('../firebase/authClient', () => ({
+  getFirebaseAuth: () => undefined,
+}));
+
+vi.mock('../firebase/appClient', () => ({
+  getFirebaseApp: () => undefined,
 }));
 
 if(!globalThis.crypto.subtle)Object.defineProperty(globalThis.crypto,'subtle',{value:webcrypto.subtle,configurable:true});

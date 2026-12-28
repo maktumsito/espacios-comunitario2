@@ -6,7 +6,9 @@ vi.mock('../../firebase/sharedSnapshot', () => ({
 }));
 vi.mock('../../firebase/config', () => ({ getDb: () => ({}) }));
 vi.mock('../../utils/indexedDbStorage', () => ({
-  getIndexedDbReservations: sdk.hydrate, setIndexedDbReservations: async () => {},
+  getIndexedDbReservations: sdk.hydrate,
+  setIndexedDbReservations: async () => {},
+  clearSensitiveIndexedDbCaches: async () => {},
 }));
 vi.mock('../reservationWriter', async importOriginal => ({
   ...await importOriginal<typeof import('../reservationWriter')>(),

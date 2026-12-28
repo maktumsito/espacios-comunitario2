@@ -7,7 +7,7 @@ import {
   isDateExemptFromConflicts,
   isReservationActiveForAvailability,
 } from './conflictDetector';
-import { getReadonlyDeletedIds } from './deletedReservationsStore';
+import { getDeletedRevision, getReadonlyDeletedIds } from './deletedReservationsStore';
 
 interface SweepItem {
   id: string;
@@ -16,11 +16,21 @@ interface SweepItem {
   isMulti: boolean;
 }
 
+const summarizeConflictsCache = new WeakMap<
+  readonly Reservation[],
+  { length: number; deletedRev: number; summary: { count: number; ids: Set<string> } }
+>();
+
 /**
  * Counts room conflicts and marks involved reservations using an O(N log N) sweep line
  * across constituent room-day buckets, including compound spaces.
  */
 export function summarizeConflicts(reservations: readonly Reservation[]): { count: number; ids: Set<string> } {
+  const deletedRev = getDeletedRevision();
+  const cached = summarizeConflictsCache.get(reservations);
+  if (cached && cached.length === reservations.length && cached.deletedRev === deletedRev) {
+    return cached.summary;
+  }
   const deleted = getReadonlyDeletedIds();
   const seenIds = new Set<string>();
   let hasDuplicateIds = false;
@@ -42,7 +52,9 @@ export function summarizeConflicts(reservations: readonly Reservation[]): { coun
   if (hasDuplicateIds) {
     const fullActive = reservations.filter(r => isReservationActiveForAvailability(r, deleted) && !isDateExemptFromConflicts(r.fecha));
     const detailed = detectAllConflicts(fullActive);
-    return { count: detailed.length, ids: getConflictReservationIds(fullActive, detailed) };
+    const summary = { count: detailed.length, ids: getConflictReservationIds(fullActive, detailed) };
+    summarizeConflictsCache.set(reservations, { length: reservations.length, deletedRev, summary });
+    return summary;
   }
 
   const groups = new Map<string, SweepItem[]>();
@@ -146,5 +158,7 @@ export function summarizeConflicts(reservations: readonly Reservation[]): { coun
     }
   });
 
-  return { count, ids };
+  const summary = { count, ids };
+  summarizeConflictsCache.set(reservations, { length: reservations.length, deletedRev, summary });
+  return summary;
 }

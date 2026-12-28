@@ -1,6 +1,6 @@
 import { normalizeSpaceName } from '../data/spacesData';
 import { Reservation, BookingConflict, SpaceBlock } from '../types';
-import { getReadonlyDeletedIds } from './deletedReservationsStore';
+import { getDeletedRevision, getReadonlyDeletedIds } from './deletedReservationsStore';
 
 // ==========================================
 // CONSTANTS & RULES
@@ -228,10 +228,19 @@ export function timeToMinutes(timeString: string): number {
   return hours * MINUTES_PER_HOUR + minutes;
 }
 
+const MINUTES_TO_TIME_TABLE: string[] = Array.from({ length: 1441 }, (_, m) => {
+  const hours = Math.floor(m / MINUTES_PER_HOUR);
+  const minutes = m % MINUTES_PER_HOUR;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+});
+
 /**
  * Formats total minutes since midnight into a zero-padded "HH:mm" string.
  */
 export function formatMinutesToTime(totalMinutes: number): string {
+  if (totalMinutes >= 0 && totalMinutes <= 1440 && (totalMinutes | 0) === totalMinutes) {
+    return MINUTES_TO_TIME_TABLE[totalMinutes];
+  }
   const hours = Math.floor(totalMinutes / MINUTES_PER_HOUR);
   const minutes = totalMinutes % MINUTES_PER_HOUR;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
@@ -797,14 +806,25 @@ export function checkSingleConflict(
   return conflictingReservations;
 }
 
+const detectAllConflictsCache = new WeakMap<
+  readonly Reservation[],
+  { length: number; deletedRev: number; conflicts: BookingConflict[] }
+>();
+
 /**
  * Optimally detects all pairwise conflicts across existing reservations in the system.
  * Uses O(N) date-based bucketing and interval precomputation instead of quadratic all-pairs scan.
  */
 export function detectAllConflicts(reservations: readonly Reservation[]): BookingConflict[] {
-  const detectedConflicts: BookingConflict[] = [];
-  if (!reservations || reservations.length < 2) return detectedConflicts;
+  if (!reservations || reservations.length < 2) return [];
 
+  const deletedRev = getDeletedRevision();
+  const cached = detectAllConflictsCache.get(reservations);
+  if (cached && cached.length === reservations.length && cached.deletedRev === deletedRev) {
+    return cached.conflicts;
+  }
+
+  const detectedConflicts: BookingConflict[] = [];
   const deletedSet = getReadonlyDeletedIds();
   const hasDeleted = deletedSet.size > 0;
 
@@ -896,6 +916,13 @@ export function detectAllConflicts(reservations: readonly Reservation[]): Bookin
     }
   });
 
+  if (detectedConflicts.length <= 5000) {
+    detectAllConflictsCache.set(reservations, {
+      length: reservations.length,
+      deletedRev,
+      conflicts: detectedConflicts,
+    });
+  }
   return detectedConflicts;
 }
 

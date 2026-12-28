@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from '../firebase/gateway';
+import { collection, doc, getDoc, getDocs, limit, query, setDoc, usesDataApi, where } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
+import { gmailServerRequest } from '../services/gmailConnectionClient';
 import type { Reservation } from '../types';
 import { importantReminderDates } from '../utils/activityDispatchSelection';
 import { getChileLocalDateString } from '../utils/dateUtils';
@@ -9,6 +10,7 @@ import {
   buildImportantReservationsEmail,
   defaultImportantEmailConfig,
   importantEmailConfigSchema,
+  importantEmailMigrationNotice,
   type ImportantEmailConfig,
   type ImportantEmailField,
   type ImportantEmailState,
@@ -34,32 +36,42 @@ export function ImportantReservationsEmailConfig() {
 
   useEffect(() => {
     let active = true;
-    const db = getDb();
-    Promise.all([
-      getDoc(doc(db, 'configuracion_sistema', IMPORTANT_CONFIG_DOC)),
-      getDoc(doc(db, 'configuracion_sistema', IMPORTANT_STATE_DOC)),
-    ])
-      .then(([cfgSnap, stateSnap]) => {
+    const loadConfig = async () => {
+      if (usesDataApi() || !getDb()) {
+        const data = await gmailServerRequest('important-reservations/config');
         if (!active) return;
-        const rawCfg = cfgSnap.exists() ? (cfgSnap.data() as Record<string, any>) : null;
-        const candidate = rawCfg ? (rawCfg.data ?? rawCfg) : null;
-        const stripped = candidate && typeof candidate === 'object'
-          ? (({ updatedAt: _u, ...rest }) => rest)(candidate)
-          : null;
-        const parsed = stripped ? importantEmailConfigSchema.safeParse(stripped) : { success: false as const };
-        const safeCfg = parsed.success ? parsed.data : defaultImportantEmailConfig();
-        setConfig(safeCfg);
-        setRecipients(safeCfg.recipients.join(', '));
-        setState(stateSnap.exists() ? (stateSnap.data() as ImportantEmailState) : {});
-        setMigrationNotice('');
+        const parsed = importantEmailConfigSchema.parse(data.config);
+        setConfig(parsed);
+        setRecipients(parsed.recipients.join(', '));
+        setState(data.state || {});
+        setMigrationNotice(data.migrationNotice || '');
         setLoaded(true);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'No se pudo cargar la configuración.');
-          setLoaded(true);
-        }
-      });
+        return;
+      }
+      const db = getDb();
+      const [cfgSnap, stateSnap] = await Promise.all([
+        getDoc(doc(db, 'configuracion_sistema', IMPORTANT_CONFIG_DOC)),
+        getDoc(doc(db, 'configuracion_sistema', IMPORTANT_STATE_DOC)),
+      ]);
+      if (!active) return;
+      const rawCfg = cfgSnap.exists() ? (cfgSnap.data() as Record<string, any>) : null;
+      const candidate = rawCfg ? (rawCfg.data ?? rawCfg) : null;
+      const stripped = candidate && typeof candidate === 'object'
+        ? (({ updatedAt: _u, ...rest }) => rest)(candidate)
+        : null;
+      const parsed = stripped ? importantEmailConfigSchema.safeParse(stripped) : { success: false as const };
+      const safeCfg = parsed.success ? parsed.data : defaultImportantEmailConfig();
+      setConfig(safeCfg);
+      setRecipients(safeCfg.recipients.join(', '));
+      setState(stateSnap.exists() ? (stateSnap.data() as ImportantEmailState) : {});
+      setMigrationNotice(importantEmailMigrationNotice(candidate) || '');
+      setLoaded(true);
+    };
+    loadConfig().catch((err) => {
+      if (active) {
+        setError(err instanceof Error ? err.message : 'No se pudo cargar la configuración.');
+      }
+    });
     return () => { active = false; };
   }, []);
 
@@ -79,6 +91,18 @@ export function ImportantReservationsEmailConfig() {
     if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join(' ')); return; }
     setBusy(true);
     try {
+      if (usesDataApi() || !getDb()) {
+        const data = await gmailServerRequest(`important-reservations/${action}`, parsed.data);
+        if (action === 'preview') {
+          setPreview(data);
+        } else {
+          setMigrationNotice('');
+          setConfig(data.config);
+          setRecipients(data.config.recipients.join(', '));
+          setNotice('Configuración de importantes guardada.');
+        }
+        return;
+      }
       const db = getDb();
       if (action === 'preview') {
         const today = getChileLocalDateString();

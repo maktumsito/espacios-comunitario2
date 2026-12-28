@@ -4,7 +4,18 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { AdminInventory } from '../AdminInventory';
 import { dataRequest } from '../../firebase/gateway';
 
-vi.mock('../../firebase/gateway', () => ({ dataRequest: vi.fn() }));
+vi.mock('../../firebase/gateway', () => ({
+  dataRequest: vi.fn(),
+  usesDataApi: () => true,
+  collection: vi.fn(),
+  doc: vi.fn(),
+  getDoc: vi.fn(),
+  getDocs: vi.fn(),
+  limit: vi.fn(),
+  orderBy: vi.fn(),
+  query: vi.fn(),
+  runTransaction: vi.fn(),
+}));
 afterEach(cleanup);
 
 it('asks for confirmation and hides the selected place only after the server confirms', async () => {

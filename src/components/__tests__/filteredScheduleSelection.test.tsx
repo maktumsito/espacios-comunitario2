@@ -8,9 +8,9 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(), refresh: vi.fn(), csv: vi.fn(), excel: vi.fn(), pdf: vi.fn(), download: vi.fn(), audit: vi.fn()
 }));
 vi.mock('../../services/reservationService', () => ({ fetchReservationsByDateRange: mocks.fetch, queryReservationsByDateRange: mocks.refresh }));
-vi.mock('../../firebase/gateway', () => ({ dataRequest: mocks.audit }));
+vi.mock('../../firebase/gateway', () => ({ dataRequest: mocks.audit, usesDataApi: () => true }));
 vi.mock('../../services/toastNotificationService', () => ({ showToast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('../../services/authService', () => ({ isCoordinatorOrAdmin: () => true }));
+vi.mock('../../services/authService', () => ({ isCoordinatorOrAdmin: () => true, getStoredAuthUser: () => null }));
 vi.mock('../common/BaseModal', () => ({ BaseModal: ({ children, footer }: any) => <div>{children}{footer}</div> }));
 vi.mock('../common/CalendarDateInput', () => ({ CalendarDateInput: ({ onValueChange, ...props }: any) => <input {...props} type="date" onChange={event => onValueChange(event.target.value)} /> }));
 vi.mock('../../utils/filteredScheduleExport', async importOriginal => ({

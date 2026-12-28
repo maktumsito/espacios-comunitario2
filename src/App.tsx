@@ -1830,6 +1830,8 @@ export default function App() {
               <CalendarView
                 reservations={filteredReservations}
                 allReservations={historicalAgenda.reservations}
+                reservationDateIndex={agendaDateIndex}
+                allReservationDateIndex={allAgendaDateIndex}
                 agendaReadState={agendaReadState}
                 showTodayButton={false}
                 spaces={spaces}

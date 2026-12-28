@@ -92,13 +92,22 @@ export function useFilteredReservations(reservations: Reservation[], controlled?
   // Active reservations excluding any deleted or soft-deleted items
   const deletedSet = useMemo(() => getDeletedIds(), [reservations]);
   const activeReservations = useMemo(() => {
-    return reservations.filter(
-      (r) =>
+    const result: Reservation[] = [];
+    let excluded = false;
+    for (let i = 0; i < reservations.length; i++) {
+      const r = reservations[i];
+      if (
         !deletedSet.has(r.id) &&
         r.estado !== 'eliminada' &&
         (r as any).eliminada !== true &&
         isReservationActiveForAvailability(r, deletedSet)
-    );
+      ) {
+        result.push(r);
+      } else {
+        excluded = true;
+      }
+    }
+    return excluded ? result : reservations;
   }, [reservations, deletedSet]);
 
   // Conflict calculations (Optimized single-pass derived set over active non-deleted reservations)

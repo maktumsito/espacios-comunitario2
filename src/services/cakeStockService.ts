@@ -1,4 +1,4 @@
-import { doc, getDoc, runTransaction } from '../firebase/gateway';
+import { dataRequest, doc, getDoc, runTransaction, usesDataApi } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { getStoredAuthUser } from './authService';
 import { CAKE_CAPACITY, type CakeStock } from '../utils/reservationCakes';
@@ -8,6 +8,9 @@ const STOCK_DOC_ID = 'cakes_2026_2027';
 const OUTBOX_COLLECTION = '_reservation_cake_mail';
 
 export async function readCakeStockClient(): Promise<CakeStock> {
+  if (usesDataApi() || !getDb()) {
+    return dataRequest('/api/reservations/cake-stock', {});
+  }
   const db = getDb();
   const snap = await getDoc(doc(db, STOCK_COLLECTION, STOCK_DOC_ID));
   const data = snap.exists() ? (snap.data() as Record<string, any>) : null;
@@ -25,12 +28,19 @@ export async function adjustCakeStockClient(
   if (!Number.isSafeInteger(delta) || delta === 0) {
     throw new Error('Ingresa una cantidad entera distinta de cero.');
   }
+  const cleanReason = String(reason || '').trim().slice(0, 300);
+  if (usesDataApi() || !getDb()) {
+    return dataRequest('/api/reservations/cake-stock/adjust', {
+      operationId,
+      delta,
+      reason: cleanReason,
+    });
+  }
   const db = getDb();
   const stockRef = doc(db, STOCK_COLLECTION, STOCK_DOC_ID);
   const receiptRef = doc(db, OUTBOX_COLLECTION, `stock-${operationId}`);
   const currentUser = getStoredAuthUser();
   const actor = String(currentUser?.name || currentUser?.username || 'Administrador').slice(0, 120);
-  const cleanReason = String(reason || '').trim().slice(0, 300);
 
   const next = await runTransaction(db, async (tx) => {
     const [stockSnap, receiptSnap] = await Promise.all([

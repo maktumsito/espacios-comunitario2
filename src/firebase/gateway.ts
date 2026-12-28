@@ -1,4 +1,5 @@
 import { SESSION_REJECTED_EVENT } from '../services/browserSession';
+import { optimisticOverlay } from '../services/optimisticOverlay';
 import * as sdk from "firebase/firestore";
 import { DataViewPoller } from './dataViewPoller';
 import { readBrowserSessionToken } from '../services/browserSession';
@@ -56,6 +57,8 @@ function responseFailure(response: Response, result: any) {
   return new DataApiError(result.error || 'No se pudo completar la operación.', response.status,
     result.code, Number.isFinite(seconds) ? Math.min(3_600_000, Math.max(0, seconds * 1000)) : 0);
 }
+const DATA_REQUEST_TIMEOUT_MS = 30_000;
+
 export async function dataRequest(
   path: string,
   body: unknown,
@@ -68,20 +71,68 @@ export async function dataRequest(
       401,
       "unauthenticated",
     );
-  const response = await fetch(path, {
-    method: "POST",
-    signal,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${sentToken}`,
-    },
-    body: JSON.stringify(body),
-  });
-  if (response.status === 401 && path === '/api/data/listen-batch' &&
+  const timeoutController = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => timeoutController.abort();
+  if (signal) {
+    if (signal.aborted) timeoutController.abort();
+    else signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, DATA_REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  let rawText = "";
+  let result: any = {};
+  let parsedFromJsonMethod = false;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      signal: timeoutController.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sentToken}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (typeof response.text === "function") {
+      rawText = await response.text();
+    } else if (typeof response.json === "function") {
+      result = await response.json();
+      parsedFromJsonMethod = true;
+    }
+  } catch (err: any) {
+    if (timedOut) {
+      throw new DataApiError(
+        "El servidor tardó demasiado en responder. Vuelve a intentar en unos segundos.",
+        504,
+        "deadline-exceeded",
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener("abort", onExternalAbort);
+  }
+  if (response.status === 401 &&
       sentToken === sessionToken() && typeof window !== 'undefined') {
     window.dispatchEvent(new Event(SESSION_REJECTED_EVENT));
   }
-  const result = await response.json();
+  if (!parsedFromJsonMethod && rawText) {
+    try {
+      result = JSON.parse(rawText);
+    } catch {
+      throw new DataApiError(
+        response.status >= 500
+          ? "El servidor está temporalmente no disponible. Intenta nuevamente en unos segundos."
+          : "Respuesta inesperada del servidor.",
+        response.status || 502,
+        "invalid-response",
+      );
+    }
+  }
   if (!response.ok || result.success === false)
     throw responseFailure(response, result);
   if (!["/api/data/read", "/api/data/listen", "/api/data/listen-batch", "/api/maintenance/status", "/api/reservations/planning-snapshot", "/api/reservations/cake-stock"].includes(path))
@@ -159,10 +210,10 @@ const native = (value: any) =>
   typeof value?.collection === "function" ||
   (typeof value?.get === "function" && !value?.firestore?.app);
 const describe = (ref: any): DataReference =>
-  refs.get(ref) || {
-    path: ref.path,
+  (ref && typeof ref === "object" && refs.get(ref)) || {
+    path: ref?.path || "",
     kind:
-      ref.type === "document" || ref.path?.split("/").length % 2 === 0
+      ref?.type === "document" || (typeof ref?.path === "string" && ref.path.split("/").length % 2 === 0)
         ? "document"
         : "query",
   };
@@ -216,22 +267,21 @@ export const startAfter = constraint(
   (values) => ({ type: "startAfter", values }),
 ) as typeof sdk.startAfter;
 export const query = ((ref: any, ...constraints: any[]) => {
-  if (!native(ref) && !usesDataApi()) {
-    const q = sdk.query(ref, ...constraints);
-    const parentDesc = refs.get(ref);
-    if (q && typeof q === "object" && parentDesc) {
-      refs.set(q, { ...parentDesc, kind: "query" });
-    }
-    return q;
-  }
   const description = {
     ...describe(ref),
     kind: "query" as const,
     constraints: [
       ...(describe(ref).constraints || []),
-      ...constraints.map((c) => parts.get(c)),
+      ...constraints.map((c) => parts.get(c)).filter(Boolean),
     ],
   };
+  if (!native(ref) && !usesDataApi()) {
+    const q = sdk.query(ref, ...constraints);
+    if (q && typeof q === "object") {
+      refs.set(q, description);
+    }
+    return q;
+  }
   let result = ref;
   if (!native(ref)) result = sdk.query(ref, ...constraints);
   else
@@ -557,6 +607,7 @@ function getDataViewPoller() {
   const changed = (e: Event) => {
     if (e instanceof StorageEvent && e.key !== "espacios_auth_token_v2") return;
     cache.clear();
+    optimisticOverlay.clearAll();
     poller.refresh(true);
   };
   const focus = () => {

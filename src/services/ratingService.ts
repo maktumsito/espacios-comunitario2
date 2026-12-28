@@ -372,8 +372,9 @@ export function isRatingAllowedForReservation(
         if (!eligibility.allowed) throw new Error(eligibility.reason || 'La actividad no puede evaluarse todavía.');
       }
 
-      if (!usesDataApi()) {
-        const db = getDb();
+      const clientDb = !usesDataApi() ? getDb() : undefined;
+      if (clientDb) {
+        const db = clientDb;
         const reservationId = String(rating.reservationId || target?.id || '').trim();
         if (!/^[\w-]{1,128}$/.test(reservationId)) {
           throw new Error('Identificador de reserva inválido o ausente para emitir una evaluación.');

@@ -23,7 +23,7 @@ import type { DailyBirthdayLimitViolation } from '../utils/birthdayLimit';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { timeStringToMinutes } from '../utils/validationUtils';
 import { timeToMinutes, formatMinutesToTime, findMaintenanceBlockConflicts } from '../utils/conflictDetector';
-import { buildAvailabilityIndex, checkIndexedSingleConflict } from '../utils/availabilityIndex';
+import { buildAvailabilityIndex, checkIndexedSingleConflict, type AvailabilityIndex } from '../utils/availabilityIndex';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { RecurrenceScheduleSection, type CustomScheduleSlot } from './RecurrenceScheduleSection';
 
@@ -44,6 +44,7 @@ interface ReservationStep2DateTimeProps {
   setFormData: React.Dispatch<React.SetStateAction<Partial<Reservation>>>;
   availableSpaces: SpaceInfo[];
   allReservations: Reservation[];
+  availabilityIndex?: AvailabilityIndex;
   availabilityReady?: boolean;
   spaceBlocks: readonly SpaceBlock[];
   editingReservation?: Reservation | null;
@@ -148,6 +149,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   setFormData,
   availableSpaces,
   allReservations,
+  availabilityIndex: suppliedAvailabilityIndex,
   availabilityReady = true,
   spaceBlocks,
   editingReservation,
@@ -235,8 +237,8 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
 }) => {
   const showStep2 = !isWizardMode || wizardStep === 2;
   const step2AvailabilityIndex = useMemo(
-    () => (showStep2 && availabilityReady ? buildAvailabilityIndex(allReservations) : null),
-    [showStep2, availabilityReady, allReservations]
+    () => (showStep2 && availabilityReady ? (suppliedAvailabilityIndex ?? buildAvailabilityIndex(allReservations)) : null),
+    [showStep2, availabilityReady, suppliedAvailabilityIndex, allReservations]
   );
   const roomAvailabilityStatuses = useMemo(() => {
     if (!showStep2 || !availabilityReady || !step2AvailabilityIndex || !formData.fecha || !formData.horaInicio || !formData.horaFin || !timeValidation.isValid || availableSpaces.length <= 1) {

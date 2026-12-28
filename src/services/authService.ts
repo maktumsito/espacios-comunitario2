@@ -438,13 +438,17 @@ export function subscribeToFirebaseAuth(
     onState({ authReady: true, user: getStoredAuthUser() });
     return () => {};
   }
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    onState({ authReady: true, user: getStoredAuthUser() });
+    return () => {};
+  }
   let active = true;
   let unsubscribeAuth: (() => void) | null = null;
 
   void import("firebase/auth")
     .then(({ onAuthStateChanged, signOut }) => {
       if (!active) return;
-      const auth = getFirebaseAuth();
       unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
         if (!active) return;
         if (!fbUser || !fbUser.email || !fbUser.emailVerified) {
@@ -634,23 +638,28 @@ export async function saveUserAccount(
 ): Promise<UserAccount[]> {
   if (!usesDataApi()) {
     const db = getDb();
-    const cleanUsername = user.username.trim().toLowerCase();
-    const cleanEmail = (user.email || (cleanUsername.includes("@") ? cleanUsername : "")).trim().toLowerCase();
+    const cleanUsername = String(user?.username || "").trim().toLowerCase();
+    if (!cleanUsername) {
+      throw new Error("El nombre de usuario es obligatorio.");
+    }
+    const cleanEmail = String(user?.email || (cleanUsername.includes("@") ? cleanUsername : "")).trim().toLowerCase();
     const docId = sanitizeUsernameDocId(cleanEmail || cleanUsername);
+    const cleanName = String(user?.name || cleanUsername).trim().slice(0, 150) || cleanUsername;
+    const cleanRole = String(user?.role || "Recepción").trim().slice(0, 50) || "Recepción";
     const sanitizedUser: UserAccount = {
       username: cleanUsername,
-      name: user.name.trim().slice(0, 150),
-      role: user.role.trim().slice(0, 50),
-      initials: (user.initials || user.name.slice(0, 2)).trim().toUpperCase().slice(0, 10),
-      avatarColor: (user.avatarColor || "#2563eb").trim().slice(0, 50),
+      name: cleanName,
+      role: cleanRole,
+      initials: String(user?.initials || cleanName.slice(0, 2)).trim().toUpperCase().slice(0, 10),
+      avatarColor: String(user?.avatarColor || "#2563eb").trim().slice(0, 50),
       ...(cleanEmail ? { email: cleanEmail } : {}),
-      ...(user.phone ? { phone: user.phone.trim().slice(0, 50) } : {}),
-      createdAt: user.createdAt || new Date().toISOString(),
-      isCustom: user.isCustom ?? true,
-      isMasterAdmin: user.isMasterAdmin === true,
-      ...(typeof user.canCreateReservations === "boolean" ? { canCreateReservations: user.canCreateReservations } : {}),
-      ...(typeof user.canEditReservations === "boolean" ? { canEditReservations: user.canEditReservations } : {}),
-      ...(typeof user.canDeleteReservations === "boolean" ? { canDeleteReservations: user.canDeleteReservations } : {}),
+      ...(user?.phone ? { phone: String(user.phone).trim().slice(0, 50) } : {}),
+      createdAt: user?.createdAt || new Date().toISOString(),
+      isCustom: user?.isCustom ?? true,
+      isMasterAdmin: user?.isMasterAdmin === true,
+      ...(typeof user?.canCreateReservations === "boolean" ? { canCreateReservations: user.canCreateReservations } : {}),
+      ...(typeof user?.canEditReservations === "boolean" ? { canEditReservations: user.canEditReservations } : {}),
+      ...(typeof user?.canDeleteReservations === "boolean" ? { canDeleteReservations: user.canDeleteReservations } : {}),
       passwordHash: "",
     };
 

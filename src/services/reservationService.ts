@@ -166,7 +166,7 @@ export function calculateReservationsHash(reservations: readonly Reservation[]):
       ? `${r.cartaCompromisoAdjunta.name || ''}:${r.cartaCompromisoAdjunta.uploadedAt || ''}`
       : '';
 
-    rows[i] = `${r.id || ''}|${r.version ?? 0}|${r.fecha || ''}|${r.horaInicio || ''}|${r.horaFin || ''}|${r.espacio || ''}|${r.tipoActividad || ''}|${r.tipoPrestamo || ''}|${r.responsable || ''}|${r.descripcion || ''}|${r.cantidadParticipantes || 0}|${r.importante || ''}|${r.realizada || ''}|${r.serieRecurrente || r.recurrenteId || ''}|${equipStr}|${r.comentarios || ''}|${r.estado || ''}|${r.terminaDiaSiguiente ? '1' : '0'}|${r.rut || ''}|${r.telefonoContacto || ''}|${r.emailContacto || ''}|${r.domicilio || ''}|${r.montaje || ''}|${r.reemplazaReservaId || ''}|${r.reemplazadaPorReservaId || ''}|${r.motivoReemplazo || ''}|${r.horarioExtendidoAutorizado ? '1' : '0'}|${delReqStr}|${letterStr}|${r.updatedAt || ''}`;
+    rows[i] = `${r.id || ''}|${r.version ?? 0}|${r.fecha || ''}|${r.horaInicio || ''}|${r.horaFin || ''}|${r.espacio || ''}|${r.tipoActividad || ''}|${r.tipoPrestamo || ''}|${r.responsable || ''}|${r.descripcion || ''}|${r.cantidadParticipantes || 0}|${r.importante || ''}|${r.realizada || ''}|${r.serieRecurrente || r.recurrenteId || ''}|${equipStr}|${r.comentarios || ''}|${r.estado || ''}|${r.terminaDiaSiguiente ? '1' : '0'}|${r.rut || ''}|${r.telefonoContacto || ''}|${r.emailContacto || ''}|${r.domicilio || ''}|${r.montaje ? `${r.montaje.tipo}:${r.montaje.instrucciones}` : ''}|${r.reemplazaReservaId || ''}|${r.reemplazadaPorReservaId || ''}|${r.motivoReemplazo || ''}|${r.horarioExtendidoAutorizado ? '1' : '0'}|${delReqStr}|${letterStr}|${r.updatedAt || ''}`;
   }
 
   return fastHashRowStream(rows);
@@ -616,7 +616,7 @@ export function setLocalCache(
         if (pendingLocalStorageTimer) clearTimeout(pendingLocalStorageTimer);
         pendingLocalStorageTimer = setTimeout(() => {
           flushLocalCachePersistence();
-        }, 0);
+        }, 120);
       } else {
         flushLocalCachePersistence();
       }
@@ -779,7 +779,7 @@ export function subscribeToReservations(
           const syncTimestamp = Date.now();
 
           // HASH CHECK: If Firestore payload hash matches local cache hash, skip redundant state churn
-          if (incomingFirestoreHash && incomingFirestoreHash === currentLocalHash && inMemoryReservationsCache && inMemoryReservationsCache.length > 0) {
+          if (incomingFirestoreHash && incomingFirestoreHash === currentLocalHash && inMemoryReservationsCache && inMemoryReservationsCache.length === sorted.length) {
             if (currentMeta) {
               setLocalCacheMetadata({
                 ...currentMeta,
@@ -788,7 +788,7 @@ export function subscribeToReservations(
               });
             }
             inMemoryLastFirestoreHash = incomingFirestoreHash;
-            onData(sorted, true, false, syncTimestamp);
+            onData(getLocalCache(), true, false, syncTimestamp);
             return;
           }
 
@@ -873,9 +873,20 @@ export function subscribeToReservationsByDateRange(
           list.push(normalizeReservationFromFirestore(docSnap.id, rawData));
         });
 
-        const { merged } = mergeReservationWindow(list, inRange);
+        const { merged, hasOlderRows } = mergeReservationWindow(list, inRange);
+        const syncTimestamp = Date.now();
+        const incomingHash = hasOlderRows ? null : calculateReservationsHash(merged);
+        const currentMeta = getLocalCacheMetadata();
+        const currentLocalHash = currentMeta?.dataHash ?? inMemoryDataHash ?? null;
+        if (incomingHash && incomingHash === currentLocalHash && inMemoryReservationsCache && inMemoryReservationsCache.length === merged.length) {
+          if (currentMeta) {
+            setLocalCacheMetadata({ ...currentMeta, lastSyncTime: syncTimestamp });
+          }
+          onData(getLocalCache().filter(inRange), true, false);
+          return;
+        }
 
-        setLocalCache(merged, { lastSyncTime: Date.now() });
+        setLocalCache(merged, { lastSyncTime: syncTimestamp });
         onData(merged.filter(inRange), true, false);
       },
       (error) => {

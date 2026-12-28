@@ -370,12 +370,13 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
   const [autoFilledContactNotice, setAutoFilledContactNotice] = useState<boolean>(false);
 
-  const handleResponsableChange = (name: string) => {
+  const handleResponsableChange = useCallback((name: string) => {
     const key = name.trim().toLowerCase();
     const matched = knownResponsablesMap.get(key);
+    const current = latestFormDataRef.current;
 
-    if (matched && (!formData.rut || (applicantKey(formData.rut) && applicantKey(formData.rut) === applicantKey(matched.rut))) &&
-      (!formData.telefonoContacto || !formData.rut || !formData.emailContacto)) {
+    if (matched && (!current.rut || (applicantKey(current.rut) && applicantKey(current.rut) === applicantKey(matched.rut))) &&
+      (!current.telefonoContacto || !current.rut || !current.emailContacto)) {
       setFormData(prev => ({
         ...prev,
         responsable: name,
@@ -389,7 +390,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     } else {
       setFormData(prev => ({ ...prev, responsable: name }));
     }
-  };
+  }, [knownResponsablesMap]);
 
   // Conflict dialog and submission state
   const [showConflictDialog, setShowConflictDialog] = useState<boolean>(false);
@@ -999,6 +1000,10 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
   // Re-hydrate series dates/schedules if prepareReservationEditor asynchronously fetched remote series rows
   const hydratedSeriesCountRef = useRef<number>(0);
+  const latestFormDataRef = useRef(formData);
+  latestFormDataRef.current = formData;
+  const latestScheduleFingerprintRef = useRef(scheduleFingerprint);
+  latestScheduleFingerprintRef.current = scheduleFingerprint;
   useEffect(() => {
     if (!isOpen || !editingReservation || isDuplicating || isSingleDayMultiSpaceReservation(editingReservation)) {
       hydratedSeriesCountRef.current = 0;
@@ -1024,7 +1029,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       const grewDuringHydration = matches.length > hydratedSeriesCountRef.current;
       hydratedSeriesCountRef.current = matches.length;
       const hasLocalScheduleChanges = Boolean(
-        initialFormBaseline && initialFormBaseline.schedule !== scheduleFingerprint
+        initialFormBaseline && initialFormBaseline.schedule !== latestScheduleFingerprintRef.current
       );
 
       if (!hasLocalScheduleChanges && matches.length > 0 && (grewDuringHydration || wasTransitioningToReady)) {
@@ -1077,8 +1082,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     hydratedSeriesCountRef.current = matches.length;
     if (prevCount === 0) return;
     const hasLocalChanges = Boolean(initialFormBaseline &&
-      (initialFormBaseline.schedule !== scheduleFingerprint ||
-        !arePlainValuesEqual(initialFormBaseline.form, formData)));
+      (initialFormBaseline.schedule !== latestScheduleFingerprintRef.current ||
+        !arePlainValuesEqual(initialFormBaseline.form, latestFormDataRef.current)));
     if (hasLocalChanges) {
       setSeriesConcurrencyDetected(true);
       return;
@@ -1123,7 +1128,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       setInitialFormBaseline(null);
       setInitializationRevision((rev) => rev + 1);
     }
-  }, [isOpen, editingReservation, isDuplicating, isSeriesHydrating, allReservations, suggestedSlot, initialFormBaseline, scheduleFingerprint, formData]);
+  }, [isOpen, editingReservation, isDuplicating, isSeriesHydrating, allReservations, suggestedSlot, initialFormBaseline]);
 
   // Synchronize start date if primary date changes
   const handlePrimaryDateChange = (newDate: string) => {
@@ -1999,6 +2004,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             setFormData={setFormData}
             availableSpaces={availableSpaces}
             allReservations={availability.reservations}
+            availabilityIndex={availabilityIndex}
             availabilityReady={availabilityReady}
             spaceBlocks={spaceBlocks}
             editingReservation={editingReservation}

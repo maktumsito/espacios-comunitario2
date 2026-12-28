@@ -743,6 +743,8 @@ SelectedDayAgenda.displayName = 'SelectedDayAgenda';
 interface CalendarViewProps {
   reservations: Reservation[];
   allReservations?: Reservation[];
+  reservationDateIndex?: Map<string, Reservation[]>;
+  allReservationDateIndex?: Map<string, Reservation[]>;
   agendaReadState?: 'confirmed' | 'updating' | 'loading' | 'error';
   showTodayButton?: boolean;
   spaces?: SpaceInfo[];
@@ -765,6 +767,8 @@ const EMPTY_DAY_RESERVATIONS: Reservation[] = [];
 const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   reservations: suppliedReservations,
   allReservations: suppliedAllReservations,
+  reservationDateIndex: suppliedReservationDateIndex,
+  allReservationDateIndex: suppliedAllReservationDateIndex,
   agendaReadState = 'confirmed',
   showTodayButton = true,
   spaces: spaceCatalog = SPACES_LIST,
@@ -781,7 +785,10 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   canCreateReservations = true
 }) => {
   const spaces = useMemo(() => getEnabledSpaces(spaceCatalog), [spaceCatalog]);
-  const reservations = useMemo(() => filterEnabledSpaceReservations(suppliedReservations, spaceCatalog), [suppliedReservations, spaceCatalog]);
+  const reservations = useMemo(
+    () => (suppliedReservationDateIndex ? suppliedReservations : filterEnabledSpaceReservations(suppliedReservations, spaceCatalog)),
+    [suppliedReservationDateIndex, suppliedReservations, spaceCatalog]
+  );
   const spaceBlocks = useMemo(() => suppliedBlocks.filter(block => hasEnabledSpace(block.espacio, spaceCatalog)), [suppliedBlocks, spaceCatalog]);
   const [currentDate, setCurrentDate] = useState<Date>(() => propSelectedDate || new Date());
   const [selectedDay, setSelectedDay] = useState<Date>(() => propSelectedDate || new Date());
@@ -828,8 +835,10 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   }, [currentYear, currentMonth]);
 
   // Standardized in-memory hash map index grouping reservations by date in O(N)
-  const reservationIndex = useReservationDateIndex(reservations);
-  const allReservationIndex = useReservationDateIndex(suppliedAllReservations ?? suppliedReservations);
+  const fallbackReservationIndex = useReservationDateIndex(suppliedReservationDateIndex ? EMPTY_DAY_RESERVATIONS : reservations);
+  const fallbackAllReservationIndex = useReservationDateIndex(suppliedAllReservationDateIndex ? EMPTY_DAY_RESERVATIONS : (suppliedAllReservations ?? suppliedReservations));
+  const reservationIndex = suppliedReservationDateIndex ?? fallbackReservationIndex;
+  const allReservationIndex = suppliedAllReservationDateIndex ?? fallbackAllReservationIndex;
 
   // Pre-index active space blocks by date once per spaceBlocks change for O(1) cell lookups
   const { spaceBlocksByDate, longSpanBlocks } = useMemo(() => {

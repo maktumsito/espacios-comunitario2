@@ -315,7 +315,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
       action: 'DATA_EXPORTED',
       description: `Planilla filtrada (${formatLabel}) de ${rows.length} actividades (${startDate} a ${endDate}) con datos personales`,
       reservaId: 'filtered_schedule_export',
-      user: getStoredAuthUser(),
+      user: currentUser ?? getStoredAuthUser(),
     }).catch(() => {});
   };
 
