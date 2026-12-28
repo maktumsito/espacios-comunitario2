@@ -4,18 +4,26 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LoginScreen } from '../LoginScreen';
 import { PasswordPromptModal } from '../PasswordPromptModal';
 
-const mocks = vi.hoisted(() => ({ accounts: vi.fn(), authenticate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ accounts: vi.fn(), authenticate: vi.fn(), google: vi.fn() }));
 vi.mock('../../services/authService', () => ({
   fetchLoginAccounts: mocks.accounts,
   authenticateUser: mocks.authenticate,
-  authenticateGoogleSession: vi.fn(),
-  getLockoutStatus: () => ({ isLocked: false, remainingSeconds: 0 }),
+  getGoogleEmergencyError: () => '',
+  signInWithGoogleClient: mocks.google,
 }));
+vi.mock('../../firebase/gateway', () => ({ usesDataApi: () => true, usesGoogleEmergencyRedirect: () => false }));
+
 const users = [
   { username: 'ana.login', name: 'Ana Pérez', initials: 'AP', role: 'Coordinador', avatarColor: 'bg-blue-600' },
   { username: 'pedro.login', name: 'Pedro González', initials: 'PG', role: 'Auxiliar', avatarColor: 'bg-green-600' },
 ];
-beforeEach(() => { vi.clearAllMocks(); mocks.accounts.mockResolvedValue(users); mocks.authenticate.mockResolvedValue({ success: true, user: users[0] }); });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.accounts.mockResolvedValue(users);
+  mocks.authenticate.mockResolvedValue({ success: true, user: users[0] });
+  mocks.google.mockResolvedValue(users[0]);
+});
 afterEach(cleanup);
 
 function renderAccess(kind: string, onSuccess = vi.fn()) {
@@ -24,51 +32,56 @@ function renderAccess(kind: string, onSuccess = vi.fn()) {
   return onSuccess;
 }
 
-it.each(['login', 'prompt'])('%s selects the clicked account and asks only for its password', async kind => {
+function submit(kind: string) {
+  fireEvent.click(screen.getByRole('button', { name: kind === 'login' ? 'Ingresar' : 'Confirmar identidad' }));
+}
+
+it.each(['login', 'prompt'])('%s lists the users and requests the selected account password', async kind => {
   const onSuccess = renderAccess(kind);
-  const password = screen.getByLabelText(/^2\./) as HTMLInputElement;
-  expect(password.disabled).toBe(true);
-  expect(document.querySelector('input[autocomplete="username"]')).toBeNull();
-  expect(document.querySelectorAll('input').length).toBe(1);
+  expect(screen.queryByLabelText(/Contraseña/)).toBeNull();
   const account = await screen.findByRole('button', { name: 'Ana Pérez' });
+  expect(screen.getByRole('button', { name: 'Pedro González' })).toBeTruthy();
   fireEvent.click(account);
   expect(account.getAttribute('aria-pressed')).toBe('true');
+  const password = screen.getByLabelText('Contraseña de Ana Pérez');
   expect(document.activeElement).toBe(password);
   fireEvent.change(password, { target: { value: 'personal-password' } });
-  fireEvent.click(screen.getByRole('button', { name: kind === 'login' ? 'Ingresar al Sistema' : 'Habilitar Edición' }));
+  submit(kind);
   await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(users[0]));
   expect(mocks.authenticate).toHaveBeenCalledExactlyOnceWith('ana.login', 'personal-password');
 });
 
-it.each(['login', 'prompt'])('%s clears the password when a different user is selected', async kind => {
+it.each(['login', 'prompt'])('%s clears the password when another user is selected', async kind => {
   renderAccess(kind);
   fireEvent.click(await screen.findByRole('button', { name: 'Ana Pérez' }));
-  const password = screen.getByLabelText(/^2\./) as HTMLInputElement;
-  fireEvent.change(password, { target: { value: 'anas-password' } });
+  fireEvent.change(screen.getByLabelText('Contraseña de Ana Pérez'), { target: { value: 'anas-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Pedro González' }));
-  expect(password.value).toBe('');
+  expect((screen.getByLabelText('Contraseña de Pedro González') as HTMLInputElement).value).toBe('');
   expect(screen.getByRole('button', { name: 'Pedro González' }).getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByRole('button', { name: 'Ana Pérez' }).getAttribute('aria-pressed')).toBe('false');
   expect(mocks.authenticate).not.toHaveBeenCalled();
 });
 
-it.each(['login', 'prompt'])('%s keeps the account selected after a wrong password', async kind => {
+it.each(['login', 'prompt'])('%s keeps the selected user after an incorrect password', async kind => {
   mocks.authenticate.mockResolvedValue({ success: false, error: 'Clave incorrecta' });
   const onSuccess = renderAccess(kind);
   fireEvent.click(await screen.findByRole('button', { name: 'Ana Pérez' }));
-  fireEvent.change(screen.getByLabelText(/^2\./), { target: { value: 'wrong-password' } });
-  fireEvent.click(screen.getByRole('button', { name: kind === 'login' ? 'Ingresar al Sistema' : 'Habilitar Edición' }));
+  fireEvent.change(screen.getByLabelText('Contraseña de Ana Pérez'), { target: { value: 'wrong-password' } });
+  submit(kind);
   expect((await screen.findByRole('alert')).textContent).toContain('Clave incorrecta');
   expect(screen.getByRole('button', { name: 'Ana Pérez' }).getAttribute('aria-pressed')).toBe('true');
   expect(onSuccess).not.toHaveBeenCalled();
 });
 
-it.each(['login', 'prompt'])('%s can retry loading users without a previously saved session', async kind => {
+it.each(['login', 'prompt'])('%s retries a directory error and keeps Google under emergency access', async kind => {
   mocks.accounts.mockRejectedValueOnce(new Error('Unavailable'));
-  renderAccess(kind);
+  const onSuccess = renderAccess(kind);
   expect((await screen.findByRole('alert')).textContent).toContain('lista de usuarios');
   fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
   await screen.findByRole('button', { name: 'Ana Pérez' });
+  expect(screen.queryByRole('button', { name: 'Ingresar con Google' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Acceso de emergencia' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ingresar con Google' }));
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledExactlyOnceWith(users[0]));
   expect(mocks.accounts).toHaveBeenCalledTimes(2);
   expect(mocks.authenticate).not.toHaveBeenCalled();
 });

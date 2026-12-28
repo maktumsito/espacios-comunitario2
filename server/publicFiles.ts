@@ -26,12 +26,12 @@ export function registerPublicFiles(app: Express, distPath: string) {
   // This directory also contains the Node executable and its source map.
   const publicFiles = new Set(fs.readdirSync(distPath).filter(name =>
     /\.(html|png|ico|svg|woff2|txt|webmanifest)$/i.test(name) ||
-    ['sw.js', 'firebase-messaging-sw.js', 'build-info.json', 'manifest.json'].includes(name)
+    ['sw.js', 'sw-cleanup.js', 'firebase-messaging-sw.js', 'build-info.json', 'manifest.json'].includes(name)
   ).map(name => '/' + name));
   const serve = express.static(distPath, {
     ...immutable,
     setHeaders(res, filename) {
-      if (/\.html$|(?:manifest\.json|build-info\.json|sw\.js|firebase-messaging-sw\.js)$/.test(filename)) {
+      if (/\.html$|(?:manifest\.json|build-info\.json|sw\.js|sw-cleanup\.js|firebase-messaging-sw\.js)$/.test(filename)) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       }
       if (/(?:sw\.js|firebase-messaging-sw\.js)$/.test(filename)) {

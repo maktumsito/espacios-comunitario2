@@ -60,9 +60,9 @@ it('automatically clears credentials and requires signing in again at the exact 
   expect(screen.getByText('Agenda')).toBeTruthy();
   act(() => vi.advanceTimersByTime(1));
   expect(screen.queryByText('Agenda')).toBeNull();
-  expect(screen.getByRole('status').textContent).toContain('Tu sesión venció');
-  expect((screen.getByLabelText('Usuario') as HTMLInputElement).value).toBe('');
-  expect((screen.getByLabelText('Contraseña') as HTMLInputElement).value).toBe('');
+  expect(screen.getByText(/Tu sesión venció/).getAttribute('role')).toBe('status');
+  expect(screen.queryByLabelText(/Contraseña/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Acceso de emergencia' }).getAttribute('aria-expanded')).toBe('false');
   expect(getAuthSessionToken()).toBe('');
 });
 

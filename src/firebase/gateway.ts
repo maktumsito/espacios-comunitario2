@@ -7,12 +7,18 @@ export * from "firebase/firestore";
 export { OperationType, handleFirestoreError } from './firestoreError';
 
 let serverAuthEnabled = false;
+let googleEmergencyRedirect = false;
 export const usesDataApi = () => serverAuthEnabled && typeof window !== 'undefined';
+export const usesGoogleEmergencyRedirect = () => googleEmergencyRedirect;
 
 export async function loadDataApiMode(): Promise<void> {
   try {
     const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
-    if (response.ok) serverAuthEnabled = (await response.json()).serverAuthEnabled === true;
+    if (response.ok) {
+      const health = await response.json();
+      serverAuthEnabled = health.serverAuthEnabled === true;
+      googleEmergencyRedirect = serverAuthEnabled && health.googleEmergencyRedirect === true;
+    }
   } catch {
     // Keep the Firebase client path available if the server mode cannot be confirmed.
   }

@@ -16,6 +16,7 @@ import { AppSessions, requireReservationWriter } from './server/appSession';
 import { migrateAccountPassword } from './server/accountPasswordMigration';
 import { SharedServerDocument } from './server/sharedDocument';
 import { GmailConnection } from './server/gmailConnection';
+import { googleEmergencyConfig, registerGoogleEmergencyLogin } from './server/googleEmergencyLogin';
 import { registerScheduledCheck, profileRetryGate, singleFlight, checkIndependentDispatches } from './server/scheduledDispatch';
 import { createImportantEmailService, registerImportantEmailRoutes, IMPORTANT_EMAIL_CONFIG_DOC, IMPORTANT_EMAIL_STATE_DOC } from './server/importantReservationsEmail';
 import { dispatchCakeNotices } from './server/reservationCakes';
@@ -61,6 +62,7 @@ const TIMEZONE = 'America/Santiago';
 
 
 const serverDbEnabled = isServerDatabaseEnabled();
+const emergencyGoogle = serverDbEnabled ? googleEmergencyConfig() : null;
 
 function getServerDb(): Firestore | null {
   if (!serverDbEnabled) return null;
@@ -758,6 +760,7 @@ async function startServer() {
     res.set('Cache-Control', 'no-store').json({
       status: 'ok',
       serverAuthEnabled: serverDbEnabled,
+      googleEmergencyRedirect: emergencyGoogle !== null,
       build: APP_BUILD_INFO,
       serverTimeUtc: new Date().toISOString(),
       santiagoTime: `${santiago.dateStr} ${santiago.timeFormatted}`,
@@ -831,11 +834,7 @@ async function startServer() {
 
   let stopDataApi: (() => void) | undefined;
   if (serverDbEnabled) {
-    appSessions.register(app, isEmulatorDatabaseEnabled() ? async () => {
-      const snapshot = await getServerDatabase().collection('usuarios_sistema')
-        .select('username', 'name', 'role', 'initials', 'avatarColor').get();
-      return snapshot.docs.map(doc => doc.data() as UserAccount);
-    } : undefined, async verifiedEmail => {
+    const findGoogleUsername = async (verifiedEmail: string) => {
       const email = verifiedEmail.trim().toLowerCase();
       const users = getServerDatabase().collection('usuarios_sistema');
       const [byEmail, byUsername] = await Promise.all([
@@ -848,7 +847,13 @@ async function startServer() {
       }
       const username = matches.values().next().value;
       return matches.size === 1 && typeof username === 'string' ? username : null;
-    });
+    };
+    appSessions.register(app, async () => {
+      const snapshot = await getServerDatabase().collection('usuarios_sistema')
+        .select('username', 'name', 'initials', 'avatarColor').get();
+      return snapshot.docs.map(doc => doc.data() as UserAccount);
+    }, findGoogleUsername);
+    if (emergencyGoogle) registerGoogleEmergencyLogin(app, emergencyGoogle, appSessions, findGoogleUsername);
     stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
     registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
     registerRequestAiApi(app, appSessions);

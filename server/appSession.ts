@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Express, RequestHandler } from 'express';
+import type { Express, Request, RequestHandler } from 'express';
 import type { AuthUser, UserAccount, LoginAccount } from '../src/services/authService';
 import { publicProfile,verifyPassword, verifyLegacyPassword } from './passwords';
 import { reservationPermission, reservationPermissionKeys } from '../src/utils/userPermissions';
@@ -153,6 +153,19 @@ export class AppSessions {
     return !!claims && !!account && account.username===claims.username && equal(claims.version,this.binding(account));
   }
 
+  async createGoogleSession(email: string, findUsername: (email: string) => Promise<string | null>, req: Request) {
+    const verifiedEmail = email.trim().toLowerCase();
+    const username = await findUsername(verifiedEmail);
+    const account = username ? await this.account(username) : null;
+    if (!account || (account.email || account.username).trim().toLowerCase() !== verifiedEmail) return null;
+    const { passwordHash: _password, ...user } = publicProfile(account);
+    void this.securityAudit?.log({
+      eventType: 'AUTH_GOOGLE_SUCCESS', actor: user.username, actorRole: user.role,
+      outcome: 'success', ip: extractClientIp(req), correlationId: extractCorrelationId(req),
+    });
+    return { user, token: this.issue(user, Date.now(), this.binding(account)) };
+  }
+
   readonly requireAuth: RequestHandler = async (req, res, next) => {
     const correlationId = extractCorrelationId(req);
     res.setHeader('X-Correlation-Id', correlationId);
@@ -193,8 +206,9 @@ export class AppSessions {
           return;
         }
         const accounts = await readLoginAccounts();
-        const users = accounts.map(({ username, name, role, initials, avatarColor }) =>
-          ({ username, name, role, initials, avatarColor }));
+        const users = accounts
+          .filter(({ username, name }) => typeof username === 'string' && username.trim() && typeof name === 'string' && name.trim())
+          .map(({ username, name, initials, avatarColor }) => ({ username, name, initials, avatarColor }));
         users.sort((a, b) => a.name.localeCompare(b.name, 'es'));
         this.directoryCache = { users, expiresAt: Date.now() + DIRECTORY_CACHE_MS };
         res.json({ success: true, users });
@@ -247,15 +261,12 @@ export class AppSessions {
           void this.securityAudit?.log({ eventType: 'AUTH_GOOGLE_FAILURE', actor: username, outcome: 'failure', ip, correlationId, details: { reason: 'unverified_google_token' } });
           res.status(401).json({ success: false, error: 'Google no confirmó la identidad.' }); return;
         }
-        const resolvedUsername = findGoogleUsername ? await findGoogleUsername(email) : username;
-        const account = resolvedUsername ? await this.account(resolvedUsername) : null;
-        if (!account || (account.email || account.username).trim().toLowerCase() !== email.trim().toLowerCase()) {
+        const session = await this.createGoogleSession(email, findGoogleUsername ?? (async () => username), req);
+        if (!session) {
           void this.securityAudit?.log({ eventType: 'AUTH_GOOGLE_FAILURE', actor: username, outcome: 'denied', ip, correlationId, details: { reason: 'email_mismatch' } });
           res.status(403).json({ success: false, error: 'La cuenta de Google no tiene acceso asignado.' }); return;
         }
-        const { passwordHash: _password, ...user } = publicProfile(account);
-        void this.securityAudit?.log({ eventType: 'AUTH_GOOGLE_SUCCESS', actor: user.username, actorRole: user.role, outcome: 'success', ip, correlationId });
-        res.json({ success: true, user, token: this.issue(user, Date.now(),this.binding(account)) });
+        res.json({ success: true, ...session });
       } catch { res.status(503).json({ success: false, error: 'No se pudo verificar la cuenta de Google.' }); }
     });
     app.post('/api/auth/session', async (req, res) => {

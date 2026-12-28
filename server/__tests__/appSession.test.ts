@@ -31,7 +31,7 @@ it('lists selectable users without a session while withholding secrets and permi
     const response = await fetch(`${base}/api/auth/users`);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual({ success: true, users: [{ username: 'reader', name: 'Usuario Lector', role: 'Auxiliar', initials: 'UL', avatarColor: 'bg-blue-600' }] });
+    expect(await response.json()).toEqual({ success: true, users: [{ username: 'reader', name: 'Usuario Lector', initials: 'UL', avatarColor: 'bg-blue-600' }] });
     expect((await fetch(`${base}/protected`)).status).toBe(401);
     expect((await login(base, 'wrong')).status).toBe(401);
   });

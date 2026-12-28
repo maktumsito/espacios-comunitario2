@@ -44,7 +44,7 @@ export interface UserAccount extends AuthUser {
   passwordHash: string;
 }
 
-export type LoginAccount = Pick<AuthUser, 'username' | 'name' | 'role' | 'initials' | 'avatarColor'>;
+export type LoginAccount = Pick<AuthUser, 'username' | 'name' | 'initials' | 'avatarColor'>;
 
 /** Only the display directory is returned when authenticated in Client SDK mode. */
 export async function fetchLoginAccounts(signal?: AbortSignal): Promise<LoginAccount[]> {
@@ -57,7 +57,6 @@ export async function fetchLoginAccounts(signal?: AbortSignal): Promise<LoginAcc
       return {
         username: data.username,
         name: data.name,
-        role: data.role,
         initials: data.initials,
         avatarColor: data.avatarColor,
       };
@@ -390,6 +389,40 @@ export async function signInWithGoogleClient(): Promise<AuthUser> {
   const token = await fbUser.getIdToken();
   saveAuthUser(profile, SESSION_DURATION_MS, { token, expiresAt: Date.now() + SESSION_DURATION_MS });
   return profile;
+}
+
+let googleEmergencyError = '';
+export const getGoogleEmergencyError = () => googleEmergencyError;
+
+export async function finishGoogleEmergencySignIn(): Promise<void> {
+  const url = new URL(window.location.href);
+  const status = url.searchParams.get('googleAccess');
+  if (!status) return;
+  url.searchParams.delete('googleAccess');
+  window.history.replaceState(window.history.state, '', url);
+  if (status === 'denied') {
+    googleEmergencyError = 'La cuenta de Google no tiene un correo verificado vinculado al directorio.';
+    return;
+  }
+  if (status === 'cancelled') {
+    googleEmergencyError = 'Se canceló el acceso de emergencia.';
+    return;
+  }
+  try {
+    if (status === 'ready') {
+      const response = await fetch('/api/auth/google/complete', {
+        method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(8_000),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        if (result.success && result.user && typeof result.token === 'string') {
+          saveAuthUser(result.user, SESSION_DURATION_MS, result);
+          return;
+        }
+      }
+    }
+  } catch { /* Allow the user to retry from the login screen. */ }
+  googleEmergencyError = 'No se pudo completar el acceso de emergencia. Intenta nuevamente.';
 }
 
 export function subscribeToFirebaseAuth(
