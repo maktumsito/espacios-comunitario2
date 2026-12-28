@@ -1,4 +1,4 @@
-import { readBrowserSessionToken } from './browserSession';
+import { getFreshFirebaseIdToken } from './authService';
 
 export interface GmailServerStatus {
   connected: boolean;
@@ -8,7 +8,7 @@ export interface GmailServerStatus {
 }
 
 export async function gmailServerRequest(path: string, body?: unknown): Promise<any> {
-  const token = readBrowserSessionToken();
+  const token = await getFreshFirebaseIdToken();
   const response = await fetch(`/api/email/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',

@@ -1,54 +1,72 @@
-import { collection, dataRequest, doc, getDoc, getDocs, query, usesDataApi, where } from '../firebase/gateway';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  where,
+} from '../firebase/gateway';
 import { getDb } from '../firebase/config';
-import type { DistributionSnapshot, DistributionProposal, EquipmentItem, Reservation, SpaceBlock, SpaceInfo } from '../types';
-import { commitReservationChanges, normalizeReservationFromFirestore } from './reservationService';
-import { getStoredSpaces } from './adminConfigService';
-import { getStoredEquipment } from './equipmentService';
+import type {
+  DistributionSnapshot,
+  DistributionProposal,
+  Reservation,
+  SpaceBlock,
+  SpaceInfo,
+  EquipmentItem,
+} from '../types';
+import { commitReservationChanges } from './reservationService';
 import { validateReservationWithZod } from '../schemas/reservationSchema';
 import { prepareReservation } from './reservationWriter';
+import { getStoredSpaces } from './adminConfigService';
+import { getStoredEquipment } from './equipmentService';
 
-export async function loadDistributionSnapshot(fecha: string, signal?: AbortSignal, fechaFin?: string): Promise<DistributionSnapshot> {
-  if (usesDataApi()) {
-    const response = await dataRequest('/api/reservations/planning-snapshot', { fecha, fechaFin }, signal);
-    if (response.snapshot?.fecha !== fecha || (fechaFin !== undefined && response.snapshot.fechaFin !== fechaFin) ||
-      !Array.isArray(response.snapshot.reservations) ||
-      !Array.isArray(response.snapshot.blocks) || !Array.isArray(response.snapshot.spaces) || !Array.isArray(response.snapshot.equipment))
-      throw new Error('No se pudo confirmar la lectura completa de la jornada. Reintenta.');
-    return response.snapshot;
-  }
-
+export async function loadDistributionSnapshot(
+  fecha: string,
+  _signal?: AbortSignal,
+  fechaFin?: string,
+): Promise<DistributionSnapshot> {
   const db = getDb();
-  const endDate = fechaFin && fechaFin >= fecha ? fechaFin : fecha;
-  const reservationsQuery = endDate > fecha
-    ? query(collection(db, 'reservas'), where('fecha', '>=', fecha), where('fecha', '<=', endDate))
-    : query(collection(db, 'reservas'), where('fecha', '==', fecha));
-  const blocksQuery = query(collection(db, 'bloqueos_espacios'), where('activo', '==', true));
-
-  const [resSnap, blocksSnap, spacesSnap, equipmentSnap] = await Promise.all([
-    getDocs(reservationsQuery),
-    getDocs(blocksQuery),
+  const endDate = fechaFin || fecha;
+  const [resSnap, blocksSnap, spacesSnap, equipSnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'reservas'),
+        where('fecha', '>=', fecha),
+        where('fecha', '<=', endDate),
+        limit(1000),
+      ),
+    ),
+    getDocs(
+      query(
+        collection(db, 'bloqueos_espacios'),
+        where('fechaFin', '>=', fecha),
+        limit(300),
+      ),
+    ),
     getDoc(doc(db, 'configuracion_sistema', 'espacios')),
     getDoc(doc(db, 'configuracion_sistema', 'equipamiento')),
   ]);
 
-  if (signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
-
-  const reservations: Reservation[] = resSnap.docs.map(d =>
-    normalizeReservationFromFirestore(d.id, d.data() as Record<string, any>),
-  );
-  const blocks: SpaceBlock[] = blocksSnap.docs
-    .map(d => ({ ...(d.data() as Record<string, any>), id: d.id } as SpaceBlock))
-    .filter(b => b.activo !== false && b.fechaInicio <= endDate && b.fechaFin >= fecha);
-  const rawSpaces = spacesSnap.exists() ? (spacesSnap.data() as any)?.data : null;
-  const spaces: SpaceInfo[] = Array.isArray(rawSpaces) ? rawSpaces : getStoredSpaces();
-  const rawEquipment = equipmentSnap.exists() ? ((equipmentSnap.data() as any)?.items || (equipmentSnap.data() as any)?.data) : null;
-  const equipment: EquipmentItem[] = Array.isArray(rawEquipment) ? rawEquipment : getStoredEquipment();
+  const reservations = resSnap.docs.map((d) => ({
+    ...(d.data() as Reservation),
+    id: d.id,
+  }));
+  const blocks = blocksSnap.docs
+    .map((d) => ({ ...(d.data() as SpaceBlock), id: d.id }))
+    .filter((b) => b.activo !== false && b.fechaInicio <= endDate && b.fechaFin >= fecha);
+  const spaces: SpaceInfo[] = spacesSnap.exists() && Array.isArray(spacesSnap.data()?.data)
+    ? (spacesSnap.data()?.data as SpaceInfo[])
+    : getStoredSpaces();
+  const equipment: EquipmentItem[] = equipSnap.exists() && Array.isArray(equipSnap.data()?.items)
+    ? (equipSnap.data()?.items as EquipmentItem[])
+    : getStoredEquipment();
 
   return {
     fecha,
     loadedAt: new Date().toISOString(),
+    ...(fechaFin !== undefined ? { fechaFin } : {}),
     reservations,
     blocks,
     spaces,

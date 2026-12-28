@@ -3,14 +3,14 @@ import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
 import {
   collection,
   doc,
+  documentId,
   getDocs,
   getDoc,
+  limit,
   query,
   where,
   orderBy,
-  limit,
-  startAfter,
-  runTransaction,
+  writeBatch,
   usesDataApi,
   Unsubscribe
 } from '../firebase/gateway';
@@ -1359,8 +1359,6 @@ export async function deleteAllHolidayReservations(): Promise<{
  * `daysOld` (default 30 days) to keep Firestore within quotas and reduce query overhead.
  * Runs at most once every 7 days.
  */
-export const SLOT_CLEANUP_META_KEY = 'espacios_slot_cleanup_meta_v1';
-
 export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<number> {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return 0;
   if (!isCoordinatorOrAdmin(getStoredAuthUser())) return 0;
@@ -1374,84 +1372,47 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
       return 0; // Throttle: already checked within the last 7 days
     }
 
-    if (usesDataApi()) {
-      const token = getAuthSessionToken();
-      const res = await fetch('/api/admin/purge-expired-slots', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({ daysOld })
+    if (!usesDataApi()) {
+      const db = getDb();
+      const cutoffDateStr = addChileCalendarDays(getChileLocalDateString(), -Math.max(1, Math.min(365, Math.floor(daysOld))));
+      const snap = await getDocs(
+        query(
+          collection(db, SLOTS_COLLECTION),
+          where(documentId(), '<', `${cutoffDateStr}_`),
+          orderBy(documentId()),
+          limit(200),
+        ),
+      );
+      const emptyDocs = snap.docs.filter((d) => {
+        const datePrefix = d.id.slice(0, 10);
+        const bookings = (d.data() as { bookings?: unknown })?.bookings;
+        return /^\d{4}-\d{2}-\d{2}$/.test(datePrefix) && datePrefix < cutoffDateStr && Array.isArray(bookings) && bookings.length === 0;
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem(PURGE_KEY, String(now));
-        return data.purgedCount || 0;
+      if (emptyDocs.length > 0) {
+        const batch = writeBatch(db);
+        emptyDocs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
       }
-      return 0;
+      localStorage.setItem(PURGE_KEY, String(now));
+      return emptyDocs.length;
     }
 
-    const db = getDb();
-    const cutoffDateStr = addChileCalendarDays(getChileLocalDateString(), -Math.max(1, Math.floor(daysOld)));
-    const PAGE_SIZE = 150;
-    let purgedCount = 0;
-    let cursor: any = undefined;
+    const token = getAuthSessionToken();
+    const res = await fetch('/api/admin/purge-expired-slots', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({ daysOld })
+    });
 
-    for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
-      const constraints: any[] = [
-        where('fecha', '<', cutoffDateStr),
-        orderBy('fecha', 'asc'),
-        limit(PAGE_SIZE),
-      ];
-      if (cursor) constraints.push(startAfter(cursor));
-
-      const pageSnap = await getDocs(query(collection(db, SLOTS_COLLECTION), ...constraints));
-      if (pageSnap.empty) break;
-
-      const emptyExpiredIds = pageSnap.docs
-        .filter((d) => {
-          const data = d.data() as Record<string, any>;
-          const fecha = typeof data?.fecha === 'string' ? data.fecha : '';
-          const reservations = Array.isArray(data?.reservations) ? data.reservations : [];
-          return Boolean(fecha) && fecha < cutoffDateStr && reservations.length === 0;
-        })
-        .map((d) => d.id);
-
-      if (emptyExpiredIds.length > 0) {
-        purgedCount += await runTransaction(db, async (tx) => {
-          const snaps = await Promise.all(emptyExpiredIds.map((id) => tx.get(doc(db, SLOTS_COLLECTION, id))));
-          let deletedInTx = 0;
-          for (const snap of snaps) {
-            if (!snap.exists()) continue;
-            const data = snap.data() as Record<string, any>;
-            const fecha = typeof data?.fecha === 'string' ? data.fecha : '';
-            const reservations = Array.isArray(data?.reservations) ? data.reservations : [];
-            if (fecha && fecha < cutoffDateStr && reservations.length === 0) {
-              tx.delete(snap.ref);
-              deletedInTx++;
-            }
-          }
-          return deletedInTx;
-        });
-      }
-
-      if (pageSnap.size < PAGE_SIZE) break;
-      cursor = pageSnap.docs[pageSnap.docs.length - 1];
+    if (res.ok) {
+      const data = await res.json();
+      localStorage.setItem(PURGE_KEY, String(now));
+      return data.purgedCount || 0;
     }
-
-    localStorage.setItem(PURGE_KEY, String(now));
-    localStorage.setItem(
-      SLOT_CLEANUP_META_KEY,
-      JSON.stringify({
-        checkedAt: new Date(now).toISOString(),
-        daysOld,
-        purgedCount,
-        ok: true,
-      }),
-    );
-    return purgedCount;
+    return 0;
   } catch {
     return 0;
   }

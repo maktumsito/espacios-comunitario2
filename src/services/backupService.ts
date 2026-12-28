@@ -7,6 +7,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
   getDocs,
   getDocsFromServer,
   collection,
@@ -1126,23 +1127,7 @@ export async function setBackupProtection(backupId: string, protectedCopy: boole
     await dataRequest('/api/maintenance/backups/protect', { backupId, protected: protectedCopy });
   } else {
     const db = getDb();
-    const actor = getStoredAuthUser();
-    const nowIso = new Date().toISOString();
-    const logId = `maint_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const batch = writeBatch(db);
-    batch.set(
-      doc(db, BACKUP_COLLECTION, backupId),
-      { protected: protectedCopy, updatedAt: nowIso },
-      { merge: true },
-    );
-    batch.set(doc(db, 'maintenance_logs', logId), {
-      id: logId,
-      timestamp: nowIso,
-      actor: actor?.name || actor?.username || 'Administrador',
-      action: protectedCopy ? 'BACKUP_PROTECTED' : 'BACKUP_UNPROTECTED',
-      backupId,
-    });
-    await batch.commit();
+    await updateDoc(doc(db, BACKUP_COLLECTION, backupId), { protected: protectedCopy });
   }
   saveLocalBackupHistory(getLocalBackupHistory().map(backup => backup.id === backupId ? { ...backup, protected: protectedCopy } : backup));
 }

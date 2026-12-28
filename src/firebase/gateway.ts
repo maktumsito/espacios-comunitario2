@@ -2,11 +2,28 @@ import { SESSION_REJECTED_EVENT } from '../services/browserSession';
 import * as sdk from "firebase/firestore";
 import { DataViewPoller } from './dataViewPoller';
 import { readBrowserSessionToken } from '../services/browserSession';
+import { OperationType, handleFirestoreError, isPermissionDeniedError } from './firestoreError';
 export * from "firebase/firestore";
+export { OperationType, handleFirestoreError } from './firestoreError';
 
-// Browser and test code use the Firebase Client SDK directly with hardened
-// firestore.rules; server-side Admin SDK calls remain disabled on Starter Tier.
+// Browser and tests use the Firebase Client SDK directly with Firestore security rules.
 export const usesDataApi = () => false;
+const isBrowserRuntime = () =>
+  typeof window !== "undefined" &&
+  !(typeof process !== "undefined" && process.env.VITEST);
+function refPath(ref: any): string | null {
+  if (!ref) return null;
+  if (typeof ref.path === 'string' && ref.path) return ref.path;
+  if (ref._query?.path?.segments?.length) return ref._query.path.segments.join('/');
+  const desc = refs.get(ref);
+  return desc?.path || null;
+}
+function rethrowFirestoreError(err: unknown, op: OperationType, ref: any): never {
+  if (isBrowserRuntime() && isPermissionDeniedError(err)) {
+    handleFirestoreError(err, op, refPath(ref));
+  }
+  throw err;
+}
 export const sessionToken = readBrowserSessionToken;
 export class DataApiError extends Error {
   constructor(
@@ -184,7 +201,14 @@ export const startAfter = constraint(
   (values) => ({ type: "startAfter", values }),
 ) as typeof sdk.startAfter;
 export const query = ((ref: any, ...constraints: any[]) => {
-  if (!native(ref) && !usesDataApi()) return sdk.query(ref, ...constraints);
+  if (!native(ref) && !usesDataApi()) {
+    const q = sdk.query(ref, ...constraints);
+    const parentDesc = refs.get(ref);
+    if (q && typeof q === "object" && parentDesc) {
+      refs.set(q, { ...parentDesc, kind: "query" });
+    }
+    return q;
+  }
   const description = {
     ...describe(ref),
     kind: "query" as const,
@@ -311,25 +335,25 @@ export const getDoc = ((ref: any) =>
     ? read(ref)
     : native(ref)
       ? ref.get().then(wrap)
-      : sdk.getDoc(ref)) as typeof sdk.getDoc;
+      : sdk.getDoc(ref).catch((err) => rethrowFirestoreError(err, OperationType.GET, ref))) as typeof sdk.getDoc;
 export const getDocFromServer = ((ref: any) =>
   usesDataApi()
     ? read(ref)
     : native(ref)
       ? ref.get().then(wrap)
-      : sdk.getDocFromServer(ref)) as typeof sdk.getDocFromServer;
+      : sdk.getDocFromServer(ref).catch((err) => rethrowFirestoreError(err, OperationType.GET, ref))) as typeof sdk.getDocFromServer;
 export const getDocs = ((ref: any) =>
   usesDataApi()
     ? read(ref)
     : native(ref)
       ? ref.get().then(wrap)
-      : sdk.getDocs(ref)) as typeof sdk.getDocs;
+      : sdk.getDocs(ref).catch((err) => rethrowFirestoreError(err, OperationType.LIST, ref))) as typeof sdk.getDocs;
 export const getDocsFromServer = ((ref: any) =>
   usesDataApi()
     ? read(ref)
     : native(ref)
       ? ref.get().then(wrap)
-      : sdk.getDocsFromServer(ref)) as typeof sdk.getDocsFromServer;
+      : sdk.getDocsFromServer(ref).catch((err) => rethrowFirestoreError(err, OperationType.LIST, ref))) as typeof sdk.getDocsFromServer;
 export const getDocsFromCache = ((ref: any) =>
   usesDataApi()
     ? Promise.resolve(clientSnapshot(ref, cache.get(key(ref)) || [], [], true))
@@ -341,7 +365,7 @@ export const setDoc = ((ref: any, data: any, options?: any) =>
       }).then(() => undefined)
     : native(ref)
       ? ref.set(data, options || {})
-      : sdk.setDoc(ref, data, options || {})) as typeof sdk.setDoc;
+      : sdk.setDoc(ref, data, options || {}).catch((err) => rethrowFirestoreError(err, OperationType.WRITE, ref))) as typeof sdk.setDoc;
 export const updateDoc = ((ref: any, data: any) =>
   usesDataApi()
     ? dataRequest("/api/data/write", {
@@ -349,7 +373,7 @@ export const updateDoc = ((ref: any, data: any) =>
       }).then(() => undefined)
     : native(ref)
       ? ref.update(data)
-      : sdk.updateDoc(ref, data)) as typeof sdk.updateDoc;
+      : sdk.updateDoc(ref, data).catch((err) => rethrowFirestoreError(err, OperationType.UPDATE, ref))) as typeof sdk.updateDoc;
 export const deleteDoc = ((ref: any) =>
   usesDataApi()
     ? dataRequest("/api/data/write", {
@@ -357,9 +381,41 @@ export const deleteDoc = ((ref: any) =>
       }).then(() => undefined)
     : native(ref)
       ? ref.delete()
-      : sdk.deleteDoc(ref)) as typeof sdk.deleteDoc;
+      : sdk.deleteDoc(ref).catch((err) => rethrowFirestoreError(err, OperationType.DELETE, ref))) as typeof sdk.deleteDoc;
 export const writeBatch = ((db: any) => {
-  if (!usesDataApi()) return native(db) ? db.batch() : sdk.writeBatch(db);
+  if (!usesDataApi()) {
+    if (native(db)) return db.batch();
+    const realBatch = sdk.writeBatch(db);
+    const touchedPaths: string[] = [];
+    const wrapped = {
+      set: (ref: any, data: any, options?: any) => {
+        const p = refPath(ref);
+        if (p) touchedPaths.push(p);
+        realBatch.set(ref, data, options || {});
+        return wrapped;
+      },
+      update: (ref: any, data: any) => {
+        const p = refPath(ref);
+        if (p) touchedPaths.push(p);
+        realBatch.update(ref, data);
+        return wrapped;
+      },
+      delete: (ref: any) => {
+        const p = refPath(ref);
+        if (p) touchedPaths.push(p);
+        realBatch.delete(ref);
+        return wrapped;
+      },
+      commit: () =>
+        realBatch.commit().catch((err) => {
+          if (isBrowserRuntime() && isPermissionDeniedError(err)) {
+            handleFirestoreError(err, OperationType.WRITE, touchedPaths[0] || null);
+          }
+          throw err;
+        }),
+    };
+    return wrapped;
+  }
   const writes: any[] = [];
   const batch = {
     set: (ref: any, data: any, options?: any) => {
@@ -384,7 +440,14 @@ export const runTransaction = ((db: any, update: any, options?: any) => {
     throw new Error(
       "La transacción debe ejecutarse mediante la operación autorizada del servidor.",
     );
-  if (!native(db)) return sdk.runTransaction(db, update, options);
+  if (!native(db)) {
+    return sdk.runTransaction(db, update, options).catch((err) => {
+      if (isBrowserRuntime() && isPermissionDeniedError(err)) {
+        handleFirestoreError(err, OperationType.WRITE, null);
+      }
+      throw err;
+    });
+  }
   return db.runTransaction(
     (tx: any) =>
       update({
@@ -400,10 +463,30 @@ export const runTransaction = ((db: any, update: any, options?: any) => {
 export const onSnapshot = ((ref: any, ...args: any[]) => {
   const next = typeof args[0] === "function" ? args[0] : args[1],
     error = typeof args[0] === "function" ? args[1] : args[2];
-  if (!usesDataApi())
-    return native(ref)
-      ? ref.onSnapshot((s: any) => next(wrap(s)), error)
-      : (sdk.onSnapshot as any)(ref, ...args);
+  if (!usesDataApi()) {
+    if (native(ref)) {
+      return ref.onSnapshot((s: any) => next(wrap(s)), error);
+    }
+    const wrappedError = (err: any) => {
+      if (isBrowserRuntime() && isPermissionDeniedError(err)) {
+        try {
+          handleFirestoreError(
+            err,
+            ref?.type === 'document' ? OperationType.GET : OperationType.LIST,
+            refPath(ref),
+          );
+        } catch (structured) {
+          error?.(structured);
+          return;
+        }
+      }
+      error?.(err);
+    };
+    if (typeof args[0] === 'function') {
+      return (sdk.onSnapshot as any)(ref, next, wrappedError);
+    }
+    return (sdk.onSnapshot as any)(ref, args[0], next, wrappedError);
+  }
   let records: any[] = [];
   return getDataViewPoller().subscribe({ ...describe(ref), light: ref.type !== "document" && describe(ref).path === "reservas", delta: true }, message => {
           if (message.docs) {

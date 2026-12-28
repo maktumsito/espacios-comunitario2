@@ -5,52 +5,23 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
-  writeBatch,
+  deleteDoc,
+  query,
+  where,
+  limit,
 } from "../firebase/gateway";
 import { canUseManagerOverrides, isReservationPermissionAdmin, reservationPermission } from '../utils/userPermissions';
 import { sharedOnSnapshot as onSnapshot } from "../firebase/sharedSnapshot";
 import { getDb } from "../firebase/config";
+import { getFirebaseAuth } from "../firebase/authClient";
 import { AUTH_SESSION_ID_KEY, SESSION_CREDENTIAL_STORAGE_KEY, SESSION_TOKEN_STORAGE_KEY, bindBrowserSession,
   hasBrowserSessionChanged, readBrowserSessionToken, releaseBrowserSession, storeBrowserSessionToken } from './browserSession';
 import { clearSensitiveIndexedDbCaches } from '../utils/indexedDbStorage';
 export { hasBrowserSessionChanged } from './browserSession';
 
-export const BOOTSTRAP_ADMIN_EMAIL = "cristianshute@gmail.com";
-export const AUTH_DIRECTORY_COLLECTION = "auth_directory";
-
-export function normalizeAuthEmailKey(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-export function isBootstrapAdminEmail(email?: string | null): boolean {
-  return normalizeAuthEmailKey(email || "") === BOOTSTRAP_ADMIN_EMAIL;
-}
-
-function extractUserEmailKey(user: Pick<AuthUser, "email" | "username">): string | null {
-  const candidate = normalizeAuthEmailKey(user.email || "");
-  if (candidate.includes("@")) return candidate;
-  const usernameCandidate = normalizeAuthEmailKey(user.username || "");
-  if (usernameCandidate.includes("@")) return usernameCandidate;
-  return null;
-}
-
-function buildAuthDirectoryEntry(user: AuthUser, emailKey: string) {
-  return {
-    email: emailKey,
-    username: user.username,
-    name: user.name,
-    role: user.role,
-    initials: user.initials || user.name.slice(0, 2).toUpperCase(),
-    avatarColor: user.avatarColor || "bg-blue-600",
-    isMasterAdmin: Boolean(user.isMasterAdmin) || isBootstrapAdminEmail(emailKey),
-    canCreateReservations: user.canCreateReservations ?? true,
-    canEditReservations: user.canEditReservations ?? true,
-    canDeleteReservations: user.canDeleteReservations ?? false,
-    active: true,
-    updatedAt: new Date().toISOString(),
-  };
-}
+export const BOOTSTRAP_ADMIN_EMAIL = 'cristianshute@gmail.com';
 
 export interface AuthUser {
   username: string;
@@ -75,8 +46,23 @@ export interface UserAccount extends AuthUser {
 
 export type LoginAccount = Pick<AuthUser, 'username' | 'name' | 'role' | 'initials' | 'avatarColor'>;
 
-/** Only the display directory is public; passwords and permissions stay on the server. */
+/** Only the display directory is returned when authenticated in Client SDK mode. */
 export async function fetchLoginAccounts(signal?: AbortSignal): Promise<LoginAccount[]> {
+  if (!usesDataApi()) {
+    const auth = getFirebaseAuth();
+    if (!auth.currentUser) return [];
+    const snap = await getDocs(query(collection(getDb(), USERS_COLLECTION), limit(100)));
+    return snap.docs.map((d) => {
+      const data = d.data() as UserAccount;
+      return {
+        username: data.username,
+        name: data.name,
+        role: data.role,
+        initials: data.initials,
+        avatarColor: data.avatarColor,
+      };
+    });
+  }
   const response = await fetch('/api/auth/users', { signal, cache: 'no-store' });
   const result = await response.json();
   if (!response.ok || result.success !== true || !Array.isArray(result.users)) {
@@ -246,10 +232,232 @@ async function requestVerifiedSession(
   };
 }
 
+export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<string> {
+  if (typeof window !== "undefined") {
+    try {
+      const current = getFirebaseAuth().currentUser;
+      if (current) {
+        const token = await current.getIdToken(forceRefresh);
+        try {
+          storeBrowserSessionToken(token);
+        } catch {
+          // Session may not be bound yet during initial auth bootstrap.
+        }
+        return token;
+      }
+    } catch {
+      // Fall back to stored token below.
+    }
+  }
+  return readBrowserSessionToken();
+}
+
+function buildBootstrapAdminProfile(email: string, displayName?: string | null): AuthUser {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanName = (displayName || "Cristian Shute").trim().slice(0, 150) || "Cristian Shute";
+  return {
+    username: cleanEmail,
+    name: cleanName,
+    role: "Administrador",
+    initials: cleanName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "CS",
+    avatarColor: "#2563eb",
+    email: cleanEmail,
+    isMasterAdmin: true,
+    canCreateReservations: true,
+    canEditReservations: true,
+    canDeleteReservations: true,
+  };
+}
+
+function stripAccountSecret(account: Partial<UserAccount> & { username: string }): AuthUser {
+  const { passwordHash: _pw, ...safe } = account as UserAccount;
+  return {
+    username: safe.username,
+    name: safe.name || safe.username,
+    role: safe.role || "Recepción",
+    initials: safe.initials || (safe.name || safe.username).slice(0, 2).toUpperCase(),
+    avatarColor: safe.avatarColor || "#2563eb",
+    email: safe.email,
+    phone: safe.phone,
+    createdAt: safe.createdAt,
+    isCustom: safe.isCustom,
+    isMasterAdmin: safe.isMasterAdmin === true,
+    canCreateReservations: safe.canCreateReservations,
+    canEditReservations: safe.canEditReservations,
+    canDeleteReservations: safe.canDeleteReservations,
+  };
+}
+
+export async function resolveFirestoreUserProfile(
+  email: string,
+  displayName?: string | null,
+): Promise<AuthUser | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+  const db = getDb();
+  const docId = sanitizeUsernameDocId(normalizedEmail);
+
+  try {
+    const directSnap = await getDoc(doc(db, USERS_COLLECTION, docId));
+    if (directSnap.exists()) {
+      const profile = stripAccountSecret(directSnap.data() as UserAccount);
+      if (normalizedEmail === BOOTSTRAP_ADMIN_EMAIL) {
+        return {
+          ...profile,
+          isMasterAdmin: true,
+          canCreateReservations: true,
+          canEditReservations: true,
+          canDeleteReservations: true,
+        };
+      }
+      return profile;
+    }
+  } catch (err) {
+    console.warn("[Auth] Direct user profile lookup fallback:", err);
+  }
+
+  try {
+    const byEmailSnap = await getDocs(
+      query(collection(db, USERS_COLLECTION), where("email", "==", normalizedEmail), limit(1)),
+    );
+    if (!byEmailSnap.empty) {
+      const profile = stripAccountSecret(byEmailSnap.docs[0].data() as UserAccount);
+      if (normalizedEmail === BOOTSTRAP_ADMIN_EMAIL) {
+        return {
+          ...profile,
+          isMasterAdmin: true,
+          canCreateReservations: true,
+          canEditReservations: true,
+          canDeleteReservations: true,
+        };
+      }
+      return profile;
+    }
+  } catch (err) {
+    console.warn("[Auth] Email user profile lookup fallback:", err);
+  }
+
+  if (normalizedEmail === BOOTSTRAP_ADMIN_EMAIL) {
+    const bootstrapProfile = buildBootstrapAdminProfile(normalizedEmail, displayName);
+    void setDoc(
+      doc(db, USERS_COLLECTION, docId),
+      {
+        ...bootstrapProfile,
+        passwordHash: "",
+        createdAt: new Date().toISOString(),
+      },
+      { merge: true },
+    ).catch(() => {});
+    return bootstrapProfile;
+  }
+
+  return null;
+}
+
+export async function signInWithGoogleClient(): Promise<AuthUser> {
+  const { GoogleAuthProvider, signInWithPopup, signOut } = await import("firebase/auth");
+  const auth = getFirebaseAuth();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const result = await signInWithPopup(auth, provider);
+  const fbUser = result.user;
+  if (!fbUser.email || !fbUser.emailVerified) {
+    await signOut(auth).catch(() => {});
+    throw new Error("Tu cuenta de Google debe tener un correo electrónico verificado.");
+  }
+
+  const profile = await resolveFirestoreUserProfile(fbUser.email, fbUser.displayName);
+  if (!profile) {
+    await signOut(auth).catch(() => {});
+    throw new Error(
+      `La cuenta ${fbUser.email} no está registrada en el sistema. Solicita al administrador que agregue tu correo.`,
+    );
+  }
+
+  const token = await fbUser.getIdToken();
+  saveAuthUser(profile, SESSION_DURATION_MS, { token, expiresAt: Date.now() + SESSION_DURATION_MS });
+  return profile;
+}
+
+export function subscribeToFirebaseAuth(
+  onState: (state: { authReady: boolean; user: AuthUser | null }) => void,
+): () => void {
+  if (!isBrowser) {
+    onState({ authReady: true, user: getStoredAuthUser() });
+    return () => {};
+  }
+  let active = true;
+  let unsubscribeAuth: (() => void) | null = null;
+
+  void import("firebase/auth")
+    .then(({ onAuthStateChanged, signOut }) => {
+      if (!active) return;
+      const auth = getFirebaseAuth();
+      unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
+        if (!active) return;
+        if (!fbUser || !fbUser.email || !fbUser.emailVerified) {
+          if (getStoredAuthUser()) {
+            clearAuthUser();
+          }
+          onState({ authReady: true, user: null });
+          return;
+        }
+        try {
+          const profile = await resolveFirestoreUserProfile(fbUser.email, fbUser.displayName);
+          if (!active) return;
+          if (!profile) {
+            await signOut(auth).catch(() => {});
+            clearAuthUser();
+            onState({ authReady: true, user: null });
+            return;
+          }
+          const token = await fbUser.getIdToken();
+          if (!active) return;
+          saveAuthUser(profile, SESSION_DURATION_MS, {
+            token,
+            expiresAt: Date.now() + SESSION_DURATION_MS,
+          });
+          onState({ authReady: true, user: profile });
+        } catch (err) {
+          console.warn("[Auth] Error resolving Firebase Auth profile:", err);
+          if (active) {
+            onState({ authReady: true, user: getStoredAuthUser() });
+          }
+        }
+      });
+    })
+    .catch((err) => {
+      console.warn("[Auth] Error loading firebase/auth:", err);
+      if (active) onState({ authReady: true, user: null });
+    });
+
+  return () => {
+    active = false;
+    unsubscribeAuth?.();
+  };
+}
+
 export async function authenticateGoogleSession(
   username: string,
   idToken: string,
 ): Promise<AuthUser> {
+  if (!usesDataApi()) {
+    const auth = getFirebaseAuth();
+    const email = auth.currentUser?.email || username;
+    const profile = await resolveFirestoreUserProfile(email, auth.currentUser?.displayName);
+    if (!profile) {
+      throw new Error("Tu cuenta de Google no está autorizada en el sistema.");
+    }
+    saveAuthUser(profile, SESSION_DURATION_MS, {
+      token: idToken,
+      expiresAt: Date.now() + SESSION_DURATION_MS,
+    });
+    return profile;
+  }
   const result = await requestVerifiedSession("google-session", {
     username,
     idToken,
@@ -258,142 +466,6 @@ export async function authenticateGoogleSession(
     throw new Error(result.error || "Google no confirmó el acceso.");
   saveAuthUser(result.user, SESSION_DURATION_MS, result);
   return result.user;
-}
-
-/**
- * Resolves the authenticated user's profile and RBAC role directly from
- * `auth_directory/{email}` using the Firebase Client SDK. Bootstraps the
- * verified Master Admin account (`cristianshute@gmail.com`) automatically.
- */
-export async function resolveFirebaseAuthProfile(
-  email: string,
-  displayName?: string | null,
-): Promise<AuthUser | null> {
-  const emailKey = normalizeAuthEmailKey(email);
-  if (!emailKey) return null;
-  const db = getDb();
-
-  try {
-    const dirRef = doc(db, AUTH_DIRECTORY_COLLECTION, emailKey);
-    const snap = await getDoc(dirRef);
-    if (snap.exists()) {
-      const data = snap.data() as Record<string, any>;
-      if (data.active === false) return null;
-      return {
-        username: String(data.username || emailKey),
-        name: String(data.name || displayName || emailKey),
-        role: String(data.role || (isBootstrapAdminEmail(emailKey) ? "Administrador" : "Gestión")),
-        initials: String(data.initials || (displayName || emailKey).slice(0, 2).toUpperCase()),
-        avatarColor: String(data.avatarColor || "bg-blue-600"),
-        email: emailKey,
-        isMasterAdmin: Boolean(data.isMasterAdmin) || isBootstrapAdminEmail(emailKey),
-        canCreateReservations: data.canCreateReservations ?? true,
-        canEditReservations: data.canEditReservations ?? true,
-        canDeleteReservations: data.canDeleteReservations ?? isBootstrapAdminEmail(emailKey),
-      };
-    }
-  } catch (err) {
-    if (!isBootstrapAdminEmail(emailKey)) {
-      console.warn("No se pudo consultar auth_directory para el usuario:", err);
-      return null;
-    }
-  }
-
-  if (isBootstrapAdminEmail(emailKey)) {
-    const bootstrapUser: AuthUser = {
-      username: BOOTSTRAP_ADMIN_EMAIL,
-      name: displayName?.trim() || "Cristian Shute",
-      role: "Administrador",
-      initials: "CS",
-      avatarColor: "bg-blue-600",
-      email: BOOTSTRAP_ADMIN_EMAIL,
-      isMasterAdmin: true,
-      canCreateReservations: true,
-      canEditReservations: true,
-      canDeleteReservations: true,
-    };
-    try {
-      const batch = writeBatch(db);
-      batch.set(
-        doc(db, AUTH_DIRECTORY_COLLECTION, BOOTSTRAP_ADMIN_EMAIL),
-        buildAuthDirectoryEntry(bootstrapUser, BOOTSTRAP_ADMIN_EMAIL),
-        { merge: true },
-      );
-      batch.set(
-        doc(db, USERS_COLLECTION, sanitizeUsernameDocId(BOOTSTRAP_ADMIN_EMAIL)),
-        { ...bootstrapUser, passwordHash: "", updatedAt: new Date().toISOString() },
-        { merge: true },
-      );
-      await batch.commit();
-    } catch (seedErr) {
-      console.warn("Bootstrap admin directory sync skipped:", seedErr);
-    }
-    return bootstrapUser;
-  }
-
-  return null;
-}
-
-/**
- * Best-effort sync from `usuarios_sistema` into `auth_directory/{email}` so
- * Firestore security rules can verify every authorized staff member in O(1).
- */
-export async function syncAuthDirectoryFromUsers(users: readonly UserAccount[]): Promise<void> {
-  if (usesDataApi() || users.length === 0) return;
-  try {
-    const db = getDb();
-    const batch = writeBatch(db);
-    let count = 0;
-    for (const u of users) {
-      const emailKey = extractUserEmailKey(u);
-      if (!emailKey) continue;
-      batch.set(
-        doc(db, AUTH_DIRECTORY_COLLECTION, emailKey),
-        buildAuthDirectoryEntry(u, emailKey),
-        { merge: true },
-      );
-      count++;
-      if (count >= 450) break;
-    }
-    if (count > 0) await batch.commit();
-  } catch (err) {
-    console.warn("Auth directory sync skipped:", err);
-  }
-}
-
-/**
- * Signs the user in with Google via Firebase Auth (Client SDK) and resolves
- * their authorized role from Firestore `auth_directory`.
- */
-export async function authenticateWithGoogleFirebase(): Promise<AuthUser> {
-  const [{ GoogleAuthProvider, signInWithPopup, signOut }, { getFirebaseAuth }] = await Promise.all([
-    import("firebase/auth"),
-    import("../firebase/authClient"),
-  ]);
-  const firebaseAuth = getFirebaseAuth();
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
-  const result = await signInWithPopup(firebaseAuth, provider);
-  const email = result.user.email?.trim().toLowerCase() || "";
-  if (!email || !result.user.emailVerified) {
-    await signOut(firebaseAuth).catch(() => {});
-    throw new Error("Tu cuenta de Google debe tener el correo verificado para ingresar.");
-  }
-
-  const profile = await resolveFirebaseAuthProfile(email, result.user.displayName);
-  if (!profile) {
-    await signOut(firebaseAuth).catch(() => {});
-    throw new Error(
-      `La cuenta ${email} no está autorizada en el sistema. Solicita a un Administrador que registre tu correo en Administración > Usuarios.`,
-    );
-  }
-
-  const idToken = await result.user.getIdToken();
-  saveAuthUser(profile, SESSION_DURATION_MS, {
-    token: idToken,
-    expiresAt: Date.now() + SESSION_DURATION_MS,
-  });
-  return profile;
 }
 
 export function getAuthSessionToken(): string {
@@ -514,58 +586,39 @@ export async function saveUserAccount(
 ): Promise<UserAccount[]> {
   if (!usesDataApi()) {
     const db = getDb();
-    const cleanUsername = user.username.trim();
-    const cleanEmail = user.email?.trim().toLowerCase() || (cleanUsername.includes("@") ? cleanUsername.toLowerCase() : "");
-    const { passwordHash: _ignored, ...safeProfile } = user;
-    const normalizedUser: UserAccount = {
-      ...safeProfile,
+    const cleanUsername = user.username.trim().toLowerCase();
+    const cleanEmail = (user.email || (cleanUsername.includes("@") ? cleanUsername : "")).trim().toLowerCase();
+    const docId = sanitizeUsernameDocId(cleanEmail || cleanUsername);
+    const sanitizedUser: UserAccount = {
       username: cleanUsername,
-      email: cleanEmail || undefined,
-      isMasterAdmin: Boolean(user.isMasterAdmin) || isBootstrapAdminEmail(cleanEmail || cleanUsername),
+      name: user.name.trim().slice(0, 150),
+      role: user.role.trim().slice(0, 50),
+      initials: (user.initials || user.name.slice(0, 2)).trim().toUpperCase().slice(0, 10),
+      avatarColor: (user.avatarColor || "#2563eb").trim().slice(0, 50),
+      ...(cleanEmail ? { email: cleanEmail } : {}),
+      ...(user.phone ? { phone: user.phone.trim().slice(0, 50) } : {}),
+      createdAt: user.createdAt || new Date().toISOString(),
+      isCustom: user.isCustom ?? true,
+      isMasterAdmin: user.isMasterAdmin === true,
+      ...(typeof user.canCreateReservations === "boolean" ? { canCreateReservations: user.canCreateReservations } : {}),
+      ...(typeof user.canEditReservations === "boolean" ? { canEditReservations: user.canEditReservations } : {}),
+      ...(typeof user.canDeleteReservations === "boolean" ? { canDeleteReservations: user.canDeleteReservations } : {}),
       passwordHash: "",
     };
-    const newDocId = sanitizeUsernameDocId(cleanUsername);
-    const oldDocId = originalUsername ? sanitizeUsernameDocId(originalUsername) : null;
-    const existingList = getAllAuthorizedUsers();
-    const previousUser = originalUsername
-      ? existingList.find((u) => u.username.toLowerCase() === originalUsername.trim().toLowerCase())
-      : undefined;
 
-    const batch = writeBatch(db);
-    batch.set(
-      doc(db, USERS_COLLECTION, newDocId),
-      { ...normalizedUser, updatedAt: new Date().toISOString() },
-      { merge: true },
-    );
-    if (oldDocId && oldDocId !== newDocId) {
-      batch.delete(doc(db, USERS_COLLECTION, oldDocId));
+    await setDoc(doc(db, USERS_COLLECTION, docId), sanitizedUser, { merge: true });
+    if (originalUsername) {
+      const oldId = sanitizeUsernameDocId(originalUsername);
+      if (oldId !== docId) {
+        await deleteDoc(doc(db, USERS_COLLECTION, oldId)).catch(() => {});
+      }
     }
-    const newEmailKey = extractUserEmailKey(normalizedUser);
-    const oldEmailKey = previousUser ? extractUserEmailKey(previousUser) : null;
-    if (newEmailKey) {
-      batch.set(
-        doc(db, AUTH_DIRECTORY_COLLECTION, newEmailKey),
-        buildAuthDirectoryEntry(normalizedUser, newEmailKey),
-        { merge: true },
-      );
-    }
-    if (oldEmailKey && oldEmailKey !== newEmailKey && !isBootstrapAdminEmail(oldEmailKey)) {
-      batch.delete(doc(db, AUTH_DIRECTORY_COLLECTION, oldEmailKey));
-    }
-    await batch.commit();
-
-    const nextUsers = [
-      ...existingList.filter((u) => {
-        const key = u.username.toLowerCase();
-        return key !== cleanUsername.toLowerCase() && (!originalUsername || key !== originalUsername.trim().toLowerCase());
-      }),
-      normalizedUser,
-    ];
+    const snap = await getDocs(query(collection(db, USERS_COLLECTION), limit(100)));
+    const nextUsers = snap.docs.map((d) => d.data() as UserAccount);
     saveAllAuthorizedUsers(nextUsers);
     announceDataChange();
     return getAllAuthorizedUsers();
   }
-
   const { passwordHash, ...profile } = user;
   const result = await dataRequest("/api/users/save", {
     user: profile,
@@ -630,36 +683,21 @@ export async function deleteUserAccount(
 ): Promise<{ success: boolean; message?: string; users: UserAccount[] }> {
   if (!usesDataApi()) {
     try {
-      const existing = getAllAuthorizedUsers();
-      const target = existing.find((u) => u.username.toLowerCase() === username.trim().toLowerCase());
-      const targetEmail = target ? extractUserEmailKey(target) : normalizeAuthEmailKey(username);
-      if (isBootstrapAdminEmail(username) || isBootstrapAdminEmail(targetEmail)) {
-        return {
-          success: false,
-          message: "No se puede eliminar la cuenta del Administrador Maestro principal.",
-          users: existing,
-        };
-      }
       const db = getDb();
-      const batch = writeBatch(db);
-      batch.delete(doc(db, USERS_COLLECTION, sanitizeUsernameDocId(username)));
-      if (targetEmail && targetEmail.includes("@")) {
-        batch.delete(doc(db, AUTH_DIRECTORY_COLLECTION, targetEmail));
-      }
-      await batch.commit();
-      const remaining = existing.filter((u) => u.username.toLowerCase() !== username.trim().toLowerCase());
-      saveAllAuthorizedUsers(remaining);
-      announceDataChange();
+      const docId = sanitizeUsernameDocId(username);
+      await deleteDoc(doc(db, USERS_COLLECTION, docId));
+      const snap = await getDocs(query(collection(db, USERS_COLLECTION), limit(100)));
+      const nextUsers = snap.docs.map((d) => d.data() as UserAccount);
+      saveAllAuthorizedUsers(nextUsers);
       return { success: true, users: getAllAuthorizedUsers() };
     } catch (e: any) {
       return {
         success: false,
-        message: e?.message || "No se pudo eliminar la cuenta de usuario.",
+        message: e?.message || "No se pudo eliminar el usuario.",
         users: getAllAuthorizedUsers(),
       };
     }
   }
-
   try {
     const r = await dataRequest("/api/users/delete", { username });
     saveAllAuthorizedUsers(r.users);
@@ -675,8 +713,7 @@ export async function deleteUserAccount(
 
 /**
  * Permite a cualquier usuario autenticado cambiar su propia clave de acceso.
- * Valida la clave actual (a menos que un Super Admin realice una reasignación forzada),
- * actualiza el hash de contraseña en memoria, almacenamiento local y Firestore en tiempo real.
+ * En modo SDK de cliente con Google Auth, la contraseña se administra desde Google.
  */
 export async function changeUserPassword(
   username: string,
@@ -687,7 +724,8 @@ export async function changeUserPassword(
   if (!usesDataApi()) {
     return {
       success: false,
-      message: "El sistema utiliza inicio de sesión directo con Google (Firebase Auth); no requiere contraseñas locales.",
+      message:
+        "El acceso se administra mediante Google Workspace. Cambia tu contraseña directamente en tu cuenta de Google.",
     };
   }
   try {
@@ -929,25 +967,21 @@ export async function refreshSession(
       SESSION_DURATION_MS,
     );
     const now = Date.now();
-
     if (!usesDataApi()) {
-      const { getFirebaseAuth } = await import("../firebase/authClient");
       const fbUser = getFirebaseAuth().currentUser;
       if (!fbUser) {
         clearAuthUser();
-        throw new Error("Tu sesión de Google cerró. Inicia sesión nuevamente.");
+        throw new Error("La sesión de Google venció. Inicia sesión nuevamente.");
       }
-      const freshToken = await fbUser.getIdToken(true);
+      const token = await fbUser.getIdToken(true);
       const tokenExpiry = now + SESSION_DURATION_MS;
+      const expiresAt = Math.min(now + boundedDuration, tokenExpiry);
       localStorage.setItem(AUTH_SESSION_TOKEN_EXPIRY_KEY, String(tokenExpiry));
-      if (!preserveIdleDeadline) {
-        localStorage.setItem(AUTH_SESSION_EXPIRY_KEY, String(now + boundedDuration));
-      }
-      storeBrowserSessionToken(freshToken);
+      if (!preserveIdleDeadline) localStorage.setItem(AUTH_SESSION_EXPIRY_KEY, expiresAt.toString());
+      storeBrowserSessionToken(token);
       window.dispatchEvent(new Event("auth-session-changed"));
       return;
     }
-
     const refreshed = await requestVerifiedSession("session/refresh", {});
     if (!refreshed.success) {
       if (isSessionExpired()) clearAuthUser();
@@ -1066,13 +1100,10 @@ export async function logoutServerSession(): Promise<void> {
   clearAuthUser();
   if (!usesDataApi()) {
     try {
-      const [{ signOut }, { getFirebaseAuth }] = await Promise.all([
-        import("firebase/auth"),
-        import("../firebase/authClient"),
-      ]);
+      const { signOut } = await import("firebase/auth");
       await signOut(getFirebaseAuth());
     } catch {
-      // Best-effort Firebase sign-out; local session is already cleared.
+      // Best-effort Firebase Auth signOut; local session is already cleared.
     }
     return;
   }

@@ -1,5 +1,15 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeFirestore, getFirestore, Firestore, setLogLevel, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import {
+  initializeFirestore,
+  getFirestore,
+  Firestore,
+  setLogLevel,
+  connectFirestoreEmulator,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  doc,
+  getDocFromServer,
+} from 'firebase/firestore';
 import { firestoreReadPolicy } from './readPolicy';
 import { getAuth, Auth, connectAuthEmulator } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -22,6 +32,7 @@ export function getFirebaseApp() {
 }
 
 let dbInstance: Firestore | null = null;
+let connectionTested = false;
 
 export function getDb(): Firestore {
   if (!dbInstance) {
@@ -54,6 +65,20 @@ export function getDb(): Firestore {
   return dbInstance;
 }
 
+export async function testConnection(): Promise<void> {
+  if (connectionTested || typeof window === 'undefined' || (typeof process !== 'undefined' && process.env.VITEST)) {
+    return;
+  }
+  connectionTested = true;
+  try {
+    await getDocFromServer(doc(getDb(), 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
 let authInstance: Auth | null = null;
 export async function loadFirebaseApp() {
   return getFirebaseApp();
@@ -66,4 +91,5 @@ export function getFirebaseAuth(): Auth {
   }
   return authInstance;
 }
+
 

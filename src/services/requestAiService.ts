@@ -1,4 +1,4 @@
-import { getAuthSessionToken } from './authService';
+import { getFreshFirebaseIdToken } from './authService';
 import { ACTIVITY_TYPES } from '../data/spacesData';
 import { DEFAULT_LOAN_TYPES } from './adminConfigService';
 import { requestAiSchema } from '../utils/requestAiSchema';
@@ -13,9 +13,10 @@ export async function analyzeReservationRequest(text: string, parsed: ParsedRese
   if (signal.aborted) controller.abort();
   const timeout = setTimeout(cancel, 20000);
   try {
+    const token = await getFreshFirebaseIdToken();
     const response = await fetch('/api/reservations/analyze-request', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getAuthSessionToken()}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       signal: controller.signal,
       body: JSON.stringify({
         text: redactRequestPersonalData(text, parsed),

@@ -5,6 +5,7 @@ import { readReservationImportFile } from '../utils/workshopImportFile';
 import type { WorkshopRow } from '../utils/workshopImport';
 import { exportToCsv } from '../utils/csvExportImport';
 import { recordAuditEntry } from '../services/auditLogService';
+import { getStoredAuthUser } from '../services/authService';
 import { INITIAL_RESERVATIONS } from '../data/initialData';
 import { getChileLocalDateString } from '../utils/dateUtils';
 import { analyzeCsvImportPreview, type CsvImportAnalysis } from '../utils/csvImportValidator';
@@ -966,7 +967,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                           action: 'DATA_EXPORTED',
                           description: `Exportación CSV filtrada de ${filteredReservations.length} registros (${withPii ? 'con datos personales' : 'sin datos personales'})`,
                           reservaId: 'csv_export',
-                          user: currentUser,
+                          user: getStoredAuthUser(),
                         }).catch(() => {});
                       }
                     }}
@@ -988,7 +989,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                       action: 'DATA_EXPORTED',
                       description: `Exportación CSV de ${reservations.length} registros (${withPii ? 'con datos personales' : 'sin datos personales'})`,
                       reservaId: 'csv_export',
-                      user: currentUser,
+                      user: getStoredAuthUser(),
                     }).catch(() => {});
                   }
                 }}

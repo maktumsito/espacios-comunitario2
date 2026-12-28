@@ -1,12 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { collection, dataRequest, doc, getDocs, query, setDoc, updateDoc, usesDataApi, where } from '../firebase/gateway';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+} from '../firebase/gateway';
 import { getDb } from '../firebase/config';
-import { getStoredAuthUser } from '../services/authService';
 import { ConfirmationModal } from './common/ConfirmationModal';
 import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
 
 const INVENTORY_SWR_TTL_MS = 30_000;
 const LOCATIONS_CACHE_KEY = 'admin-inventory:locations';
+const LOCATIONS_COLLECTION = 'inventario_lugares';
 
 function articlesCacheKey(location: { id: string; generation: string }) {
   return `admin-inventory:articles:${location.id}:${location.generation}`;
@@ -23,57 +32,25 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'No se pudo completar la operación. Vuelve a intentar.';
 }
 
+function normalizeInventoryName(value: string): string {
+  const clean = value.trim().replace(/\s+/g, ' ');
+  if (!clean || clean.length > 120) {
+    throw new Error('Escribe un nombre de hasta 120 caracteres.');
+  }
+  return clean;
+}
+
+async function computeInventoryId(name: string): Promise<string> {
+  const normalized = name.normalize('NFC').toLocaleLowerCase('es');
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 function includeRecord<T extends { id: string; name: string }>(records: T[], record: T) {
   return [...records.filter(entry => entry.id !== record.id), record]
-    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
-}
-
-function slugifyInventoryId(raw: string): string {
-  const base = raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 64);
-  return base || `inv_${Date.now()}`;
-}
-
-async function fetchInventoryLocationsClient(): Promise<Location[]> {
-  const db = getDb();
-  const snap = await getDocs(collection(db, 'inventario_lugares'));
-  return snap.docs
-    .map(d => {
-      const data = d.data() as Record<string, any>;
-      return {
-        id: d.id,
-        name: String(data.name || d.id),
-        generation: String(data.generation || '1'),
-        archived: data.archived === true || data.activo === false,
-      };
-    })
-    .filter(item => !item.archived)
-    .map(({ id, name, generation }) => ({ id, name, generation }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
-}
-
-async function fetchInventoryArticlesClient(locationId: string, generation: string): Promise<Article[]> {
-  const db = getDb();
-  const snap = await getDocs(collection(db, 'inventario_lugares', locationId, 'articulos'));
-  return snap.docs
-    .map(d => {
-      const data = d.data() as Record<string, any>;
-      return {
-        id: d.id,
-        name: String(data.name || d.id),
-        quantity: typeof data.quantity === 'number' ? data.quantity : 0,
-        minimumQuantity: typeof data.minimumQuantity === 'number' ? data.minimumQuantity : null,
-        generation: data.generation ? String(data.generation) : generation,
-        archived: data.archived === true,
-      };
-    })
-    .filter(item => !item.archived && item.generation === generation)
-    .map(({ id, name, quantity, minimumQuantity }) => ({ id, name, quantity, minimumQuantity }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }
 
@@ -99,28 +76,52 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
   const [confirmRemoval, setConfirmRemoval] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setRevalidating(true);
-    const loadPromise = usesDataApi()
-      ? dataRequest('/api/inventario/articulos', { locationId: location.id, generation: location.generation }, controller.signal)
-          .then((result: any) => result.items as Article[])
-      : fetchInventoryArticlesClient(location.id, location.generation);
-    loadPromise
-      .then(loadedItems => {
-        if (!controller.signal.aborted) {
+    const db = getDb();
+    const placeRef = doc(db, LOCATIONS_COLLECTION, location.id);
+    getDoc(placeRef)
+      .then(async (placeSnap) => {
+        if (!placeSnap.exists() || placeSnap.data()?.archivedAt) {
+          throw new Error('El lugar ya no está en el inventario.');
+        }
+        const currentGen = String(placeSnap.data()?.generation ?? '');
+        if (currentGen !== location.generation) {
+          throw new Error('El lugar cambió. Vuelve a abrir Inventario.');
+        }
+        const subName = currentGen ? `articulos_${currentGen}` : 'articulos';
+        const snap = await getDocs(
+          query(collection(db, LOCATIONS_COLLECTION, location.id, subName), orderBy('name'), limit(500)),
+        );
+        return snap.docs.map((d) => {
+          const data = d.data() as Record<string, any>;
+          return {
+            id: d.id,
+            name: String(data.name || ''),
+            quantity: Number(data.quantity || 0),
+            minimumQuantity: data.minimumQuantity ?? null,
+          } as Article;
+        });
+      })
+      .then((loadedItems) => {
+        if (active) {
           setItems(loadedItems);
           writeSwrCache(cacheKey, loadedItems);
           setError('');
         }
       })
-      .catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)); })
+      .catch((err) => {
+        if (active) setError(errorMessage(err));
+      })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (active) {
           setReading(false);
           setRevalidating(false);
         }
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [location.id, location.generation, revision, cacheKey]);
 
   function reload() {
@@ -143,40 +144,56 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
     setError('');
     setNotice('');
     try {
-      let item: Article;
-      if (usesDataApi()) {
-        const res = await dataRequest('/api/inventario/guardar-articulo', {
-          locationId: location.id, generation: location.generation, name,
-          quantity: Number(quantity), previousQuantity: editing?.quantity ?? null,
-          minimumQuantity: minimumQuantity === '' ? null : Number(minimumQuantity),
-          previousMinimumQuantity: editing?.minimumQuantity ?? null,
-        });
-        item = res.item;
-      } else {
-        const cleanName = name.trim().slice(0, 120);
-        const qty = Math.max(0, Math.floor(Number(quantity)));
-        const minQty = minimumQuantity === '' ? null : Math.max(0, Math.floor(Number(minimumQuantity)));
-        const articleId = editing?.id || slugifyInventoryId(cleanName);
-        const actor = getStoredAuthUser();
-        const db = getDb();
-        await setDoc(
-          doc(db, 'inventario_lugares', location.id, 'articulos', articleId),
-          {
-            id: articleId,
-            name: cleanName,
-            quantity: qty,
-            minimumQuantity: minQty,
-            generation: location.generation,
-            archived: false,
-            updatedAt: new Date().toISOString(),
-            updatedBy: actor?.name || actor?.username || 'Administrador',
-          },
-          { merge: true },
-        );
-        item = { id: articleId, name: cleanName, quantity: qty, minimumQuantity: minQty };
+      const cleanName = normalizeInventoryName(name);
+      const parsedQty = Number(quantity);
+      const parsedMin = minimumQuantity === '' ? null : Number(minimumQuantity);
+      if (!Number.isSafeInteger(parsedQty) || parsedQty < 0) {
+        throw new Error('La cantidad debe ser un número entero mayor o igual a cero.');
       }
+      if (parsedMin !== null && (!Number.isSafeInteger(parsedMin) || parsedMin < 0)) {
+        throw new Error('El mínimo de alerta debe ser un número entero mayor o igual a cero.');
+      }
+      const itemId = await computeInventoryId(cleanName);
+      const db = getDb();
+      const placeRef = doc(db, LOCATIONS_COLLECTION, location.id);
+      const previousQuantity = editing?.quantity ?? null;
+      const previousMinimumQuantity = editing?.minimumQuantity ?? null;
+
+      const savedItem = await runTransaction(db, async (tx) => {
+        const placeSnap = await tx.get(placeRef);
+        if (!placeSnap.exists() || placeSnap.data()?.archivedAt) {
+          throw new Error('El lugar ya no está en el inventario.');
+        }
+        const currentGen = String(placeSnap.data()?.generation ?? '');
+        if (currentGen !== location.generation) {
+          throw new Error('El lugar cambió. Vuelve a abrir Inventario.');
+        }
+        const subName = currentGen ? `articulos_${currentGen}` : 'articulos';
+        const itemRef = doc(db, LOCATIONS_COLLECTION, location.id, subName, itemId);
+        const existingSnap = await tx.get(itemRef);
+        const existingData = existingSnap.exists() ? (existingSnap.data() as Record<string, any>) : null;
+        const currentQty = existingData ? Number(existingData.quantity) : null;
+        const currentMin = existingData ? (existingData.minimumQuantity ?? null) : null;
+        const item: Article = {
+          id: itemId,
+          name: existingData ? String(existingData.name) : cleanName,
+          quantity: parsedQty,
+          minimumQuantity: parsedMin,
+        };
+        if (currentQty === parsedQty && currentMin === parsedMin) return item;
+        if (currentQty !== previousQuantity || currentMin !== previousMinimumQuantity) {
+          throw new Error('El artículo ya existe o cambió. Actualiza el listado antes de editar.');
+        }
+        tx.set(itemRef, {
+          name: item.name,
+          quantity: parsedQty,
+          minimumQuantity: parsedMin,
+        });
+        return item;
+      });
+
       setItems(current => {
-        const next = includeRecord(current ?? [], item);
+        const next = includeRecord(current ?? [], savedItem);
         writeSwrCache(cacheKey, next);
         return next;
       });
@@ -185,8 +202,8 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
       setQuantity('');
       setMinimumQuantity('');
       setNotice('Artículo guardado.');
-    } catch (error) {
-      setError(errorMessage(error));
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -281,27 +298,35 @@ export function AdminInventory() {
   const location = locations?.find(place => place.id === selected) ?? locations?.[0];
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setRevalidating(true);
-    const loadPromise = usesDataApi()
-      ? dataRequest('/api/inventario/lugares', {}, controller.signal).then((result: any) => result.locations as Location[])
-      : fetchInventoryLocationsClient();
-    loadPromise
-      .then(loadedLocations => {
-        if (!controller.signal.aborted) {
-          setLocations(loadedLocations);
-          writeSwrCache(LOCATIONS_CACHE_KEY, loadedLocations);
-          setError('');
-        }
+    const db = getDb();
+    getDocs(query(collection(db, LOCATIONS_COLLECTION), orderBy('name'), limit(200)))
+      .then((snap) => {
+        if (!active) return;
+        const loaded = snap.docs
+          .filter((d) => !d.data()?.archivedAt)
+          .map((d) => ({
+            id: d.id,
+            name: String(d.data()?.name || ''),
+            generation: String(d.data()?.generation ?? ''),
+          }));
+        setLocations(loaded);
+        writeSwrCache(LOCATIONS_CACHE_KEY, loaded);
+        setError('');
       })
-      .catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)); })
+      .catch((err) => {
+        if (active) setError(errorMessage(err));
+      })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (active) {
           setReading(false);
           setRevalidating(false);
         }
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [revision]);
 
   async function createLocation(event: FormEvent) {
@@ -311,30 +336,23 @@ export function AdminInventory() {
     setError('');
     setNotice('');
     try {
-      let createdLocation: Location;
-      if (usesDataApi()) {
-        const res = await dataRequest('/api/inventario/crear-lugar', { name });
-        createdLocation = res.location;
-      } else {
-        const cleanName = name.trim().slice(0, 120);
-        const locationId = slugifyInventoryId(cleanName);
-        const generation = String(Date.now());
-        const actor = getStoredAuthUser();
-        const db = getDb();
-        await setDoc(
-          doc(db, 'inventario_lugares', locationId),
-          {
-            id: locationId,
-            name: cleanName,
-            generation,
-            archived: false,
-            updatedAt: new Date().toISOString(),
-            updatedBy: actor?.name || actor?.username || 'Administrador',
-          },
-          { merge: true },
-        );
-        createdLocation = { id: locationId, name: cleanName, generation };
-      }
+      const cleanName = normalizeInventoryName(name);
+      const id = await computeInventoryId(cleanName);
+      const db = getDb();
+      const ref = doc(db, LOCATIONS_COLLECTION, id);
+      const createdLocation = await runTransaction(db, async (tx) => {
+        const existing = await tx.get(ref);
+        if (existing.exists() && !existing.data()?.archivedAt) {
+          return {
+            id,
+            name: String(existing.data()?.name || cleanName),
+            generation: String(existing.data()?.generation ?? ''),
+          };
+        }
+        const generation = existing.exists() ? crypto.randomUUID() : '';
+        tx.set(ref, { name: cleanName, generation });
+        return { id, name: cleanName, generation };
+      });
       setLocations(current => {
         const next = includeRecord(current ?? [], createdLocation);
         writeSwrCache(LOCATIONS_CACHE_KEY, next);
@@ -342,8 +360,8 @@ export function AdminInventory() {
       });
       setSelected(createdLocation.id);
       setName('');
-    } catch (error) {
-      setError(errorMessage(error));
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -353,17 +371,19 @@ export function AdminInventory() {
     setSaving(true);
     setNotice('');
     try {
-      if (usesDataApi()) {
-        await dataRequest('/api/inventario/eliminar-lugar', { locationId: place.id, generation: place.generation });
-      } else {
-        const db = getDb();
-        const actor = getStoredAuthUser();
-        await updateDoc(doc(db, 'inventario_lugares', place.id), {
-          archived: true,
-          archivedAt: new Date().toISOString(),
-          archivedBy: actor?.name || actor?.username || 'Administrador',
-        });
-      }
+      const db = getDb();
+      const ref = doc(db, LOCATIONS_COLLECTION, place.id);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const data = snap.data() as Record<string, any>;
+        if (data.archivedAt && String(data.generation ?? '') === place.generation) return;
+        if (data.archivedAt) throw new Error('El lugar ya no está en el inventario.');
+        if (String(data.generation ?? '') !== place.generation) {
+          throw new Error('El lugar cambió. Vuelve a abrir Inventario.');
+        }
+        tx.update(ref, { archivedAt: new Date().toISOString() });
+      });
       setLocations(current => {
         const next = current?.filter(entry => entry.id !== place.id) ?? null;
         if (next) writeSwrCache(LOCATIONS_CACHE_KEY, next);
@@ -373,6 +393,8 @@ export function AdminInventory() {
       setSelected('');
       setError('');
       setNotice(`Lugar eliminado del inventario. ${place.name} quedó archivado.`);
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
       setSaving(false);
     }

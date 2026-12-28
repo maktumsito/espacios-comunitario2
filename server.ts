@@ -7,7 +7,7 @@ import { APP_BUILD_INFO } from './src/buildInfo';
 import { claimDelivery, finishDelivery } from './server/deliveryLease';
 import { dispatchProfileCycle, recordProfileDelivery, buildDispatchProfileEmail } from './server/dispatchProfiles';
 import { registerReservationApi } from './server/reservationApi';
-import { getServerDatabase, isServerFirestoreEnabled, serverAuth } from './server/database';
+import { getServerDatabase, isEmulatorDatabaseEnabled, serverAuth } from './server/database';
 import { registerDataApi, manager } from './server/dataApi';
 import { formatSantiagoCutoff, isPurgeableScheduleSlot, guardedSlotCleanup } from './server/scheduleSlotCleanup';
 import { fetchDispatchReservations, fetchOldSlotPage } from './server/firestoreQueries';
@@ -60,25 +60,23 @@ const TIMEZONE = 'America/Santiago';
 
 
 
-const serverFirestoreEnabled = isServerFirestoreEnabled();
+const serverDbEnabled = isEmulatorDatabaseEnabled();
 
-// Privileged database access is only active in emulator/server-managed environments.
+// Privileged database access is only enabled in local emulator mode; Starter Tier uses Client SDK + firestore.rules.
 function getServerDb(): Firestore | null {
-  if (!serverFirestoreEnabled) return null;
+  if (!serverDbEnabled) return null;
   try { return getServerDatabase() as unknown as Firestore; }
   catch { return null; }
 }
 
 const securityAudit = new SecurityAuditLogger(
-  serverFirestoreEnabled
-    ? (() => {
-        try { return getServerDatabase(); }
-        catch { return null; }
-      })()
-    : null
+  (() => {
+    if (!serverDbEnabled) return null;
+    try { return getServerDatabase(); }
+    catch { return null; }
+  })()
 );
 
-let inMemoryGmailCredentials: string | null = null;
 const gmailConnection = new GmailConnection({
   clientId: process.env.GMAIL_OAUTH_CLIENT_ID,
   clientSecret: process.env.GMAIL_OAUTH_CLIENT_SECRET,
@@ -89,16 +87,13 @@ const gmailConnection = new GmailConnection({
   store: {
     async read() {
       const db = getServerDb();
-      if (!db) return inMemoryGmailCredentials;
+      if (!db) throw new Error('Base de datos de credenciales no disponible.');
       const snap = await getDocFromServer(doc(db, 'configuracion_sistema', 'gmail_oauth_credentials'));
       return snap.exists() ? snap.data().encrypted || null : null;
     },
     async write(encrypted) {
       const db = getServerDb();
-      if (!db) {
-        inMemoryGmailCredentials = encrypted;
-        return;
-      }
+      if (!db) throw new Error('Base de datos de credenciales no disponible.');
       await setDoc(doc(db, 'configuracion_sistema', 'gmail_oauth_credentials'), { encrypted, updatedAt: new Date().toISOString() });
     }
   }
@@ -203,10 +198,10 @@ async function sendEmailServer(options: EmailSendOptions): Promise<EmailSendResu
   const recipients = Array.isArray(to) ? to.join(', ') : to;
   const nowIso = new Date().toISOString();
 
-  // Server-side OAuth renews Gmail authorization without an open browser.
+  // Server-side OAuth renews Gmail authorization without an open browser (only when server DB is enabled).
   let gmailSubmitted = false;
   try {
-    let accessToken = options.gmailAccessToken || await gmailConnection.getAccessToken();
+    let accessToken = options.gmailAccessToken || (serverDbEnabled ? await gmailConnection.getAccessToken() : null);
     if (accessToken) {
       const raw = buildRfc2822Email({
         from: 'cristianshute@gmail.com', to: Array.isArray(to) ? to : [to], subject,
@@ -221,7 +216,7 @@ async function sendEmailServer(options: EmailSendOptions): Promise<EmailSendResu
         });
       };
       let response = await deliver(accessToken);
-      if (response.status === 401) {
+      if (response.status === 401 && serverDbEnabled) {
         gmailSubmitted = false;
         accessToken = await gmailConnection.getAccessToken(true);
         if (accessToken) response = await deliver(accessToken);
@@ -792,37 +787,44 @@ async function startServer() {
     return true;
   }
 
-  // IAM-free Firebase ID token verification for Starter Tier stateless routes.
   const requireFirebaseTokenAuth: express.RequestHandler = async (req, res, next) => {
-    const authHeader = req.headers.authorization || '';
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (!match) {
-      res.status(401).json({ success: false, error: 'Inicia sesión para continuar.' });
+    const header = String(req.headers.authorization || '');
+    if (!header.startsWith('Bearer ')) {
+      res.status(401).json({ success: false, error: 'Inicia sesión con Google para continuar.' });
+      return;
+    }
+    const token = header.slice(7).trim();
+    if (!token) {
+      res.status(401).json({ success: false, error: 'Token de sesión inválido.' });
       return;
     }
     try {
-      const decoded = await serverAuth().verifyIdToken(match[1].trim());
-      if (!decoded.email || decoded.email_verified !== true) {
-        res.status(403).json({ success: false, error: 'Tu cuenta requiere correo verificado.' });
+      const identity = await serverAuth().verifyIdToken(token);
+      if (identity.email_verified !== true || typeof identity.email !== 'string') {
+        res.status(403).json({ success: false, error: 'Se requiere una cuenta de Google verificada.' });
         return;
       }
-      const email = decoded.email.toLowerCase();
+      const email = identity.email.trim().toLowerCase();
+      const isBootstrap = email === 'cristianshute@gmail.com';
       (req as any).user = {
-        uid: decoded.uid,
-        username: email,
         u: email,
-        name: decoded.name || email,
-        role: email === 'cristianshute@gmail.com' ? 'Administrador' : 'Coordinador',
+        username: email,
+        email,
+        name: identity.name || email,
+        role: isBootstrap ? 'Administrador' : 'Coordinador',
+        isMasterAdmin: isBootstrap,
+        canCreateReservations: true,
+        canEditReservations: true,
+        canDeleteReservations: isBootstrap,
       };
       next();
     } catch {
-      res.status(401).json({ success: false, error: 'Sesión expirada o inválida. Vuelve a iniciar sesión.' });
+      res.status(401).json({ success: false, error: 'Tu sesión de Google venció. Inicia sesión nuevamente.' });
     }
   };
 
   let stopDataApi: (() => void) | undefined;
-  if (serverFirestoreEnabled) {
-    // Only server-issued, signed sessions can authorize Admin-SDK API requests.
+  if (serverDbEnabled) {
     appSessions.register(app, async () => {
       const snapshot = await getServerDatabase().collection('usuarios_sistema')
         .select('username', 'name', 'role', 'initials', 'avatarColor').get();
@@ -834,9 +836,9 @@ async function startServer() {
     registerBackupApi(app, getServerDatabase(), appSessions, securityAudit);
     registerBackupMaintenanceApi(app, getServerDatabase(), appSessions, () => purgeExpiredSlotsServer.status());
   } else {
-    registerRequestAiApi(app, { requireAuth: requireFirebaseTokenAuth } as unknown as AppSessions);
+    registerRequestAiApi(app, { requireAuth: requireFirebaseTokenAuth } as any);
   }
-  const requireAuth = serverFirestoreEnabled ? appSessions.requireAuth : requireFirebaseTokenAuth;
+  const requireAuth = serverDbEnabled ? appSessions.requireAuth : requireFirebaseTokenAuth;
   const requireManagerMiddleware: express.RequestHandler = (req, res, next) => {
     const user = (req as any).user;
     if (!user || !manager(user)) {
@@ -854,7 +856,7 @@ async function startServer() {
     }
     next();
   };
-  if (!localTestMode) gmailConnection.register(app, (req, res, next) => {
+  if (serverDbEnabled && !localTestMode) gmailConnection.register(app, (req, res, next) => {
     void requireAuth(req, res, () => requireManagerMiddleware(req, res, next));
   }, requireAuth);
 
@@ -948,8 +950,8 @@ async function startServer() {
     }
   });
 
-  if (serverFirestoreEnabled) {
-    // Trigger scheduled automated dispatch manually / on-demand
+  // Trigger scheduled automated dispatch manually / on-demand (emulator / server DB mode only)
+  if (serverDbEnabled) {
     registerImportantEmailRoutes(app, requireAuth, importantEmailService);
     registerScheduledCheck(app, () => process.env.EMAIL_SCHEDULER_SECRET, async () => {
       const [scheduled, cakes] = await Promise.allSettled([
@@ -973,13 +975,11 @@ async function startServer() {
         });
       }
     });
-  }
 
-  // -------------------------------------------------------------
-  // VALIDATION & RATINGS API (Only when server-side Firestore is enabled)
-  // -------------------------------------------------------------
-  if (serverFirestoreEnabled) {
-  app.post('/api/ratings/validate-and-save', requireAuth, requireReservationWriter, async (req, res) => {
+    // -------------------------------------------------------------
+    // VALIDATION & RATINGS API (Emulator / server DB mode only)
+    // -------------------------------------------------------------
+    app.post('/api/ratings/validate-and-save', requireAuth, requireReservationWriter, async (req, res) => {
     try {
       const { rating, reservation } = req.body;
       if (!rating) {
@@ -1135,9 +1135,11 @@ async function startServer() {
     ? path.join(__dirname, '..', 'dist')
     : path.join(process.cwd(), 'dist');
 
-  // Service Workers explicit MIME-type + no-cache routing (works in both dist/ and public/)
+  // Service Workers explicit MIME-type + no-cache routing (prefer public/ in dev, dist/ in prod)
   const serveServiceWorker = (filename: string) => (_req: express.Request, res: express.Response) => {
-    const candidates = [path.join(distPath, filename), path.join(process.cwd(), 'public', filename)];
+    const candidates = isProdMode
+      ? [path.join(distPath, filename), path.join(process.cwd(), 'public', filename)]
+      : [path.join(process.cwd(), 'public', filename), path.join(distPath, filename)];
     const swPath = candidates.find(candidate => fs.existsSync(candidate));
     if (swPath) {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -1180,12 +1182,10 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Server] Background server running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'})`);
+    console.log(`[Server] Running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'}, firestore: ${serverDbEnabled ? 'emulator-admin' : 'client-sdk'})`);
     console.log(`[Server] Chile Time: ${getSantiagoTime().dateStr} ${getSantiagoTime().timeFormatted}`);
-    if (serverFirestoreEnabled) {
+    if (serverDbEnabled) {
       startBackgroundScheduler();
-    } else {
-      console.log('[Server] Client Firestore SDK mode active (Starter Tier): server-side Firestore Admin SDK scheduler disabled.');
     }
   });
 

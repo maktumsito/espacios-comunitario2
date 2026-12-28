@@ -1,7 +1,6 @@
 import { useDraftNotice } from './hooks/useDraftNotice';
 import type { SuggestedReservationSlot } from './utils/conflictRecommender';
-import { isSupportedBrowserSessionToken, storeBrowserSessionToken } from './services/browserSession';
-import { usesDataApi } from './firebase/gateway';
+import { isSupportedBrowserSessionToken } from './services/browserSession';
 import { ReservationVisualsProvider } from './contexts/ReservationVisualsContext';
 import { NotificationPortal } from './components/common/NotificationPortal';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, useTransition, useDeferredValue } from 'react';
@@ -154,10 +153,9 @@ import {
   userCanCreateReservations,
   userCanEditReservations,
   userCanDeleteReservations,
-  resolveFirebaseAuthProfile,
-  saveAuthUser,
-  SESSION_DURATION_MS
+  subscribeToFirebaseAuth
 } from './services/authService';
+import { testConnection } from './firebase/config';
 import { LoginScreen } from './components/LoginScreen';
 import { AppFooter } from './components/AppFooter';
 import { Wifi, WifiOff, Clock, ShieldCheck, AlertTriangle, RotateCcw } from 'lucide-react';
@@ -183,83 +181,18 @@ export default function App() {
   } | null>(null);
   const [sessionExpired, setSessionExpired] = useState(() => getAuthSessionToken().startsWith('cookie.'));
   const [sessionChanged, setSessionChanged] = useState(false);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
-    const stored = getStoredAuthUser();
-    if (stored && !isSupportedBrowserSessionToken(getAuthSessionToken())) {
-      clearAuthUser();
-      return null;
-    }
-    return stored;
-  });
-  const [firebaseAuthChecked, setFirebaseAuthChecked] = useState<boolean>(() => usesDataApi());
+  const [authReady, setAuthReady] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    if (usesDataApi()) return;
-    let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
-
-    (async () => {
-      try {
-        const [{ onIdTokenChanged }, { getFirebaseAuth }] = await Promise.all([
-          import('firebase/auth'),
-          import('./firebase/authClient'),
-        ]);
-        const auth = getFirebaseAuth();
-        await auth.authStateReady();
-        if (cancelled) return;
-
-        unsubscribe = onIdTokenChanged(auth, async (fbUser) => {
-          if (cancelled) return;
-          if (!fbUser || !fbUser.emailVerified || !fbUser.email) {
-            if (getStoredAuthUser()) {
-              clearAuthUser();
-            }
-            setCurrentUser(null);
-            setFirebaseAuthChecked(true);
-            return;
-          }
-
-          try {
-            const token = await fbUser.getIdToken();
-            if (cancelled) return;
-            const stored = getStoredAuthUser();
-            const emailLower = fbUser.email.trim().toLowerCase();
-            if (stored && (stored.email?.toLowerCase() === emailLower || stored.username.toLowerCase() === emailLower)) {
-              try { storeBrowserSessionToken(token); } catch {}
-              setCurrentUser(stored);
-            } else {
-              const profile = await resolveFirebaseAuthProfile(emailLower, fbUser.displayName);
-              if (cancelled) return;
-              if (profile) {
-                saveAuthUser(profile, SESSION_DURATION_MS, {
-                  token,
-                  expiresAt: Date.now() + SESSION_DURATION_MS,
-                });
-                setCurrentUser(profile);
-              } else {
-                clearAuthUser();
-                setCurrentUser(null);
-              }
-            }
-          } catch (err) {
-            console.warn('Error sincronizando sesión de Firebase Auth:', err);
-          } finally {
-            if (!cancelled) setFirebaseAuthChecked(true);
-          }
-        });
-      } catch (err) {
-        console.warn('No se pudo inicializar Firebase Auth:', err);
-        if (!cancelled) setFirebaseAuthChecked(true);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
+    void testConnection();
+    return subscribeToFirebaseAuth(({ authReady: ready, user }) => {
+      setAuthReady(ready);
+      setCurrentUser(user);
+    });
   }, []);
 
-  const isSessionReady = Boolean(currentUser) && firebaseAuthChecked;
+  const isAuthActive = authReady && Boolean(currentUser);
   const [currentView, setCurrentView] = useState<ViewMode>(() => getInitialViewMode());
   const [isViewTransitionPending, startViewTransition] = useTransition();
   const [pendingView, setPendingView] = useState<ViewMode | null>(null);
@@ -392,7 +325,7 @@ export default function App() {
     triggerSyncToast, loadHistoricalMonth,
     isReadScopeReady, readError, readErrorCode, isRetryingRead, retryRead,
   } = useReservationsState({
-    enabled: isSessionReady, dateRange: reservationReadScope, allowMaintenance: canWrite,
+    enabled: isAuthActive, dateRange: reservationReadScope, allowMaintenance: canWrite,
   });
   const reservationEditorRows = useMemo(() => {
     if (editorSeriesRows.length === 0) return reservations;
@@ -449,8 +382,9 @@ export default function App() {
     handleDeleteUser,
     handleResetUsers
   } = useAdminConfig(currentUser, triggerSyncToast, {
-    enabled: isSessionReady,
-    equipmentEnabled: isSessionReady && (isReservationModalOpen ||
+    enabled: isAuthActive,
+    usersEnabled: isAuthActive && isCoordinatorOrAdmin(currentUser),
+    equipmentEnabled: isAuthActive && (isReservationModalOpen ||
       (currentView === 'admin' && adminSubTab === 'equipment')),
   });
 
@@ -461,7 +395,7 @@ export default function App() {
     handleDeleteRating: deleteRating,
     checkRatingAllowed
   } = useRatingsState(reservations, {
-    enabled: isSessionReady && (
+    enabled: isAuthActive && (
       currentView === 'mobile' ||
       currentView === 'ratings' ||
       currentView === 'directory' ||
@@ -485,7 +419,7 @@ export default function App() {
     if (!canWrite) throw new Error('Esta cuenta tiene acceso de solo lectura.');
     await deleteRating(id);
   }, [canWrite, deleteRating]);
-  const { auditLogs, hasMoreAuditLogs, loadMoreAuditLogs } = useAuditLogs(isAuditLogOpen);
+  const { auditLogs, hasMoreAuditLogs, loadMoreAuditLogs } = useAuditLogs(isAuthActive && isAuditLogOpen);
 
   // 7. Space Maintenance Blocks State & Synchronization Hook
   const {
@@ -496,7 +430,7 @@ export default function App() {
     handleSaveBlock,
     handleSaveBlocksBatch,
     handleDeleteBlock
-  } = useSpaceBlocks({ triggerSyncToast, enabled: isSessionReady, startDate: reservationReadScope?.startDate });
+  } = useSpaceBlocks({ triggerSyncToast, enabled: isAuthActive, startDate: reservationReadScope?.startDate });
   const agendaDataPending = Boolean(visibleAgendaScope) && (!isReadScopeReady || !isBlocksReadReady || !historicalAgenda.isReady);
   const dataReadError = readError || blocksReadError || historicalAgenda.hasError;
 
@@ -1489,7 +1423,7 @@ export default function App() {
     !isTargetLoaded(pendingView)
   );
 
-  if (!firebaseAuthChecked) {
+  if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <PageLoadingSkeleton label="Verificando sesión..." />

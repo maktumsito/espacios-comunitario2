@@ -15,3 +15,7 @@ export async function loadFirebaseApp() {
 export function getDb(): any {
   return dataApiDbStub;
 }
+
+export async function testConnection(): Promise<void> {
+  return;
+}

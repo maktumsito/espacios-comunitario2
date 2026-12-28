@@ -20,6 +20,7 @@ import {
   queryReservationsByDateRange
 } from '../services/reservationService';
 import { recordAuditEntry } from '../services/auditLogService';
+import { getStoredAuthUser } from '../services/authService';
 import { showToast } from '../services/toastNotificationService';
 import { addChileCalendarDays, getChileLocalDateString } from '../utils/dateUtils';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
@@ -314,7 +315,7 @@ export const FilteredScheduleModal: React.FC<FilteredScheduleModalProps> = ({
       action: 'DATA_EXPORTED',
       description: `Planilla filtrada (${formatLabel}) de ${rows.length} actividades (${startDate} a ${endDate}) con datos personales`,
       reservaId: 'filtered_schedule_export',
-      user: currentUser,
+      user: getStoredAuthUser(),
     }).catch(() => {});
   };
 

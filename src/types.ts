@@ -208,9 +208,9 @@ export type AuditActionType =
   | 'REJECT_DELETE_REQUEST'
   | 'BACKUP_CREATED'
   | 'BACKUP_RESTORED'
-  | 'DATA_EXPORTED'
   | 'AUTOMATION_EXECUTION'
-  | 'AUTOMATION_CONTROL';
+  | 'AUTOMATION_CONTROL'
+  | 'DATA_EXPORTED';
 
 export interface AuditFieldDiff {
   field: string;

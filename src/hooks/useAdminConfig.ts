@@ -38,7 +38,6 @@ import {
   deleteUserAccount,
   resetUsersToDefault,
   subscribeToUsers,
-  syncAuthDirectoryFromUsers,
   isCoordinatorOrAdmin
 } from '../services/authService';
 
@@ -73,7 +72,7 @@ export interface UseAdminConfigReturn {
 export function useAdminConfig(
   currentUser: AuthUser | null,
   onToast: (msg: string, type?: 'success' | 'info' | 'error' | 'warning') => void,
-  { equipmentEnabled = true, enabled = true }: { equipmentEnabled?: boolean; enabled?: boolean } = {},
+  { equipmentEnabled = true, enabled = true, usersEnabled = enabled }: { equipmentEnabled?: boolean; enabled?: boolean; usersEnabled?: boolean } = {},
 ): UseAdminConfigReturn {
   const [confirmedSpaces, setConfirmedSpaces] = useState<SpaceInfo[]>(() => getStoredSpaces());
   const spacesRef = useRef<SpaceInfo[]>(confirmedSpaces);
@@ -104,25 +103,18 @@ export function useAdminConfig(
   const [equipment, setEquipment] = useState<EquipmentItem[]>(() => getStoredEquipment());
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>(() => getAllAuthorizedUsers());
 
-  const canReadUsers = isCoordinatorOrAdmin(currentUser);
-  const authDirSyncedRef = useRef(false);
-
-  // Subscribe to Users from Firestore across all devices (Coordinators/Admins only)
+  // Subscribe to Users from Firestore across all devices (admins/coordinators only)
   useEffect(() => {
-    if (!enabled || !canReadUsers) return;
-    const unsubUsers = subscribeToUsers((data, isLive) => {
+    if (!enabled || !usersEnabled) return;
+    const unsubUsers = subscribeToUsers((data) => {
       setUserAccounts(data);
-      if (isLive && !authDirSyncedRef.current && data.length > 0) {
-        authDirSyncedRef.current = true;
-        void syncAuthDirectoryFromUsers(data);
-      }
     });
     return () => {
       if (typeof unsubUsers === 'function') {
         unsubUsers();
       }
     };
-  }, [enabled, canReadUsers]);
+  }, [enabled, usersEnabled]);
 
   // Subscribe to Admin Configuration from Firestore (Spaces, Loans, Activities)
   useEffect(() => {

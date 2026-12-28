@@ -9,16 +9,18 @@
         "fecha": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "horaInicio": { "type": "string", "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
         "horaFin": { "type": "string", "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
-        "espacio": { "type": "string", "maxLength": 150 },
+        "espacio": { "type": "string", "maxLength": 200 },
         "responsable": { "type": "string", "maxLength": 200 },
         "telefonoContacto": { "type": "string", "maxLength": 50 },
         "emailContacto": { "type": "string", "maxLength": 150 },
         "tipoActividad": { "type": "string", "maxLength": 100 },
         "tipoPrestamo": { "type": "string", "maxLength": 100 },
+        "unidadMunicipal": { "type": "string", "maxLength": 150 },
         "descripcion": { "type": "string", "maxLength": 2000 },
         "actividadRecurrente": { "type": "string", "maxLength": 30 },
         "comentarios": { "type": "string", "maxLength": 2000 },
         "editadoPor": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 100 },
         "fechaEdicion": { "type": "string", "maxLength": 50 },
         "serieRecurrente": { "type": "string", "maxLength": 128 },
         "recurrenteId": { "type": "string", "maxLength": 128 },
@@ -40,13 +42,14 @@
         "cartaCompromisoDescargada": { "type": "boolean" },
         "terminaDiaSiguiente": { "type": "boolean" },
         "horarioExtendidoAutorizado": { "type": "boolean" },
-        "claveAutorizacion": { "type": "string", "maxLength": 100 },
+        "feriadoAutorizado": { "type": "boolean" },
         "autorizadoPor": { "type": "string", "maxLength": 100 },
         "actoAutorizaUso": { "type": "string", "maxLength": 200 },
         "normativaUsoAplicable": { "type": "string", "maxLength": 200 },
         "fundamentoGratuidad": { "type": "string", "maxLength": 200 },
         "delegacionFacultades": { "type": "string", "maxLength": 200 },
         "estado": { "type": "string", "maxLength": 30 },
+        "lastOperationId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 50 },
         "updatedAt": { "type": "string", "maxLength": 50 },
         "version": { "type": "number" }
@@ -55,7 +58,7 @@
     },
     "UsuarioSistema": {
       "title": "UsuarioSistema",
-      "description": "Cuenta de usuario autorizada para operar el sistema con perfil de rol y clave cifrada/hash",
+      "description": "Cuenta de usuario autorizada para operar el sistema con perfil de rol y permisos",
       "type": "object",
       "properties": {
         "username": { "type": "string", "maxLength": 100 },
@@ -68,9 +71,13 @@
         "phone": { "type": "string", "maxLength": 50 },
         "createdAt": { "type": "string", "maxLength": 50 },
         "isCustom": { "type": "boolean" },
-        "isMasterAdmin": { "type": "boolean" }
+        "isMasterAdmin": { "type": "boolean" },
+        "canCreateReservations": { "type": "boolean" },
+        "canEditReservations": { "type": "boolean" },
+        "canDeleteReservations": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" }
       },
-      "required": ["username", "name", "passwordHash", "role"]
+      "required": ["username", "name", "role"]
     },
     "CalificacionEspacio": {
       "title": "CalificacionEspacio",
@@ -79,6 +86,7 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "reservaId": { "type": "string", "maxLength": 128 },
+        "reservationId": { "type": "string", "maxLength": 128 },
         "fecha": { "type": "string", "maxLength": 10 },
         "espacio": { "type": "string", "maxLength": 150 },
         "responsable": { "type": "string", "maxLength": 200 },
@@ -90,19 +98,22 @@
         "cumplioReglamento": { "type": "string", "maxLength": 50 },
         "observaciones": { "type": "string", "maxLength": 2000 },
         "evaluadoPor": { "type": "string", "maxLength": 100 },
-        "fechaEvaluacion": { "type": "string", "maxLength": 50 }
+        "fechaEvaluacion": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
       },
-      "required": ["id", "reservaId", "fecha", "espacio", "puntaje", "evaluadoPor"]
+      "required": ["id", "fecha", "espacio"]
     },
     "ConfiguracionSistema": {
       "title": "ConfiguracionSistema",
-      "description": "Documentos de catálogo institucional (espacios, tipos de préstamo, actividades, equipamiento, envío de planillas)",
+      "description": "Documentos de catálogo institucional y configuración del sistema (espacios, tipos de préstamo, actividades, equipamiento, envíos y respaldos)",
       "type": "object",
       "properties": {
-        "data": { "type": ["array", "object"] },
-        "updatedAt": { "type": "string", "maxLength": 50 }
-      },
-      "required": ["data"]
+        "data": { "type": "array" },
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      }
     },
     "AuditLog": {
       "title": "AuditLog",
@@ -123,7 +134,8 @@
         "reservaResponsable": { "type": "string", "maxLength": 200 },
         "isReverted": { "type": "boolean" },
         "revertedAt": { "type": "string", "maxLength": 50 },
-        "revertedBy": { "type": "string", "maxLength": 100 }
+        "revertedBy": { "type": "string", "maxLength": 100 },
+        "restoreOperationId": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "timestamp", "user", "action", "description"]
     },
@@ -137,6 +149,7 @@
         "platform": { "type": "string", "maxLength": 50 },
         "userAgent": { "type": "string", "maxLength": 500 },
         "username": { "type": "string", "maxLength": 100 },
+        "ownerEmail": { "type": "string", "maxLength": 150 },
         "registeredAt": { "type": "string", "maxLength": 50 },
         "lastActive": { "type": "string", "maxLength": 50 },
         "notifyImportant": { "type": "boolean" },
@@ -164,7 +177,7 @@
     },
     "CopiaSeguridad": {
       "title": "CopiaSeguridad",
-      "description": "Snapshot de copia de seguridad periódica automática cada 15 días o manual de la base de datos",
+      "description": "Snapshot de copia de seguridad periódica automática o manual de la base de datos",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
@@ -181,7 +194,8 @@
         "tamanoBytes": { "type": "number" },
         "descripcion": { "type": "string", "maxLength": 500 },
         "totalPartes": { "type": "number" },
-        "esChunked": { "type": "boolean" }
+        "esChunked": { "type": "boolean" },
+        "protected": { "type": "boolean" }
       },
       "required": ["id", "fecha", "timestamp", "tipo", "totalReservas"]
     },
@@ -203,10 +217,10 @@
       "description": "Registro de franjas horarias y ocupación por fecha y espacio para control estricto de concurrencia",
       "type": "object",
       "properties": {
-        "fecha": { "type": "string" },
-        "espacio": { "type": "string" },
+        "fecha": { "type": "string", "maxLength": 10 },
+        "espacio": { "type": "string", "maxLength": 150 },
         "bookings": { "type": "array" },
-        "updatedAt": { "type": "string" }
+        "updatedAt": { "type": "string", "maxLength": 50 }
       },
       "required": ["fecha", "espacio", "bookings"]
     },
@@ -233,93 +247,87 @@
       },
       "required": ["id", "espacio", "fechaInicio", "fechaFin", "motivo", "todoElDia", "activo"]
     },
-    "AuthDirectoryEntry": {
-      "title": "AuthDirectoryEntry",
-      "description": "Directorio RBAC indexado por correo verificado en minúsculas para autorización O(1) en reglas de Firestore",
-      "type": "object",
-      "properties": {
-        "email": { "type": "string", "maxLength": 150 },
-        "username": { "type": "string", "maxLength": 150 },
-        "name": { "type": "string", "maxLength": 150 },
-        "role": { "type": "string", "maxLength": 60 },
-        "initials": { "type": "string", "maxLength": 10 },
-        "avatarColor": { "type": "string", "maxLength": 50 },
-        "isMasterAdmin": { "type": "boolean" },
-        "canCreateReservations": { "type": "boolean" },
-        "canEditReservations": { "type": "boolean" },
-        "canDeleteReservations": { "type": "boolean" },
-        "active": { "type": "boolean" },
-        "updatedAt": { "type": "string", "maxLength": 50 }
-      },
-      "required": ["email", "username", "name", "role"]
-    },
-    "MaintenanceLog": {
-      "title": "MaintenanceLog",
-      "description": "Registro inmutable de acciones de mantenimiento y protección de copias de seguridad",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "maxLength": 128 },
-        "timestamp": { "type": "string", "maxLength": 60 },
-        "actor": { "type": "string", "maxLength": 150 },
-        "action": { "type": "string", "maxLength": 80 },
-        "backupId": { "type": "string", "maxLength": 128 }
-      },
-      "required": ["id", "timestamp", "actor", "action"]
-    },
     "InventarioLugar": {
       "title": "InventarioLugar",
-      "description": "Ubicación física o bodega de inventario comunitario",
+      "description": "Dependencia o sala registrada en el inventario físico municipal",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "name": { "type": "string", "maxLength": 120 },
-        "generation": { "type": "string", "maxLength": 50 },
-        "archived": { "type": "boolean" },
-        "updatedAt": { "type": "string", "maxLength": 50 }
+        "name": { "type": "string", "maxLength": 150 },
+        "key": { "type": "string", "maxLength": 150 },
+        "generation": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
       },
-      "required": ["id", "name", "generation"]
+      "required": ["id", "name", "key", "active"]
     },
     "InventarioArticulo": {
       "title": "InventarioArticulo",
-      "description": "Artículo registrado dentro de un lugar de inventario",
+      "description": "Artículo de inventario asociado a un lugar físico",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "name": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 150 },
+        "key": { "type": "string", "maxLength": 150 },
         "quantity": { "type": "number" },
-        "minimumQuantity": { "type": ["number", "null"] },
-        "generation": { "type": "string", "maxLength": 50 },
-        "archived": { "type": "boolean" }
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
       },
-      "required": ["id", "name", "quantity", "generation"]
+      "required": ["id", "name", "key", "quantity"]
     },
-    "CakeInventory": {
-      "title": "CakeInventory",
-      "description": "Control de stock de tortas para actividades municipales",
+    "CakeStock": {
+      "title": "CakeStock",
+      "description": "Control transaccional de stock de tortas para actividades comunitarias",
       "type": "object",
       "properties": {
         "capacity": { "type": "number" },
         "available": { "type": "number" },
-        "assigned": { "type": "number" },
+        "allocations": { "type": "object" },
         "updatedAt": { "type": "string", "maxLength": 50 }
       },
       "required": ["capacity", "available"]
+    },
+    "CakeMailNotice": {
+      "title": "CakeMailNotice",
+      "description": "Registro idempotente de movimientos de stock de tortas para despacho de avisos",
+      "type": "object",
+      "properties": {
+        "capacity": { "type": "number" },
+        "available": { "type": "number" },
+        "adjustment": { "type": "object" },
+        "additions": { "type": "array" },
+        "state": { "type": "string", "maxLength": 30 },
+        "nextAttemptAt": { "type": "number" }
+      },
+      "required": ["capacity", "available", "state"]
+    },
+    "AuditLogParte": {
+      "title": "AuditLogParte",
+      "description": "Fragmento particionado de estado anterior/nuevo para auditoría de cambios masivos",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "payload": { "type": "string" }
+      },
+      "required": ["index", "payload"]
     }
   },
   "firestore": {
     "/reservas_comunitarias_v2/{reservaId}": {
       "schema": "Reserva",
-      "description": "Colección principal de reservas de espacios comunitarios"
+      "description": "Colección secundaria de reservas de espacios comunitarios"
     },
     "/reservas/{reservaId}": {
       "schema": "Reserva",
-      "description": "Colección heredada de reservas de espacios comunitarios"
+      "description": "Colección principal de reservas de espacios comunitarios"
     },
     "/bloqueos_espacios/{bloqueoId}": {
       "schema": "BloqueoEspacio",
       "description": "Colección de bloqueos administrativos y mantenciones de espacios"
     },
-    "/usuarios_sistema/{username}": {
+    "/usuarios_sistema/{userId}": {
       "schema": "UsuarioSistema",
       "description": "Colección de usuarios autorizados del sistema"
     },
@@ -335,6 +343,10 @@
       "schema": "AuditLog",
       "description": "Colección de registros de auditoría y trazabilidad histórica"
     },
+    "/audit_logs/{logId}/partes/{partId}": {
+      "schema": "AuditLogParte",
+      "description": "Fragmentos particionados de auditoría para restauraciones atómicas"
+    },
     "/fcm_tokens/{tokenId}": {
       "schema": "FcmToken",
       "description": "Tokens de registro para notificaciones push"
@@ -345,35 +357,31 @@
     },
     "/copias_seguridad/{backupId}": {
       "schema": "CopiaSeguridad",
-      "description": "Colección de metadatos de copias de seguridad de la base de datos (automáticas cada 15 días y manuales)"
+      "description": "Colección de metadatos de copias de seguridad de la base de datos"
     },
     "/copias_seguridad/{backupId}/partes/{parteId}": {
       "schema": "CopiaSeguridadParte",
-      "description": "Fragmentos serializados del contenido de respaldo para superar la restricción de 1MB por documento"
+      "description": "Fragmentos serializados del contenido de respaldo"
     },
     "/schedule_slots/{slotId}": {
       "schema": "ScheduleSlot",
       "description": "Bloqueos y franjas para concurrencia atómica de reservas con runTransaction"
     },
-    "/auth_directory/{emailKey}": {
-      "schema": "AuthDirectoryEntry",
-      "description": "Directorio RBAC por correo verificado para reglas de seguridad de Firestore"
-    },
-    "/maintenance_logs/{logId}": {
-      "schema": "MaintenanceLog",
-      "description": "Bitácora inmutable de mantenimiento del sistema"
-    },
     "/inventario_lugares/{locationId}": {
       "schema": "InventarioLugar",
-      "description": "Lugares físicos y bodegas de inventario"
+      "description": "Dependencias y salas del inventario físico"
     },
-    "/inventario_lugares/{locationId}/articulos/{articleId}": {
+    "/inventario_lugares/{locationId}/{articleCol}/{articleId}": {
       "schema": "InventarioArticulo",
-      "description": "Artículos y alertas de stock por ubicación"
+      "description": "Artículos de inventario por dependencia"
     },
-    "/_reservation_inventory/{itemId}": {
-      "schema": "CakeInventory",
-      "description": "Inventario transaccional de tortas municipales"
+    "/_reservation_inventory/{docId}": {
+      "schema": "CakeStock",
+      "description": "Stock de tortas comunitarias"
+    },
+    "/_reservation_cake_mail/{docId}": {
+      "schema": "CakeMailNotice",
+      "description": "Bandeja idempotente de avisos de movimientos de stock de tortas"
     }
   }
 }

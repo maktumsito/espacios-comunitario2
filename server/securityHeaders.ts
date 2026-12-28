@@ -11,7 +11,7 @@ export const PRODUCTION_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "script-src 'self' https://apis.google.com https://www.gstatic.com",
   "frame-src 'self' blob: data: https://accounts.google.com https://*.firebaseapp.com",
-  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://gmail.googleapis.com https://fcm.googleapis.com https://firebaseinstallations.googleapis.com",
+  "connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://gmail.googleapis.com https://fcm.googleapis.com https://firebaseinstallations.googleapis.com",
   "worker-src 'self'",
 ].join('; ');
 

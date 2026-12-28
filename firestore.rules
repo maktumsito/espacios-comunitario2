@@ -1,328 +1,719 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
     // =========================================================================
-    // Helper Functions: Verified Firebase Auth + O(1) auth_directory RBAC
+    // PILLAR 1: DEFAULT DENY SAFETY NET (must always stay first)
     // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // AUTHENTICATION & AUTHORIZATION HELPERS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isVerifiedUser() {
-      return request.auth != null
-        && request.auth.token.email != null
+      return isSignedIn()
+        && request.auth.token.email is string
         && request.auth.token.email_verified == true;
     }
 
-    function currentEmail() {
+    function verifiedEmail() {
       return request.auth.token.email.lower();
     }
 
+    function emailDocId() {
+      return verifiedEmail()
+        .replace('\\+', '%2B')
+        .replace('@', '%40')
+        .replace('\\.', '_');
+    }
+
     function isBootstrapAdmin() {
-      return isVerifiedUser() && currentEmail() == 'cristianshute@gmail.com';
+      return isVerifiedUser() && verifiedEmail() == 'cristianshute@gmail.com';
     }
 
-    function authDirPath() {
-      return /databases/$(database)/documents/auth_directory/$(currentEmail());
+    function userDocPath() {
+      return /databases/$(database)/documents/usuarios_sistema/$(emailDocId());
     }
 
-    function hasActiveAuthDir() {
-      return isVerifiedUser()
-        && exists(authDirPath())
-        && get(authDirPath()).data.active != false;
+    function hasUserRecord() {
+      return isVerifiedUser() && exists(userDocPath());
     }
 
-    function authDir() {
-      return get(authDirPath()).data;
+    function userRecord() {
+      return get(userDocPath()).data;
     }
 
-    function isAuthorizedStaff() {
-      return isBootstrapAdmin() || hasActiveAuthDir();
+    function isRegisteredUser() {
+      return isBootstrapAdmin() || hasUserRecord();
     }
 
     function isAdmin() {
       return isBootstrapAdmin()
-        || (hasActiveAuthDir()
-            && (authDir().role == 'Administrador' || authDir().isMasterAdmin == true));
+        || (hasUserRecord()
+            && (('isMasterAdmin' in userRecord() && userRecord().isMasterAdmin == true)
+                || ('role' in userRecord()
+                    && userRecord().role in ['Administrador', 'Admin', 'Coordinador', 'Superadmin'])));
     }
 
-    function isCoordinatorOrAdmin() {
-      return isBootstrapAdmin()
-        || (hasActiveAuthDir()
-            && (authDir().role in ['Administrador', 'Coordinador']
-                || authDir().isMasterAdmin == true));
+    function isReadOnlyRole() {
+      return hasUserRecord()
+        && 'role' in userRecord()
+        && userRecord().role in ['Lectura', 'Solo Lectura', 'Consulta', 'Invitado'];
     }
 
-    function canCreateReservations() {
-      return isCoordinatorOrAdmin()
-        || (hasActiveAuthDir() && authDir().canCreateReservations != false);
+    function canCreateRes() {
+      return isAdmin()
+        || (hasUserRecord()
+            && !isReadOnlyRole()
+            && (!('canCreateReservations' in userRecord()) || userRecord().canCreateReservations == true));
     }
 
-    function canEditReservations() {
-      return isCoordinatorOrAdmin()
-        || (hasActiveAuthDir() && authDir().canEditReservations != false);
+    function canWriteRes() {
+      return isAdmin()
+        || (hasUserRecord()
+            && !isReadOnlyRole()
+            && (!('canEditReservations' in userRecord()) || userRecord().canEditReservations == true));
     }
 
-    function canDeleteReservations() {
-      return isCoordinatorOrAdmin()
-        || (hasActiveAuthDir() && authDir().canDeleteReservations == true);
-    }
-
-    function canWriteReservations() {
-      return canCreateReservations() || canEditReservations();
+    function canDeleteRes() {
+      return isAdmin()
+        || (hasUserRecord()
+            && !isReadOnlyRole()
+            && 'canDeleteReservations' in userRecord()
+            && userRecord().canDeleteReservations == true);
     }
 
     // =========================================================================
-    // Domain Validators
+    // PRIMITIVE & IDENTIFIER VALIDATION HELPERS
     // =========================================================================
-    function isNonEmptyString(val, maxLen) {
-      return val is string && val.size() > 0 && val.size() <= maxLen;
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 160
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isOptionalString(data, key, maxLen) {
-      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    function isValidEncodedId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 200
+        && id.matches('^[a-zA-Z0-9_%().~\\-]+$');
     }
 
-    function validIsoDate(val) {
-      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    function isValidDateStr(d) {
+      return d is string
+        && d.size() == 10
+        && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
-    function validTime(val) {
-      return val is string && val.matches('^\\d{2}:\\d{2}$');
+    function isValidTimeStr(t) {
+      return t is string
+        && t.size() == 5
+        && t.matches('^\\d{2}:\\d{2}$');
     }
 
-    function validReservation(data) {
-      return isNonEmptyString(data.id, 128)
-        && validIsoDate(data.fecha)
-        && validTime(data.horaInicio)
-        && validTime(data.horaFin)
-        && isNonEmptyString(data.espacio, 150)
-        && isNonEmptyString(data.responsable, 200)
-        && isNonEmptyString(data.tipoActividad, 120)
-        && isOptionalString(data, 'descripcion', 4000)
-        && isOptionalString(data, 'comentarios', 4000)
-        && isOptionalString(data, 'rut', 30)
-        && isOptionalString(data, 'domicilio', 300)
-        && isOptionalString(data, 'telefonoContacto', 60)
-        && isOptionalString(data, 'emailContacto', 160);
+    function isOptStr(data, key, maxLen) {
+      return !(key in data)
+        || (data[key] is string && data[key].size() <= maxLen);
     }
 
-    function validScheduleSlot(data) {
-      return validIsoDate(data.fecha)
-        && isNonEmptyString(data.espacio, 150)
-        && (!('reservations' in data) || data.reservations is list)
-        && (!('bookings' in data) || data.bookings is list);
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
     }
 
-    function validSpaceBlock(data) {
-      return isNonEmptyString(data.id, 128)
-        && isNonEmptyString(data.espacio, 150)
-        && validIsoDate(data.fechaInicio)
-        && validIsoDate(data.fechaFin)
-        && isNonEmptyString(data.motivo, 120)
+    function isOptNum(data, key, minVal, maxVal) {
+      return !(key in data)
+        || ((data[key] is int || data[key] is float)
+            && data[key] >= minVal
+            && data[key] <= maxVal);
+    }
+
+    function isOptMap(data, key) {
+      return !(key in data) || data[key] is map;
+    }
+
+    function isOptList(data, key, maxLen) {
+      return !(key in data)
+        || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isOptMapOrList(data, key) {
+      return !(key in data) || data[key] is map || data[key] is list;
+    }
+
+    // =========================================================================
+    // DOMAIN ENTITY VALIDATORS
+    // =========================================================================
+    function isValidUsuarioSistema(data) {
+      return data.keys().hasOnly([
+          'username', 'name', 'passwordHash', 'role', 'initials', 'avatarColor',
+          'email', 'phone', 'createdAt', 'isCustom', 'isMasterAdmin',
+          'canCreateReservations', 'canEditReservations', 'canDeleteReservations',
+          'canViewReports'
+        ])
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 100
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 50
+        && isOptStr(data, 'passwordHash', 256)
+        && isOptStr(data, 'initials', 10)
+        && isOptStr(data, 'avatarColor', 50)
+        && isOptStr(data, 'email', 150)
+        && isOptStr(data, 'phone', 50)
+        && isOptStr(data, 'createdAt', 50)
+        && isOptBool(data, 'isCustom')
+        && isOptBool(data, 'isMasterAdmin')
+        && isOptBool(data, 'canCreateReservations')
+        && isOptBool(data, 'canEditReservations')
+        && isOptBool(data, 'canDeleteReservations')
+        && isOptBool(data, 'canViewReports')
+        && (!('isMasterAdmin' in data) || data.isMasterAdmin != true || isBootstrapAdmin());
+    }
+
+    function isValidReserva(data, reservaId) {
+      return data.keys().hasOnly([
+          'id', 'fecha', 'horaInicio', 'horaFin', 'espacio', 'responsable',
+          'telefonoContacto', 'emailContacto', 'tipoActividad', 'tipoPrestamo',
+          'unidadMunicipal', 'descripcion', 'actividadRecurrente', 'comentarios',
+          'editadoPor', 'fechaEdicion', 'serieRecurrente', 'recurrenteId',
+          'indiceEnSerie', 'totalEnSerie', 'tipoRecurrencia', 'diasSemana',
+          'fechaInicioRecurrencia', 'fechaFinRecurrencia', 'cantidadParticipantes',
+          'cantidadTortas', 'realizada', 'checkInRegistro', 'rut', 'domicilio',
+          'informeSemanal', 'googleEventId', 'importante', 'requiereCartaCompromiso',
+          'descargarCartaAlCrear', 'cartaCompromisoDescargada', 'cartaCompromisoAdjunta',
+          'equipamientoSolicitado', 'terminaDiaSiguiente', 'horarioExtendidoAutorizado',
+          'feriadoAutorizado', 'autorizadoPor', 'actoAutorizaUso', 'normativaUsoAplicable',
+          'fundamentoGratuidad', 'delegacionFacultades', 'solicitudEliminacion',
+          'estado', 'createdAt', 'updatedAt', 'createdBy', 'version',
+          'restoredStateVersion', 'lastOperationId', 'montaje',
+          'reemplazaReservaId', 'reemplazadaPorReservaId', 'motivoReemplazo',
+          'diasAvisoReemplazo'
+        ])
+        && data.id == reservaId
+        && isValidDateStr(data.fecha)
+        && isValidTimeStr(data.horaInicio)
+        && isValidTimeStr(data.horaFin)
+        && data.espacio is string && data.espacio.size() >= 1 && data.espacio.size() <= 200
+        && data.responsable is string && data.responsable.size() >= 1 && data.responsable.size() <= 200
+        && data.tipoActividad is string && data.tipoActividad.size() >= 1 && data.tipoActividad.size() <= 100
+        && data.descripcion is string && data.descripcion.size() <= 2000
+        && isOptStr(data, 'telefonoContacto', 50)
+        && isOptStr(data, 'emailContacto', 150)
+        && isOptStr(data, 'tipoPrestamo', 100)
+        && isOptStr(data, 'unidadMunicipal', 150)
+        && isOptStr(data, 'actividadRecurrente', 30)
+        && isOptStr(data, 'comentarios', 2000)
+        && isOptStr(data, 'editadoPor', 100)
+        && isOptStr(data, 'fechaEdicion', 50)
+        && isOptStr(data, 'serieRecurrente', 128)
+        && isOptStr(data, 'recurrenteId', 128)
+        && isOptNum(data, 'indiceEnSerie', 0, 5000)
+        && isOptNum(data, 'totalEnSerie', 0, 5000)
+        && isOptStr(data, 'tipoRecurrencia', 50)
+        && isOptStr(data, 'diasSemana', 50)
+        && isOptStr(data, 'fechaInicioRecurrencia', 10)
+        && isOptStr(data, 'fechaFinRecurrencia', 10)
+        && isOptNum(data, 'cantidadParticipantes', 0, 50000)
+        && isOptNum(data, 'cantidadTortas', 0, 500)
+        && isOptStr(data, 'realizada', 20)
+        && isOptMap(data, 'checkInRegistro')
+        && isOptStr(data, 'rut', 25)
+        && isOptStr(data, 'domicilio', 300)
+        && isOptStr(data, 'informeSemanal', 100)
+        && isOptStr(data, 'googleEventId', 150)
+        && isOptStr(data, 'importante', 10)
+        && isOptBool(data, 'requiereCartaCompromiso')
+        && isOptBool(data, 'descargarCartaAlCrear')
+        && isOptBool(data, 'cartaCompromisoDescargada')
+        && isOptMap(data, 'cartaCompromisoAdjunta')
+        && isOptList(data, 'equipamientoSolicitado', 100)
+        && isOptBool(data, 'terminaDiaSiguiente')
+        && isOptBool(data, 'horarioExtendidoAutorizado')
+        && isOptBool(data, 'feriadoAutorizado')
+        && isOptStr(data, 'autorizadoPor', 100)
+        && isOptStr(data, 'actoAutorizaUso', 200)
+        && isOptStr(data, 'normativaUsoAplicable', 200)
+        && isOptStr(data, 'fundamentoGratuidad', 200)
+        && isOptStr(data, 'delegacionFacultades', 200)
+        && isOptMap(data, 'solicitudEliminacion')
+        && isOptStr(data, 'estado', 30)
+        && isOptStr(data, 'createdAt', 50)
+        && isOptStr(data, 'updatedAt', 50)
+        && isOptStr(data, 'createdBy', 100)
+        && isOptNum(data, 'version', 0, 1000000)
+        && isOptNum(data, 'restoredStateVersion', 0, 1000000)
+        && isOptStr(data, 'lastOperationId', 128)
+        && isOptMap(data, 'montaje')
+        && isOptStr(data, 'reemplazaReservaId', 128)
+        && isOptStr(data, 'reemplazadaPorReservaId', 128)
+        && isOptStr(data, 'motivoReemplazo', 500)
+        && isOptNum(data, 'diasAvisoReemplazo', 0, 3650);
+    }
+
+    function isValidScheduleSlot(data) {
+      return data.keys().hasOnly(['fecha', 'espacio', 'bookings', 'updatedAt'])
+        && isValidDateStr(data.fecha)
+        && data.espacio is string && data.espacio.size() >= 1 && data.espacio.size() <= 150
+        && data.bookings is list && data.bookings.size() <= 500
+        && isOptStr(data, 'updatedAt', 50);
+    }
+
+    function isValidBloqueoEspacio(data, bloqueoId) {
+      return data.keys().hasOnly([
+          'id', 'espacio', 'fechaInicio', 'fechaFin', 'horaInicio', 'horaFin',
+          'todoElDia', 'motivo', 'descripcion', 'responsableMantenimiento',
+          'contactoEmpresa', 'bloquearSubEspacios', 'activo', 'createdAt',
+          'createdBy', 'esRecurrente', 'diasSemana', 'fechaFinRecurrencia',
+          'serieBloqueoId'
+        ])
+        && data.id == bloqueoId
+        && data.espacio is string && data.espacio.size() >= 1 && data.espacio.size() <= 150
+        && isValidDateStr(data.fechaInicio)
+        && isValidDateStr(data.fechaFin)
+        && isOptStr(data, 'horaInicio', 5)
+        && isOptStr(data, 'horaFin', 5)
         && data.todoElDia is bool
-        && data.activo is bool;
+        && data.motivo is string && data.motivo.size() >= 1 && data.motivo.size() <= 100
+        && isOptStr(data, 'descripcion', 1000)
+        && isOptStr(data, 'responsableMantenimiento', 150)
+        && isOptStr(data, 'contactoEmpresa', 100)
+        && isOptBool(data, 'bloquearSubEspacios')
+        && data.activo is bool
+        && isOptStr(data, 'createdAt', 50)
+        && isOptStr(data, 'createdBy', 100)
+        && isOptBool(data, 'esRecurrente')
+        && isOptList(data, 'diasSemana', 7)
+        && isOptStr(data, 'fechaFinRecurrencia', 10)
+        && isOptStr(data, 'serieBloqueoId', 128);
     }
 
-    function validRating(data) {
-      return isNonEmptyString(data.id, 128)
-        && isNonEmptyString(data.reservationId, 128)
-        && validIsoDate(data.fecha)
-        && isNonEmptyString(data.espacio, 150)
-        && data.puntajeGeneral is number && data.puntajeGeneral >= 1 && data.puntajeGeneral <= 5
-        && data.limpieza is number && data.limpieza >= 1 && data.limpieza <= 5
-        && data.puntualidad is number && data.puntualidad >= 1 && data.puntualidad <= 5
-        && data.cuidadoInstalaciones is number && data.cuidadoInstalaciones >= 1 && data.cuidadoInstalaciones <= 5
-        && data.comportamiento is number && data.comportamiento >= 1 && data.comportamiento <= 5;
+    function isValidCalificacion(data, calificacionId) {
+      return data.keys().hasOnly([
+          'id', 'reservaId', 'reservationId', 'fecha', 'espacio', 'tipoActividad',
+          'responsable', 'telefonoContacto', 'emailContacto', 'esCumpleanos',
+          'auxiliarName', 'puntaje', 'puntajeGeneral', 'limpieza', 'puntualidad',
+          'cuidadoInstalaciones', 'comportamiento', 'estadoLimpieza', 'entregaHorario',
+          'cuidadoMobiliario', 'cumplioReglamento', 'huboDanos', 'detalleDanos',
+          'dejoBasura', 'excedioHorario', 'minutosExceso', 'observaciones',
+          'evaluadoPor', 'fechaEvaluacion', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == calificacionId
+        && isValidDateStr(data.fecha)
+        && data.espacio is string && data.espacio.size() >= 1 && data.espacio.size() <= 150
+        && isOptStr(data, 'reservaId', 128)
+        && isOptStr(data, 'reservationId', 128)
+        && isOptStr(data, 'tipoActividad', 100)
+        && isOptStr(data, 'responsable', 200)
+        && isOptStr(data, 'telefonoContacto', 50)
+        && isOptStr(data, 'emailContacto', 150)
+        && isOptBool(data, 'esCumpleanos')
+        && isOptStr(data, 'auxiliarName', 150)
+        && isOptNum(data, 'puntaje', 1, 5)
+        && isOptNum(data, 'puntajeGeneral', 1, 5)
+        && isOptNum(data, 'limpieza', 1, 5)
+        && isOptNum(data, 'puntualidad', 1, 5)
+        && isOptNum(data, 'cuidadoInstalaciones', 1, 5)
+        && isOptNum(data, 'comportamiento', 1, 5)
+        && isOptStr(data, 'estadoLimpieza', 50)
+        && isOptStr(data, 'entregaHorario', 50)
+        && isOptStr(data, 'cuidadoMobiliario', 50)
+        && isOptStr(data, 'cumplioReglamento', 50)
+        && isOptBool(data, 'huboDanos')
+        && isOptStr(data, 'detalleDanos', 1000)
+        && isOptBool(data, 'dejoBasura')
+        && isOptBool(data, 'excedioHorario')
+        && isOptNum(data, 'minutosExceso', 0, 1440)
+        && isOptStr(data, 'observaciones', 2000)
+        && isOptStr(data, 'evaluadoPor', 100)
+        && isOptStr(data, 'fechaEvaluacion', 50)
+        && isOptStr(data, 'createdAt', 50)
+        && isOptStr(data, 'createdBy', 100)
+        && isOptStr(data, 'updatedAt', 50)
+        && isOptStr(data, 'updatedBy', 100);
     }
 
-    function validAuditLog(data) {
-      return isNonEmptyString(data.id, 128)
-        && isNonEmptyString(data.timestamp, 60)
-        && isNonEmptyString(data.user, 150)
-        && isNonEmptyString(data.action, 60)
-        && isNonEmptyString(data.description, 2000);
+    function isValidConfigDoc(data) {
+      return data.keys().size() >= 1
+        && data.keys().size() <= 40
+        && isOptStr(data, 'updatedAt', 50)
+        && isOptStr(data, 'updatedBy', 150);
     }
 
-    function validAuthDirectoryDoc(data, emailKey) {
-      return data.email is string
-        && data.email.lower() == emailKey
-        && isNonEmptyString(data.username, 150)
-        && isNonEmptyString(data.name, 150)
-        && isNonEmptyString(data.role, 60);
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasOnly([
+          'id', 'timestamp', 'user', 'userRole', 'actorType', 'automationRuleId',
+          'action', 'description', 'reservaId', 'reservaTitle', 'reservaFecha',
+          'reservaEspacio', 'reservaHorario', 'reservaResponsable', 'diffs',
+          'previousState', 'newState', 'snapshotVersion', 'snapshotParts',
+          'operationParts', 'affectedCount', 'activatedSpaces',
+          'isReverted', 'revertedAt', 'revertedBy', 'restoreOperationId'
+        ])
+        && data.id == logId
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 50
+        && data.user is string && data.user.size() >= 1 && data.user.size() <= 150
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 50
+        && data.description is string && data.description.size() <= 2000
+        && isOptStr(data, 'userRole', 50)
+        && isOptStr(data, 'actorType', 20)
+        && isOptStr(data, 'automationRuleId', 128)
+        && isOptStr(data, 'reservaId', 128)
+        && isOptStr(data, 'reservaTitle', 200)
+        && isOptStr(data, 'reservaFecha', 10)
+        && isOptStr(data, 'reservaEspacio', 200)
+        && isOptStr(data, 'reservaHorario', 50)
+        && isOptStr(data, 'reservaResponsable', 200)
+        && isOptList(data, 'diffs', 200)
+        && isOptMapOrList(data, 'previousState')
+        && isOptMapOrList(data, 'newState')
+        && isOptList(data, 'operationParts', 500)
+        && isOptList(data, 'activatedSpaces', 100)
+        && isOptNum(data, 'snapshotVersion', 1, 10)
+        && isOptNum(data, 'snapshotParts', 1, 1000)
+        && isOptNum(data, 'affectedCount', 0, 10000)
+        && isOptBool(data, 'isReverted')
+        && (!('isReverted' in data) || data.isReverted == false)
+        && isOptStr(data, 'revertedAt', 50)
+        && isOptStr(data, 'revertedBy', 100)
+        && isOptStr(data, 'restoreOperationId', 128);
+    }
+
+    function isValidAuditLogPart(data) {
+      return data.keys().hasOnly(['index', 'payload'])
+        && data.index is int && data.index >= 0 && data.index < 1000
+        && data.payload is string && data.payload.size() <= 950000;
+    }
+
+    function isValidFcmToken(data, tokenId) {
+      return data.keys().hasOnly([
+          'id', 'token', 'deviceId', 'platform', 'browser', 'userAgent', 'username',
+          'ownerEmail', 'registeredAt', 'lastActive', 'notifyImportant',
+          'notifyTopamiento'
+        ])
+        && data.deviceId == tokenId
+        && isOptStr(data, 'id', 160)
+        && data.token is string && data.token.size() >= 1 && data.token.size() <= 500
+        && isOptStr(data, 'platform', 50)
+        && isOptStr(data, 'browser', 80)
+        && isOptStr(data, 'userAgent', 500)
+        && isOptStr(data, 'username', 100)
+        && isOptStr(data, 'ownerEmail', 150)
+        && (!('ownerEmail' in data) || data.ownerEmail == verifiedEmail() || isAdmin())
+        && isOptStr(data, 'registeredAt', 50)
+        && isOptStr(data, 'lastActive', 50)
+        && isOptBool(data, 'notifyImportant')
+        && isOptBool(data, 'notifyTopamiento');
+    }
+
+    function isValidFcmNotificacion(data, notificationId) {
+      return data.keys().hasOnly([
+          'id', 'type', 'title', 'body', 'reservationId', 'spaceName',
+          'targetDate', 'view', 'createdAt', 'createdBy'
+        ])
+        && data.id == notificationId
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 50
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1000
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 50
+        && isOptStr(data, 'reservationId', 128)
+        && isOptStr(data, 'spaceName', 150)
+        && isOptStr(data, 'targetDate', 10)
+        && isOptStr(data, 'view', 50)
+        && isOptStr(data, 'createdBy', 100);
+    }
+
+    function isValidBackup(data, backupId) {
+      return data.keys().hasOnly([
+          'id', 'fecha', 'timestamp', 'tipo', 'creadoPor', 'totalReservas',
+          'totalEspacios', 'totalUsuarios', 'totalCalificaciones', 'totalEquipamiento',
+          'checksum', 'tamanoBytes', 'descripcion', 'totalPartes', 'esChunked',
+          'protected', 'data', 'version'
+        ])
+        && data.id == backupId
+        && isValidDateStr(data.fecha)
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 50
+        && data.tipo is string && data.tipo.size() >= 1 && data.tipo.size() <= 50
+        && data.totalReservas is int && data.totalReservas >= 0 && data.totalReservas <= 1000000
+        && isOptStr(data, 'creadoPor', 150)
+        && isOptNum(data, 'totalEspacios', 0, 10000)
+        && isOptNum(data, 'totalUsuarios', 0, 10000)
+        && isOptNum(data, 'totalCalificaciones', 0, 1000000)
+        && isOptNum(data, 'totalEquipamiento', 0, 10000)
+        && isOptStr(data, 'checksum', 128)
+        && isOptNum(data, 'tamanoBytes', 0, 500000000)
+        && isOptStr(data, 'descripcion', 500)
+        && isOptNum(data, 'totalPartes', 0, 5000)
+        && isOptBool(data, 'esChunked')
+        && isOptBool(data, 'protected')
+        && isOptMap(data, 'data')
+        && isOptStr(data, 'version', 50);
+    }
+
+    function isValidBackupPart(data, backupId) {
+      return data.keys().hasOnly(['id', 'backupId', 'index', 'totalPartes', 'payload'])
+        && isOptStr(data, 'id', 128)
+        && (!('backupId' in data) || data.backupId == backupId)
+        && data.index is int && data.index >= 0 && data.index < 5000
+        && isOptNum(data, 'totalPartes', 1, 5000)
+        && data.payload is string && data.payload.size() <= 950000;
+    }
+
+    function isValidInventarioLugar(data, locationId) {
+      return data.keys().hasOnly([
+          'id', 'name', 'key', 'generation', 'active', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == locationId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.key is string && data.key.size() >= 1 && data.key.size() <= 150
+        && data.active is bool
+        && isOptStr(data, 'generation', 128)
+        && isOptStr(data, 'createdAt', 50)
+        && isOptStr(data, 'updatedAt', 50)
+        && isOptStr(data, 'updatedBy', 150);
+    }
+
+    function isValidInventarioArticulo(data, articleId) {
+      return data.keys().hasOnly(['id', 'name', 'key', 'quantity', 'updatedAt', 'updatedBy'])
+        && data.id == articleId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.key is string && data.key.size() >= 1 && data.key.size() <= 150
+        && data.quantity is int && data.quantity >= 0 && data.quantity <= 1000000
+        && isOptStr(data, 'updatedAt', 50)
+        && isOptStr(data, 'updatedBy', 150);
+    }
+
+    function isValidCakeStock(data) {
+      return data.keys().hasOnly(['capacity', 'available', 'allocations', 'updatedAt'])
+        && data.capacity is int && data.capacity >= 0 && data.capacity <= 100000
+        && data.available is int && data.available >= 0 && data.available <= data.capacity
+        && isOptMap(data, 'allocations')
+        && isOptStr(data, 'updatedAt', 50);
+    }
+
+    function isValidCakeMail(data) {
+      return data.keys().hasOnly(['capacity', 'available', 'adjustment', 'additions', 'state', 'nextAttemptAt'])
+        && data.capacity is int && data.capacity >= 0 && data.capacity <= 100000
+        && data.available is int && data.available >= 0 && data.available <= data.capacity
+        && isOptMap(data, 'adjustment')
+        && isOptList(data, 'additions', 100)
+        && data.state is string && data.state in ['pending', 'sent', 'failed']
+        && isOptNum(data, 'nextAttemptAt', 0, 9999999999999);
     }
 
     // =========================================================================
-    // 1. Auth Directory (O(1) RBAC lookup by verified lowercase email)
+    // COLLECTION RULES
     // =========================================================================
-    match /auth_directory/{emailKey} {
-      allow get: if isVerifiedUser() && (emailKey == currentEmail() || isCoordinatorOrAdmin());
-      allow list: if isCoordinatorOrAdmin();
-      allow create, update: if validAuthDirectoryDoc(request.resource.data, emailKey)
-        && (
-          (isBootstrapAdmin() && emailKey == 'cristianshute@gmail.com')
-          || (isCoordinatorOrAdmin()
-              && emailKey != 'cristianshute@gmail.com'
-              && (isAdmin() || request.resource.data.isMasterAdmin != true))
-        );
-      allow delete: if isCoordinatorOrAdmin() && emailKey != 'cristianshute@gmail.com';
+
+    // Users registry: strict PII isolation — users may only read their own record;
+    // only admins can list, create, update, or delete other user accounts.
+    match /usuarios_sistema/{userId} {
+      allow get: if isValidEncodedId(userId)
+        && (isAdmin()
+            || (isVerifiedUser()
+                && (userId == emailDocId()
+                    || (resource != null && 'email' in resource.data && resource.data.email == verifiedEmail()))));
+      allow list: if isAdmin()
+        || (isVerifiedUser() && resource.data.email == verifiedEmail());
+      allow create: if isValidEncodedId(userId)
+        && isAdmin()
+        && isValidUsuarioSistema(request.resource.data);
+      allow update: if isValidEncodedId(userId)
+        && isAdmin()
+        && isValidUsuarioSistema(request.resource.data);
+      allow delete: if isValidEncodedId(userId)
+        && isAdmin()
+        && userId != emailDocId();
     }
 
-    // =========================================================================
-    // 2. System Users Directory (PII-protected: Coordinators & Admins only)
-    // =========================================================================
-    match /usuarios_sistema/{docId} {
-      allow read: if isCoordinatorOrAdmin();
-      allow create, update: if isCoordinatorOrAdmin()
-        && isNonEmptyString(request.resource.data.username, 150)
-        && isNonEmptyString(request.resource.data.name, 150)
-        && isNonEmptyString(request.resource.data.role, 60)
-        && (isAdmin() || request.resource.data.isMasterAdmin != true);
-      allow delete: if isCoordinatorOrAdmin() && docId != 'cristianshute%40gmail_com';
-    }
-
-    // =========================================================================
-    // 3. Reservations & Atomic Concurrency Slots
-    // =========================================================================
+    // Primary and legacy reservations collections
     match /reservas/{reservaId} {
-      allow read: if isAuthorizedStaff();
-      allow create: if canCreateReservations() && validReservation(request.resource.data);
-      allow update: if canEditReservations() && validReservation(request.resource.data);
-      allow delete: if canDeleteReservations();
+      allow get, list: if isRegisteredUser();
+      allow create: if isValidId(reservaId)
+        && canCreateRes()
+        && isValidReserva(request.resource.data, reservaId);
+      allow update: if isValidId(reservaId)
+        && canWriteRes()
+        && isValidReserva(request.resource.data, reservaId)
+        && request.resource.data.id == resource.data.id
+        && (!('createdAt' in resource.data)
+            || !('createdAt' in request.resource.data)
+            || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isValidId(reservaId) && canDeleteRes();
     }
 
     match /reservas_comunitarias_v2/{reservaId} {
-      allow read: if isAuthorizedStaff();
-      allow create: if canCreateReservations() && validReservation(request.resource.data);
-      allow update: if canEditReservations() && validReservation(request.resource.data);
-      allow delete: if canDeleteReservations();
+      allow get, list: if isRegisteredUser();
+      allow create: if isValidId(reservaId)
+        && canCreateRes()
+        && isValidReserva(request.resource.data, reservaId);
+      allow update: if isValidId(reservaId)
+        && canWriteRes()
+        && isValidReserva(request.resource.data, reservaId)
+        && request.resource.data.id == resource.data.id;
+      allow delete: if isValidId(reservaId) && canDeleteRes();
     }
 
+    // Atomic concurrency schedule slots
     match /schedule_slots/{slotId} {
-      allow read: if isAuthorizedStaff();
-      allow create, update: if canWriteReservations() && validScheduleSlot(request.resource.data);
-      allow delete: if canWriteReservations();
+      allow get, list: if isRegisteredUser();
+      allow create, update: if isValidEncodedId(slotId)
+        && (canCreateRes() || canWriteRes())
+        && isValidScheduleSlot(request.resource.data);
+      allow delete: if isValidEncodedId(slotId) && isAdmin();
     }
 
-    // =========================================================================
-    // 4. Space Maintenance Blocks
-    // =========================================================================
+    // Space maintenance blocks
     match /bloqueos_espacios/{bloqueoId} {
-      allow read: if isAuthorizedStaff();
-      allow create, update: if isCoordinatorOrAdmin() && validSpaceBlock(request.resource.data);
-      allow delete: if isCoordinatorOrAdmin();
+      allow get, list: if isRegisteredUser();
+      allow create, update: if isValidId(bloqueoId)
+        && isAdmin()
+        && isValidBloqueoEspacio(request.resource.data, bloqueoId);
+      allow delete: if isValidId(bloqueoId) && isAdmin();
     }
 
-    // =========================================================================
-    // 5. Space Ratings & Inspections
-    // =========================================================================
+    // Space ratings / post-event evaluations
     match /calificaciones_espacios/{calificacionId} {
-      allow read: if isAuthorizedStaff();
-      allow create, update: if canWriteReservations() && validRating(request.resource.data);
-      allow delete: if isCoordinatorOrAdmin();
+      allow get, list: if isRegisteredUser();
+      allow create, update: if isValidId(calificacionId)
+        && canWriteRes()
+        && isValidCalificacion(request.resource.data, calificacionId);
+      allow delete: if isValidId(calificacionId) && isAdmin();
     }
 
-    // =========================================================================
-    // 6. System Configuration Catalogs (Gmail OAuth secrets explicitly blocked)
-    // =========================================================================
+    // System catalogs and configuration
     match /configuracion_sistema/{configId} {
-      allow read: if isAuthorizedStaff() && configId != 'gmail_oauth_credentials';
-      allow create, update: if isCoordinatorOrAdmin() && configId != 'gmail_oauth_credentials';
-      allow delete: if isAdmin() && configId != 'gmail_oauth_credentials';
+      allow get, list: if isRegisteredUser();
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && isValidConfigDoc(request.resource.data);
+      allow delete: if isValidId(configId) && isAdmin();
     }
 
-    // =========================================================================
-    // 7. Audit Logs & Snapshot Parts (Append-only; never deletable from client)
-    // =========================================================================
+    // Append-only audit logs with terminal-state lock on rollback
     match /audit_logs/{logId} {
-      allow read: if isCoordinatorOrAdmin();
-      allow create: if isAuthorizedStaff() && validAuditLog(request.resource.data);
-      allow update: if isCoordinatorOrAdmin();
+      allow get, list: if isRegisteredUser();
+      allow create: if isValidId(logId)
+        && isRegisteredUser()
+        && isValidAuditLog(request.resource.data, logId);
+      allow update: if isValidId(logId)
+        && isAdmin()
+        && (!('isReverted' in resource.data) || resource.data.isReverted != true)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['isReverted', 'revertedAt', 'revertedBy', 'restoreOperationId'])
+        && request.resource.data.isReverted == true
+        && isOptStr(request.resource.data, 'revertedAt', 50)
+        && isOptStr(request.resource.data, 'revertedBy', 100)
+        && isOptStr(request.resource.data, 'restoreOperationId', 128);
       allow delete: if false;
 
-      match /partes/{parteId} {
-        allow read: if isCoordinatorOrAdmin();
-        allow create: if isAuthorizedStaff();
+      match /partes/{partId} {
+        allow get, list: if isValidId(logId) && isRegisteredUser();
+        allow create: if isValidId(logId)
+          && isValidId(partId)
+          && isRegisteredUser()
+          && isValidAuditLogPart(request.resource.data);
         allow update, delete: if false;
       }
     }
 
-    // =========================================================================
-    // 8. Database Backups & Partitioned Chunks (Protected copies cannot be deleted)
-    // =========================================================================
-    match /copias_seguridad/{backupId} {
-      allow read, create, update: if isCoordinatorOrAdmin();
-      allow delete: if isCoordinatorOrAdmin() && resource.data.protected != true;
-
-      match /partes/{parteId} {
-        allow read, create, update: if isCoordinatorOrAdmin();
-        allow delete: if isCoordinatorOrAdmin()
-          && (!exists(/databases/$(database)/documents/copias_seguridad/$(backupId))
-              || get(/databases/$(database)/documents/copias_seguridad/$(backupId)).data.protected != true);
-      }
-    }
-
-    // =========================================================================
-    // 9. Immutable Maintenance & Security Logs
-    // =========================================================================
-    match /maintenance_logs/{logId} {
-      allow read: if isCoordinatorOrAdmin();
-      allow create: if isCoordinatorOrAdmin()
-        && isNonEmptyString(request.resource.data.timestamp, 60)
-        && isNonEmptyString(request.resource.data.action, 80);
-      allow update, delete: if false;
-    }
-
-    match /security_audit_logs/{logId} {
-      allow read: if isAdmin();
-      allow create, update, delete: if false;
-    }
-
-    // =========================================================================
-    // 10. Push Notification Tokens & Distributed Alerts (PII-scoped)
-    // =========================================================================
+    // Push notification device tokens (strict list restriction)
     match /fcm_tokens/{tokenId} {
-      allow read: if isAuthorizedStaff()
-        && (isCoordinatorOrAdmin() || resource.data.username == currentEmail());
-      allow create, update: if isAuthorizedStaff()
-        && (isCoordinatorOrAdmin() || request.resource.data.username == currentEmail());
-      allow delete: if isAuthorizedStaff()
-        && (isCoordinatorOrAdmin() || resource.data.username == currentEmail());
+      allow get: if isValidId(tokenId)
+        && (isAdmin()
+            || (isRegisteredUser()
+                && (resource == null
+                    || !('ownerEmail' in resource.data)
+                    || resource.data.ownerEmail == verifiedEmail())));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(tokenId)
+        && isRegisteredUser()
+        && isValidFcmToken(request.resource.data, tokenId);
+      allow delete: if isValidId(tokenId)
+        && (isAdmin()
+            || (isRegisteredUser()
+                && 'ownerEmail' in resource.data
+                && resource.data.ownerEmail == verifiedEmail()));
     }
 
+    // Distributed notification broadcasts
     match /fcm_notificaciones/{notificationId} {
-      allow read, create: if isAuthorizedStaff();
-      allow update, delete: if isCoordinatorOrAdmin();
+      allow get, list: if isRegisteredUser();
+      allow create: if isValidId(notificationId)
+        && isRegisteredUser()
+        && isValidFcmNotificacion(request.resource.data, notificationId);
+      allow update, delete: if isValidId(notificationId) && isAdmin();
     }
 
-    // =========================================================================
-    // 11. Physical Inventory & Cake Stock Inventory
-    // =========================================================================
+    // Database backups & partitioned chunks (admin-only, protected deletion guard)
+    match /copias_seguridad/{backupId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(backupId)
+        && isAdmin()
+        && isValidBackup(request.resource.data, backupId);
+      allow update: if isValidId(backupId)
+        && isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['protected'])
+        && request.resource.data.protected is bool;
+      allow delete: if isValidId(backupId)
+        && isAdmin()
+        && (!('protected' in resource.data) || resource.data.protected != true);
+
+      match /partes/{parteId} {
+        allow get, list: if isValidId(backupId) && isAdmin();
+        allow create: if isValidId(backupId)
+          && isValidId(parteId)
+          && isAdmin()
+          && isValidBackupPart(request.resource.data, backupId);
+        allow update: if false;
+        allow delete: if isValidId(backupId) && isValidId(parteId) && isAdmin();
+      }
+    }
+
+    // Physical facility inventory
     match /inventario_lugares/{locationId} {
-      allow read: if isAuthorizedStaff();
-      allow create, update: if isCoordinatorOrAdmin();
-      allow delete: if isAdmin();
+      allow get, list: if isRegisteredUser();
+      allow create, update: if isValidId(locationId)
+        && isAdmin()
+        && isValidInventarioLugar(request.resource.data, locationId);
+      allow delete: if isValidId(locationId) && isAdmin();
 
-      match /articulos/{articleId} {
-        allow read: if isAuthorizedStaff();
-        allow create, update: if isCoordinatorOrAdmin();
-        allow delete: if isAdmin();
+      match /{articleCol}/{articleId} {
+        allow get, list: if isValidId(locationId)
+          && articleCol.matches('^articulos(_[a-zA-Z0-9_\\-]+)?$')
+          && isRegisteredUser();
+        allow create, update: if isValidId(locationId)
+          && isValidId(articleId)
+          && articleCol.matches('^articulos(_[a-zA-Z0-9_\\-]+)?$')
+          && isAdmin()
+          && isValidInventarioArticulo(request.resource.data, articleId);
+        allow delete: if isValidId(locationId)
+          && isValidId(articleId)
+          && articleCol.matches('^articulos(_[a-zA-Z0-9_\\-]+)?$')
+          && isAdmin();
       }
     }
 
-    match /_reservation_inventory/{itemId} {
-      allow read: if isAuthorizedStaff();
-      allow create, update: if isCoordinatorOrAdmin();
+    // Cake stock & mail outbox
+    match /_reservation_inventory/{docId} {
+      allow get: if isValidId(docId) && isRegisteredUser();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId)
+        && isAdmin()
+        && isValidCakeStock(request.resource.data);
       allow delete: if false;
-
-      match /adjustments/{opId} {
-        allow read: if isCoordinatorOrAdmin();
-        allow create: if isCoordinatorOrAdmin();
-        allow update, delete: if false;
-      }
     }
 
-    // =========================================================================
-    // Default Deny All Unmatched Paths
-    // =========================================================================
-    match /{document=**} {
-      allow read, write: if false;
+    match /_reservation_cake_mail/{docId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidCakeMail(request.resource.data);
+      allow update, delete: if false;
     }
   }
 }

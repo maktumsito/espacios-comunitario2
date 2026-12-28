@@ -1,95 +1,78 @@
-import { doc, getDoc, runTransaction, usesDataApi, dataRequest } from '../firebase/gateway';
+import { doc, getDoc, runTransaction } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
-import { CAKE_CAPACITY, type CakeStock } from '../utils/reservationCakes';
 import { getStoredAuthUser } from './authService';
+import { CAKE_CAPACITY, type CakeStock } from '../utils/reservationCakes';
 
-const INVENTORY_COLLECTION = '_reservation_inventory';
-const CAKE_DOC_ID = 'tortas';
+const STOCK_COLLECTION = '_reservation_inventory';
+const STOCK_DOC_ID = 'cakes_2026_2027';
+const OUTBOX_COLLECTION = '_reservation_cake_mail';
 
-function normalizeCakeStock(data?: Record<string, any> | null): CakeStock {
-  const capacity =
-    typeof data?.capacity === 'number' && Number.isFinite(data.capacity) && data.capacity >= 0
-      ? Math.floor(data.capacity)
-      : CAKE_CAPACITY;
-  const assigned =
-    typeof data?.assigned === 'number' && Number.isFinite(data.assigned) && data.assigned >= 0
-      ? Math.floor(data.assigned)
-      : 0;
-  const available =
-    typeof data?.available === 'number' && Number.isFinite(data.available)
-      ? Math.max(0, Math.floor(data.available))
-      : Math.max(0, capacity - assigned);
-  return { capacity, available };
-}
-
-export async function readCakeStock(): Promise<CakeStock> {
-  if (usesDataApi()) {
-    return dataRequest('/api/reservations/cake-stock', {});
-  }
+export async function readCakeStockClient(): Promise<CakeStock> {
   const db = getDb();
-  const snap = await getDoc(doc(db, INVENTORY_COLLECTION, CAKE_DOC_ID));
-  return normalizeCakeStock(snap.exists() ? (snap.data() as Record<string, any>) : null);
+  const snap = await getDoc(doc(db, STOCK_COLLECTION, STOCK_DOC_ID));
+  const data = snap.exists() ? (snap.data() as Record<string, any>) : null;
+  return {
+    capacity: typeof data?.capacity === 'number' ? data.capacity : CAKE_CAPACITY,
+    available: typeof data?.available === 'number' ? data.available : CAKE_CAPACITY,
+  };
 }
 
-export async function adjustCakeStock(params: {
-  operationId: string;
-  delta: number;
-  reason?: string;
-}): Promise<CakeStock> {
-  const { operationId, delta, reason = '' } = params;
+export async function adjustCakeStockClient(
+  operationId: string,
+  delta: number,
+  reason: string,
+): Promise<CakeStock> {
   if (!Number.isSafeInteger(delta) || delta === 0) {
-    throw new Error('La cantidad del ajuste de tortas debe ser un número entero distinto de cero.');
+    throw new Error('Ingresa una cantidad entera distinta de cero.');
   }
-  if (usesDataApi()) {
-    return dataRequest('/api/reservations/cake-stock/adjust', { operationId, delta, reason });
-  }
-
   const db = getDb();
-  const stockRef = doc(db, INVENTORY_COLLECTION, CAKE_DOC_ID);
-  const opRef = doc(db, INVENTORY_COLLECTION, CAKE_DOC_ID, 'adjustments', operationId);
-  const actor = getStoredAuthUser();
-  const nowIso = new Date().toISOString();
+  const stockRef = doc(db, STOCK_COLLECTION, STOCK_DOC_ID);
+  const receiptRef = doc(db, OUTBOX_COLLECTION, `stock-${operationId}`);
+  const currentUser = getStoredAuthUser();
+  const actor = String(currentUser?.name || currentUser?.username || 'Administrador').slice(0, 120);
+  const cleanReason = String(reason || '').trim().slice(0, 300);
 
-  return runTransaction(db, async (tx) => {
-    const existingOp = await tx.get(opRef);
-    const stockSnap = await tx.get(stockRef);
-    const current = normalizeCakeStock(stockSnap.exists() ? (stockSnap.data() as Record<string, any>) : null);
-
-    if (existingOp.exists()) {
-      return current;
+  const next = await runTransaction(db, async (tx) => {
+    const [stockSnap, receiptSnap] = await Promise.all([
+      tx.get(stockRef),
+      tx.get(receiptRef),
+    ]);
+    const stock = stockSnap.exists() ? (stockSnap.data() as Record<string, any>) : null;
+    const capacity = typeof stock?.capacity === 'number' ? stock.capacity : CAKE_CAPACITY;
+    const available = typeof stock?.available === 'number' ? stock.available : CAKE_CAPACITY;
+    const previous = receiptSnap.exists() ? (receiptSnap.data() as Record<string, any>)?.adjustment : null;
+    if (previous) {
+      if (previous.delta !== delta || previous.actor !== actor || previous.reason !== cleanReason) {
+        throw new Error('Ya se registró otro ajuste con este identificador.');
+      }
+      return { capacity, available };
     }
-
-    const nextAvailable = current.available + delta;
-    const nextCapacity = current.capacity + delta;
-    if (nextAvailable < 0 || nextCapacity < 0 || !Number.isSafeInteger(nextCapacity)) {
-      throw new Error('La cantidad a retirar supera el stock disponible.');
+    const updatedCapacity = capacity + delta;
+    const updatedAvailable = available + delta;
+    if (updatedAvailable < 0) {
+      throw new Error(`Solo quedan ${available} tortas disponibles para retirar.`);
     }
-
-    const assigned = Math.max(0, current.capacity - current.available);
-    tx.set(
-      stockRef,
-      {
-        capacity: nextCapacity,
-        available: nextAvailable,
-        assigned,
-        updatedAt: nowIso,
-        updatedBy: actor?.name || actor?.username || 'Administrador',
-      },
-      { merge: true },
-    );
-    tx.set(opRef, {
-      id: operationId,
-      delta,
-      reason: reason.trim().slice(0, 300),
-      previousCapacity: current.capacity,
-      previousAvailable: current.available,
-      nextCapacity,
-      nextAvailable,
-      actor: actor?.username || 'admin',
-      actorName: actor?.name || actor?.username || 'Administrador',
-      createdAt: nowIso,
+    if (!Number.isSafeInteger(updatedCapacity)) {
+      throw new Error('El total de tortas excede el límite permitido.');
+    }
+    tx.set(stockRef, {
+      capacity: updatedCapacity,
+      available: updatedAvailable,
+      allocations: stock?.allocations || {},
     });
-
-    return { capacity: nextCapacity, available: nextAvailable };
+    tx.set(receiptRef, {
+      capacity: updatedCapacity,
+      available: updatedAvailable,
+      adjustment: { delta, actor, reason: cleanReason },
+      additions: [],
+      state: 'pending',
+      nextAttemptAt: Date.now(),
+    });
+    return { capacity: updatedCapacity, available: updatedAvailable };
   });
+
+  return {
+    capacity: next.capacity,
+    available: next.available,
+  };
 }

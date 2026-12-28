@@ -1,5 +1,18 @@
 import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
-import { collection, doc, deleteDoc, getDoc, getDocs, setDoc, where, usesDataApi, Unsubscribe, query, orderBy, limit } from '../firebase/gateway';
+import {
+  collection,
+  doc,
+  deleteDoc,
+  getDoc,
+  getDocs,
+  setDoc,
+  where,
+  usesDataApi,
+  Unsubscribe,
+  query,
+  orderBy,
+  limit,
+} from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { SpaceRating, Reservation } from '../types';
 import { addChileCalendarDays, formatDateDDMMYYYY, formatDateYYYYMMDD, getChileDateTimeParts } from '../utils/dateUtils';
@@ -360,78 +373,58 @@ export function isRatingAllowedForReservation(
       }
 
       if (!usesDataApi()) {
+        const db = getDb();
         const reservationId = String(rating.reservationId || target?.id || '').trim();
-        if (!reservationId) {
+        if (!/^[\w-]{1,128}$/.test(reservationId)) {
           throw new Error('Identificador de reserva inválido o ausente para emitir una evaluación.');
         }
 
-        const db = getDb();
         const resSnap = await getDoc(doc(db, 'reservas', reservationId));
-        const authoritativeRes: Reservation | undefined = resSnap.exists()
-          ? ({ ...(resSnap.data() as Record<string, any>), id: resSnap.id } as Reservation)
+        const authoritativeRes = resSnap.exists()
+          ? ({ ...(resSnap.data() as Reservation), id: reservationId })
           : target;
-
         if (!authoritativeRes) {
           throw new Error(`La reserva "${reservationId}" no fue encontrada en Firestore.`);
         }
-
         const eligibility = isRatingAllowedForReservation(authoritativeRes);
         if (!eligibility.allowed) {
-          throw new Error(eligibility.reason || 'No es posible calificar un evento futuro o cancelado.');
+          throw new Error(eligibility.reason || 'La actividad no puede evaluarse todavía.');
         }
 
         const existingSnap = await getDocs(
           query(collection(db, COLLECTION_NAME), where('reservationId', '==', reservationId), limit(1)),
         );
-        const existingDoc = !existingSnap.empty ? existingSnap.docs[0] : null;
-        const canonicalId = existingDoc?.id || rating.id || `calif_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        const actor = getStoredAuthUser();
         const nowIso = new Date().toISOString();
-        const clampScore = (val: unknown, fallback = 5) => {
-          const n = Number(val);
-          if (!Number.isFinite(n)) return fallback;
-          return Math.min(5, Math.max(1, Math.round(n)));
-        };
-
-        const cleanRating: SpaceRating = {
+        const existingDoc = !existingSnap.empty ? existingSnap.docs[0] : null;
+        const canonicalId = existingDoc
+          ? existingDoc.id
+          : (/^[\w-]{1,128}$/.test(String(rating.id || '').trim())
+              ? String(rating.id).trim()
+              : `calif_${crypto.randomUUID().slice(0, 12)}`);
+        const actor = getStoredAuthUser();
+        const saved: SpaceRating = {
           ...rating,
           id: canonicalId,
           reservationId,
-          fecha: authoritativeRes.fecha || rating.fecha,
-          espacio: authoritativeRes.espacio || rating.espacio,
-          tipoActividad: authoritativeRes.tipoActividad || rating.tipoActividad || '',
-          responsable: authoritativeRes.responsable || rating.responsable || '',
-          telefonoContacto: authoritativeRes.telefonoContacto ?? rating.telefonoContacto ?? '',
-          emailContacto: authoritativeRes.emailContacto ?? rating.emailContacto ?? '',
-          esCumpleanos: Boolean(rating.esCumpleanos),
-          auxiliarName: rating.auxiliarName || actor?.name || actor?.username || 'Personal',
-          puntajeGeneral: clampScore(rating.puntajeGeneral, 5),
-          limpieza: clampScore(rating.limpieza, 5),
-          puntualidad: clampScore(rating.puntualidad, 5),
-          cuidadoInstalaciones: clampScore(rating.cuidadoInstalaciones, 5),
-          comportamiento: clampScore(rating.comportamiento, 5),
-          huboDanos: Boolean(rating.huboDanos),
-          detalleDanos: rating.detalleDanos ? String(rating.detalleDanos).trim().slice(0, 1000) : '',
-          dejoBasura: Boolean(rating.dejoBasura),
-          excedioHorario: Boolean(rating.excedioHorario),
-          minutosExceso: rating.excedioHorario ? Math.max(0, Number(rating.minutosExceso) || 0) : 0,
-          observaciones: String(rating.observaciones || '').trim().slice(0, 2000),
-          createdAt: (existingDoc?.data() as any)?.createdAt || rating.createdAt || nowIso,
-          createdBy: (existingDoc?.data() as any)?.createdBy || actor?.username || rating.createdBy || 'Sistema',
+          fecha: authoritativeRes.fecha,
+          espacio: authoritativeRes.espacio,
+          responsable: authoritativeRes.responsable,
+          telefonoContacto: authoritativeRes.telefonoContacto || rating.telefonoContacto,
+          tipoActividad: authoritativeRes.tipoActividad,
+          createdBy: rating.createdBy || actor?.name || actor?.username || 'Administrador',
+          createdAt: (existingDoc?.data() as SpaceRating | undefined)?.createdAt || rating.createdAt || nowIso,
         };
 
-        await setDoc(doc(db, COLLECTION_NAME, canonicalId), cleanRating, { merge: true });
-
+        await setDoc(doc(db, COLLECTION_NAME, canonicalId), saved, { merge: true });
         const current = getLocalRatingsCache();
-        const exists = current.some(row => row.id === cleanRating.id || row.reservationId === cleanRating.reservationId);
+        const exists = current.some(row => row.id === saved.id || row.reservationId === saved.reservationId);
         setLocalRatingsCache(exists
-          ? current.map(row => row.id === cleanRating.id || row.reservationId === cleanRating.reservationId ? cleanRating : row)
-          : [cleanRating, ...current]);
+          ? current.map(row => row.id === saved.id || row.reservationId === saved.reservationId ? saved : row)
+          : [saved, ...current]);
         dequeuePendingRating(rating.id);
-        return cleanRating;
+        return saved;
       }
 
-      // Legacy server validation path when data API mode is active
       const token = getAuthSessionToken();
       const response = await fetch('/api/ratings/validate-and-save', {
         method: 'POST',

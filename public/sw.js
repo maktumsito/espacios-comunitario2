@@ -1,7 +1,7 @@
 // Service Worker for Community Spaces & Workshops (PWA + Push Notifications)
 // Handles offline caching, asset fallbacks, background push notifications, and vibration
 
-const CACHE_NAME = 'espacios-comunitarios-sw-v3';
+const CACHE_NAME = 'espacios-comunitarios-sw-v4';
 const STATIC_ASSETS = [
   '/manifest.json',
   '/icon-192.png',
@@ -37,10 +37,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (!url.protocol.startsWith('http')) return;
 
-  // Bypass API, build-info and Firestore network calls
+  // Bypass API, build-info, Vite dev modules, and Firebase/Google network calls
   if (
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.startsWith('/@') ||
     url.pathname === '/build-info.json' ||
+    url.pathname === '/firebase-applet-config.json' ||
+    url.pathname === '/sw-cleanup.js' ||
+    /\.(ts|tsx|jsx)$/i.test(url.pathname) ||
     url.hostname.includes('firestore') ||
     url.hostname.includes('googleapis') ||
     url.hostname.includes('identitytoolkit')
