@@ -1,5 +1,5 @@
 import React from 'react';
-import { Copy, Edit2, Flame, GripVertical, Hammer, RotateCcw, Trash2 } from 'lucide-react';
+import { Copy, Edit2, Eye, Flame, GripVertical, Hammer, RotateCcw, Trash2 } from 'lucide-react';
 import type { Reservation, SpaceBlock, SpaceInfo } from '../../types';
 import { normalizeSpaceName } from '../../data/spacesData';
 import { timeToMinutes } from '../../utils/conflictDetector';
@@ -61,6 +61,7 @@ interface DailyTimelineColumnProps {
   draggedReservationId: string | null;
   focusedReservationId: string | null;
   movingReservationId: string | null;
+  recentlyMovedReservationId?: string | null;
   conflictIdsToday: Set<string>;
   canDragReservation: boolean;
   pendingFocusRef: React.MutableRefObject<string | null>;
@@ -106,6 +107,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
   draggedReservationId,
   focusedReservationId,
   movingReservationId,
+  recentlyMovedReservationId = null,
   conflictIdsToday,
   canDragReservation,
   pendingFocusRef,
@@ -183,14 +185,14 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             }}
             onClick={() => onNewReservationWithSlot(space.name, dateStr, startH, endH)}
             aria-label={isEarlySlot ? `Reservar ${space.name} desde las 08:30` : `Reservar ${space.name} a las ${startH}`}
-            className="absolute inset-x-0 w-full text-left bg-transparent border-0 cursor-pointer hover:bg-blue-50/30 transition-colors z-5 flex items-center justify-center group/cell p-0"
+            className="absolute inset-x-0 w-full text-left bg-transparent border-0 cursor-pointer hover:bg-blue-50/30 transition-colors motion-reduce:transition-none z-5 flex items-center justify-center group/cell p-0"
             title={
               isEarlySlot
                 ? `Haga clic para reservar en ${space.name} desde las 08:30 (ingreso manual si requiere antes)`
                 : `Haga clic para reservar en ${space.name} a las ${startH}`
             }
           >
-            <span className="opacity-0 group-hover/cell:opacity-100 text-[10px] font-semibold text-blue-600 bg-white/80 px-1.5 py-0.5 rounded shadow-2xs transition pointer-events-none">
+            <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 text-[10px] font-semibold text-blue-700 bg-white/90 px-1.5 py-0.5 rounded shadow-2xs transition motion-reduce:transition-none pointer-events-none">
               + Reservar
             </span>
           </button>
@@ -297,6 +299,8 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
 
         const layout = layoutMap.get(res.id) || { colIndex: 0, totalCols: 1 };
         const isOverlapping = layout.totalCols > 1;
+        const isNarrowCard = layout.totalCols > 1;
+        const isRecentlyMoved = recentlyMovedReservationId === res.id;
 
         const colWidthPercent = 100 / layout.totalCols;
         const cardLeftStyle = isOverlapping ? `calc(${layout.colIndex * colWidthPercent}% + 2px)` : '3px';
@@ -341,12 +345,18 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
         );
 
         const paddingClass = isVeryShort
-          ? 'p-1 px-1.5'
+          ? 'py-0.5 px-1'
           : isShort
           ? 'p-1.5'
           : isMedium
           ? 'p-1.5 sm:p-2'
           : 'p-2 sm:p-2.5';
+        const showSecondaryCluster =
+          !(isVeryShort && layout.totalCols >= 3) &&
+          ((onReplaceReservation && canReplaceOccurrence(res)) ||
+            Boolean(onDuplicateReservation) ||
+            Boolean(onRequestDelete) ||
+            Boolean(onDeleteReservation));
 
         return (
           <div
@@ -354,16 +364,25 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             data-reservation-id={res.id}
             data-short={isVeryShort || undefined}
             ref={(node) => {
-              if (node && pendingFocusRef.current === res.id) {
+              const rawPending = pendingFocusRef.current;
+              if (node && (rawPending === res.id || rawPending === `end:${res.id}`)) {
+                const focusLast = rawPending === `end:${res.id}`;
                 pendingFocusRef.current = null;
-                node.focus({ preventScroll: true });
+                const focusables = Array.from(
+                  node.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+                );
+                const target = focusLast
+                  ? (focusables[focusables.length - 1] ?? node)
+                  : (node.querySelector<HTMLElement>('[data-card-primary-trigger]') ?? focusables[0] ?? node);
+                target.focus({ preventScroll: true });
               }
             }}
             onFocus={() => onSetFocusedReservationId(res.id)}
-            onBlur={() => onSetFocusedReservationId((current) => (current === res.id ? null : current))}
-            role="button"
-            tabIndex={0}
-            aria-label={`Reserva de ${displayTipo}, ${res.horaInicio} a ${res.horaFin}, responsable ${displayResponsable}. Presiona Enter o Espacio para ver detalles.`}
+            onBlur={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              onSetFocusedReservationId((current) => (current === res.id ? null : current));
+            }}
+            tabIndex={-1}
             draggable={canDragReservation && !movingReservationId}
             aria-busy={movingReservationId === res.id}
             onDragStart={(e) => onReservationDragStart(e, res)}
@@ -374,16 +393,40 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             }}
             onKeyDown={(e) => {
               if (e.key === 'Tab') {
-                const next = spaceBookings[bookingIndex + (e.shiftKey ? -1 : 1)];
-                if (next) {
-                  e.preventDefault();
-                  pendingFocusRef.current = next.id;
-                  onSetFocusedReservationId(next.id);
-                  const nextBox = geometry.get(next.id);
-                  if (nextBox) onScrollToTop(Math.max(0, nextBox.top - 10));
+                const focusableButtons = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+                );
+                const firstBtn = focusableButtons[0];
+                const lastBtn = focusableButtons[focusableButtons.length - 1];
+                const leavingForward = !e.shiftKey && (e.target === e.currentTarget || !lastBtn || e.target === lastBtn);
+                const leavingBackward = e.shiftKey && (e.target === e.currentTarget || !firstBtn || e.target === firstBtn);
+                if (leavingForward || leavingBackward) {
+                  const next = spaceBookings[bookingIndex + (e.shiftKey ? -1 : 1)];
+                  if (next) {
+                    e.preventDefault();
+                    if (focusedReservationId === next.id) {
+                      const mountedCard = e.currentTarget.parentElement?.querySelector<HTMLElement>(
+                        `[data-reservation-id="${next.id}"]`
+                      );
+                      if (mountedCard) {
+                        const nextButtons = Array.from(
+                          mountedCard.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+                        );
+                        const target = e.shiftKey
+                          ? (nextButtons[nextButtons.length - 1] ?? mountedCard)
+                          : (mountedCard.querySelector<HTMLElement>('[data-card-primary-trigger]') ?? nextButtons[0] ?? mountedCard);
+                        target.focus({ preventScroll: true });
+                      }
+                    } else {
+                      pendingFocusRef.current = e.shiftKey ? `end:${next.id}` : next.id;
+                      onSetFocusedReservationId(next.id);
+                    }
+                    const nextBox = geometry.get(next.id);
+                    if (nextBox) onScrollToTop(Math.max(0, nextBox.top - 10));
+                  }
                 }
               }
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 e.stopPropagation();
                 onSelectReservation(res);
@@ -410,21 +453,30 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             onContextMenu={() => {
               onHideHover(res.id);
             }}
-            className={`timeline-booking absolute rounded-md ${paddingClass} ${styling.bg} border ${styling.border} ${styling.shadow} cursor-grab active:cursor-grabbing hover:z-30 hover:ring-2 hover:ring-blue-400/80 transition-[box-shadow,border-color,opacity] flex flex-col justify-between overflow-hidden select-none z-10 group/card focus:ring-2 focus:ring-blue-500 focus:outline-none focus:z-40 ${
+            className={`timeline-booking absolute rounded-md ${paddingClass} ${styling.bg} border ${styling.border} ${styling.shadow} cursor-grab active:cursor-grabbing hover:z-30 hover:ring-2 hover:ring-blue-400/80 transition-[box-shadow,border-color,opacity] motion-reduce:transition-none flex flex-col justify-between overflow-hidden select-none z-10 group/card focus:ring-2 focus:ring-blue-500 focus:outline-none focus-within:z-40 ${
               isBeingDragged ? 'opacity-30 scale-95 ring-2 ring-blue-500' : ''
-            } ${isOverlapping ? 'ring-1 ring-rose-400/50' : ''}`}
+            } ${isOverlapping ? 'ring-1 ring-rose-400/50' : ''} ${isRecentlyMoved ? 'ring-2 ring-emerald-500 ring-offset-1' : ''}`}
             title={`${isConflict || isOverlapping ? '⚠️ ¡TOPAMIENTO / RESERVAS PARALELAS!\n' : ''}${res.horaInicio} - ${res.horaFin}\nActividad: ${displayTitle}${hasDistinctSubcategory ? `\nTipo: ${displayTipo}` : ''}\nResponsable: ${displayResponsable}${res.telefonoContacto ? `\nTel: ${res.telefonoContacto}` : ''}\n\n👉 ¡Arrastra esta tarjeta a cualquier espacio u horario para moverla!\n(Haz clic para ver detalles)`}
           >
             {/* Main Content Area */}
-            <div className="flex-1 min-h-0 flex flex-col justify-start overflow-hidden">
-              {/* Header row: Time Badge, Status Badges & Quick Action Icons */}
-              <div className={`relative flex items-center justify-between min-h-[13px] gap-1 ${isVeryShort ? '' : 'mb-0.5'}`}>
-                <div className="flex items-center space-x-1 min-w-0">
-                  <GripVertical className="timeline-card-grip w-2.5 h-2.5 text-slate-400 shrink-0 opacity-40 group-hover/card:opacity-100 transition" />
+            <div className="flex-1 min-h-0 flex items-start justify-between gap-1 overflow-hidden">
+              <button
+                type="button"
+                data-card-primary-trigger
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectReservation(res);
+                }}
+                aria-label={`Ver detalles: ${displayTitle}, ${res.horaInicio} a ${res.horaFin}, responsable ${displayResponsable}`}
+                className="min-w-0 flex-1 h-full text-left flex flex-col justify-start overflow-hidden bg-transparent border-0 p-0 cursor-pointer rounded-xs focus-visible:outline-2 focus-visible:outline-blue-700"
+              >
+                {/* Header row: Time Badge & Status Badges */}
+                <div className={`flex items-center space-x-1 min-w-0 w-full min-h-[13px] ${isVeryShort ? '' : 'mb-0.5'}`}>
+                  <GripVertical className="timeline-card-grip w-2.5 h-2.5 text-slate-500 shrink-0 opacity-50 group-hover/card:opacity-100 transition motion-reduce:transition-none" />
                   <span
                     data-reservation-time
                     aria-label={`${res.horaInicio} a ${res.horaFin}`}
-                    className="font-mono tabular-nums font-bold text-[10px] leading-3 whitespace-nowrap text-slate-700 bg-white/95 px-0.5 rounded border border-black/5 shrink-0 select-none"
+                    className="font-mono tabular-nums font-bold text-[10px] leading-3 whitespace-nowrap text-slate-800 bg-white/95 px-0.5 rounded border border-black/10 shrink-0 select-none"
                   >
                     {isOverlapping && layout.totalCols >= 2 ? res.horaInicio : `${res.horaInicio}–${res.horaFin}`}
                   </span>
@@ -432,7 +484,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
                   {res.solicitudEliminacion && (
                     <span
                       title="Solicitud de eliminación en espera de autorización"
-                      className="text-[7.5px] bg-amber-500 text-white px-1 py-0.2 rounded font-bold uppercase tracking-tight shrink-0 flex items-center gap-0.5"
+                      className="text-[7.5px] bg-amber-700 text-white px-1 py-0.2 rounded font-bold uppercase tracking-tight shrink-0 flex items-center gap-0.5"
                     >
                       <span>⏳</span>
                     </span>
@@ -441,7 +493,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
                   {res.reemplazaReservaId && (
                     <span
                       title="Reemplazo por el día"
-                      className="text-[7.5px] bg-amber-600 text-white px-1 py-0.2 rounded font-bold uppercase tracking-tight shrink-0"
+                      className="text-[7.5px] bg-amber-700 text-white px-1 py-0.2 rounded font-bold uppercase tracking-tight shrink-0"
                     >
                       🔄 Reemplazo
                     </span>
@@ -449,106 +501,138 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
                   {isSharedSpace && (
                     <span
                       title={`Reserva compartida en múltiples espacios: ${displayEspacio}`}
-                      className="text-[7.5px] bg-indigo-600/90 text-white px-1 py-0.2 rounded font-bold normal-case tracking-tight shrink-0 truncate max-w-[80px]"
+                      className="text-[7.5px] bg-indigo-700 text-white px-1 py-0.2 rounded font-bold normal-case tracking-tight shrink-0 truncate max-w-[80px]"
                     >
                       {displayEspacio}
                     </span>
                   )}
                 </div>
 
-                {/* Quick edit/duplicate/delete icons on hover */}
-                <div className="absolute right-0 top-0 hidden group-hover/card:flex group-focus-within/card:flex items-center space-x-0.5 shrink-0 bg-white/95 p-0.5 rounded shadow-2xs">
-                  {onReplaceReservation && canReplaceOccurrence(res) && (
-                    <button
-                      type="button"
-                      title="Reemplazar solo este día"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onReplaceReservation(res);
-                      }}
-                      className="p-0.5 rounded hover:bg-amber-600 hover:text-white text-amber-700 transition"
-                    >
-                      <RotateCcw className="w-2.5 h-2.5" />
-                    </button>
-                  )}
-                  {onDuplicateReservation && (
-                    <button
-                      type="button"
-                      title="Duplicar reserva"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDuplicateReservation(res);
-                      }}
-                      className="p-0.5 rounded hover:bg-indigo-600 hover:text-white text-indigo-600 transition"
-                    >
-                      <Copy className="w-2.5 h-2.5" />
-                    </button>
-                  )}
-                  {onEditReservation && (
-                    <button
-                      type="button"
-                      title="Editar reserva"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEditReservation(res);
-                      }}
-                      className="p-0.5 rounded hover:bg-slate-900/10 text-slate-700 transition"
-                    >
-                      <Edit2 className="w-2.5 h-2.5" />
-                    </button>
-                  )}
-                  {(onRequestDelete || onDeleteReservation) && (
-                    <button
-                      type="button"
-                      aria-label="Eliminar reserva"
-                      title={
-                        res.actividadRecurrente === 'Sí' || res.recurrenteId || res.serieRecurrente
-                          ? 'Eliminar reserva (opciones de serie)'
-                          : 'Eliminar reserva'
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onRequestDelete) {
-                          onRequestDelete(res);
-                        } else if (onDeleteReservation) {
-                          onDeleteReservation(res.id, false);
-                        }
-                      }}
-                      className="p-0.5 rounded hover:bg-rose-600 hover:text-white text-rose-600 transition"
-                    >
-                      <Trash2 className="w-2.5 h-2.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
+                {/* Adaptive Text Layout based on Card Height (clean title-only face) */}
+                {isVeryShort ? (
+                  <div className="flex flex-col justify-center min-w-0 w-full overflow-hidden leading-[13px]">
+                    <div className="text-xs font-semibold text-slate-900 truncate leading-[13px]" title={displayTitle}>
+                      {displayTitle}
+                    </div>
+                  </div>
+                ) : isShort ? (
+                  <div className="flex-1 min-h-0 w-full flex flex-col justify-center overflow-hidden">
+                    <div className="text-sm font-semibold text-slate-900 leading-tight line-clamp-2 break-words" title={displayTitle}>
+                      {displayTitle}
+                    </div>
+                  </div>
+                ) : isMedium ? (
+                  <div className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden">
+                    <div className="text-sm font-semibold text-slate-900 leading-tight line-clamp-3 sm:line-clamp-4 break-words" title={displayTitle}>
+                      {displayTitle}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden">
+                    <div className="text-sm font-semibold text-slate-900 leading-snug line-clamp-5 sm:line-clamp-6 break-words" title={displayTitle}>
+                      {displayTitle}
+                    </div>
+                  </div>
+                )}
+              </button>
 
-              {/* Adaptive Text Layout based on Card Height (clean title-only face) */}
-              {isVeryShort ? (
-                <div className="flex flex-col justify-center min-w-0 overflow-hidden leading-tight">
-                  <div className="text-xs font-semibold text-slate-900 truncate leading-3" title={displayTitle}>
-                    {displayTitle}
-                  </div>
-                </div>
-              ) : isShort ? (
-                <div className="flex-1 min-h-0 flex flex-col justify-center overflow-hidden">
-                  <div className="text-sm font-semibold text-slate-900 leading-tight line-clamp-2 break-words" title={displayTitle}>
-                    {displayTitle}
-                  </div>
-                </div>
-              ) : isMedium ? (
-                <div className="flex-1 min-h-0 flex flex-col justify-start overflow-hidden">
-                  <div className="text-sm font-semibold text-slate-900 leading-tight line-clamp-3 sm:line-clamp-4 break-words" title={displayTitle}>
-                    {displayTitle}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex-1 min-h-0 flex flex-col justify-start overflow-hidden">
-                  <div className="text-sm font-semibold text-slate-900 leading-snug line-clamp-5 sm:line-clamp-6 break-words" title={displayTitle}>
-                    {displayTitle}
-                  </div>
-                </div>
-              )}
+              {/* Single Always-Visible Primary Card Action Button in top row */}
+              <div className="flex items-center shrink-0 z-10">
+                {onEditReservation ? (
+                  <button
+                    type="button"
+                    aria-label={`Editar reserva ${displayTitle}`}
+                    title="Editar reserva"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEditReservation(res);
+                    }}
+                    className={`inline-flex items-center gap-0.5 rounded bg-white/95 hover:bg-blue-50 text-blue-700 border border-[var(--border-control)] text-[10px] font-bold transition motion-reduce:transition-none cursor-pointer shrink-0 shadow-2xs ${
+                      isVeryShort ? 'px-1 py-0' : 'px-1.5 py-0.5'
+                    }`}
+                  >
+                    <Edit2 className="w-3 h-3 shrink-0" />
+                    <span className={isNarrowCard ? 'sr-only' : 'hidden @[140px]:inline'}>Editar</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Ver detalle de ${displayTitle}`}
+                    title="Ver detalle"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectReservation(res);
+                    }}
+                    className={`inline-flex items-center gap-0.5 rounded bg-white/95 hover:bg-slate-100 text-slate-700 border border-[var(--border-control)] text-[10px] font-bold transition motion-reduce:transition-none cursor-pointer shrink-0 shadow-2xs ${
+                      isVeryShort ? 'px-1 py-0' : 'px-1.5 py-0.5'
+                    }`}
+                  >
+                    <Eye className="w-3 h-3 shrink-0" />
+                    <span className={isNarrowCard ? 'sr-only' : 'hidden @[140px]:inline'}>Ver detalle</span>
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Floating Secondary Actions Cluster (bottom-right overlay so narrow lanes are never crushed) */}
+            {showSecondaryCluster && (
+              <div
+                className={`absolute right-1 bottom-1 z-20 ${
+                  focusedReservationId === res.id ? 'flex' : 'hidden'
+                } group-hover/card:flex group-focus-within/card:flex items-center space-x-0.5 bg-white/95 p-0.5 rounded shadow-sm border border-[var(--border-control)]`}
+              >
+                {onReplaceReservation && canReplaceOccurrence(res) && (
+                  <button
+                    type="button"
+                    aria-label={`Reemplazar solo este día: ${displayTitle}`}
+                    title="Reemplazar solo este día"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onReplaceReservation(res);
+                    }}
+                    className="p-0.5 rounded hover:bg-amber-700 hover:text-white text-amber-800 transition motion-reduce:transition-none cursor-pointer"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                  </button>
+                )}
+                {onDuplicateReservation && (
+                  <button
+                    type="button"
+                    aria-label={`Duplicar reserva ${displayTitle}`}
+                    title="Duplicar reserva"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDuplicateReservation(res);
+                    }}
+                    className="p-0.5 rounded hover:bg-indigo-700 hover:text-white text-indigo-700 transition motion-reduce:transition-none cursor-pointer"
+                  >
+                    <Copy className="w-2.5 h-2.5" />
+                  </button>
+                )}
+                {(onRequestDelete || onDeleteReservation) && (
+                  <button
+                    type="button"
+                    aria-label="Eliminar reserva"
+                    title={
+                      res.actividadRecurrente === 'Sí' || res.recurrenteId || res.serieRecurrente
+                        ? 'Eliminar reserva (opciones de serie)'
+                        : 'Eliminar reserva'
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onRequestDelete) {
+                        onRequestDelete(res);
+                      } else if (onDeleteReservation) {
+                        onDeleteReservation(res.id, false);
+                      }
+                    }}
+                    className="p-0.5 rounded hover:bg-rose-700 hover:text-white text-rose-700 transition motion-reduce:transition-none cursor-pointer"
+                  >
+                    <Trash2 className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         );
       })}

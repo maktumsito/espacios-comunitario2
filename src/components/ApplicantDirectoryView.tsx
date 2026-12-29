@@ -18,6 +18,7 @@ import { getPhoneContactActions } from '../utils/phoneUtils';
 import { ApplicantSummaryCard, getActivityBadgeStyle } from './ApplicantSummaryCard';
 import { ApplicantRutExportModal } from './ApplicantRutExportModal';
 import { AuthUser, isCoordinatorOrAdmin } from '../services/authService';
+import { EmptyState } from './common/EmptyState';
 import {
   Users,
   Search,
@@ -154,9 +155,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
   return (
     <div className="w-full max-w-[1680px] mx-auto px-3 sm:px-4 lg:px-6 py-6 space-y-6">
       {/* View Header */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="soft-card rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center space-x-3.5">
-          <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-600/20 shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-blue-700 flex items-center justify-center text-white shadow-md shadow-blue-700/20 shrink-0">
             <Users className="w-6 h-6" />
           </div>
           <div>
@@ -166,7 +167,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                 {totalApplicants} solicitantes únicos
               </span>
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-600 mt-0.5">
               Registro exclusivo de solicitudes vecinales: <strong>Préstamos, Ensayos, Cumpleaños y Otros</strong>. Talleres y actividades institucionales quedan excluidos.
             </p>
           </div>
@@ -176,7 +177,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             type="button"
             id="btn-extract-applicants-rut"
             onClick={() => setShowRutExportModal(true)}
-            className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer shrink-0 w-full md:w-auto"
+            className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-bold text-white shadow-xs transition motion-reduce:transition-none cursor-pointer shrink-0 w-full md:w-auto"
           >
             <Download className="w-4 h-4" />
             <span>Extraer Nombres y RUT</span>
@@ -186,42 +187,42 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
       {/* KPI Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <span className="text-xs font-semibold text-slate-500">Total Solicitantes Únicos</span>
-          <p className="text-2xl font-black text-slate-800 mt-2">{totalApplicants}</p>
-          <span className="text-[11px] text-slate-400">Vecinos con préstamos, ensayos, cumpleaños u otros</span>
+        <div className="soft-card rounded-2xl p-4">
+          <span className="text-xs font-semibold text-slate-600">Total Solicitantes Únicos</span>
+          <p className="text-2xl font-black text-slate-900 mt-2">{totalApplicants}</p>
+          <span className="text-[11px] text-slate-600">Vecinos con préstamos, ensayos, cumpleaños u otros</span>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <span className="text-xs font-semibold text-slate-500">Horas Totales en Solicitudes</span>
-          <p className="text-2xl font-black text-emerald-600 mt-2">{totalHours} hrs</p>
-          <span className="text-[11px] text-slate-400">Tiempo acumulado de uso vecinal</span>
+        <div className="soft-card rounded-2xl p-4">
+          <span className="text-xs font-semibold text-slate-600">Horas Totales en Solicitudes</span>
+          <p className="text-2xl font-black text-emerald-700 mt-2">{totalHours} hrs</p>
+          <span className="text-[11px] text-slate-600">Tiempo acumulado de uso vecinal</span>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+        <div className="soft-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Con Antecedentes / Incidentes</span>
+            <span className="text-xs font-semibold text-slate-600">Con Antecedentes / Incidentes</span>
             {applicantsWithIncidents > 0 && (
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse motion-reduce:animate-none" />
             )}
           </div>
-          <p className="text-2xl font-black text-rose-600 mt-2">{applicantsWithIncidents}</p>
-          <span className="text-[11px] text-slate-400">Solicitantes con daños, basura o notas bajas</span>
+          <p className="text-2xl font-black text-rose-700 mt-2">{applicantsWithIncidents}</p>
+          <span className="text-[11px] text-slate-600">Solicitantes con daños, basura o notas bajas</span>
         </div>
       </div>
 
       {/* Search and Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-3">
+      <div className="soft-card rounded-2xl p-3.5 space-y-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="relative w-full sm:max-w-96">
-            <Search aria-hidden="true" className="w-4 h-4 absolute left-3 top-3.5 text-slate-500" />
+            <Search aria-hidden="true" className="w-4 h-4 absolute left-3 top-3.5 text-slate-600" />
             <input
               type="search"
               aria-label="Buscar solicitantes por nombre, RUT, teléfono o correo"
               placeholder="Buscar por nombre, R.U.T., teléfono o correo..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="min-h-11 w-full pl-9 pr-3 bg-slate-50 border border-slate-300 rounded-lg text-base focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+              className="min-h-11 w-full pl-9 pr-3 bg-slate-50 border border-[var(--border-control)] rounded-lg text-base text-slate-800 placeholder-slate-500 focus:bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
             />
           </div>
 
@@ -231,10 +232,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
               type="button"
               aria-pressed={filterType === 'all'}
               onClick={() => setFilterType('all')}
-              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition motion-reduce:transition-none cursor-pointer shrink-0 ${
                 filterType === 'all'
                   ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
               }`}
             >
               Todos ({allSummaries.length})
@@ -243,10 +244,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
               type="button"
               aria-pressed={filterType === 'high_usage'}
               onClick={() => setFilterType('high_usage')}
-              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition motion-reduce:transition-none cursor-pointer shrink-0 ${
                 filterType === 'high_usage'
                   ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
               }`}
             >
               Uso Frecuente (5+)
@@ -255,10 +256,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
               type="button"
               aria-pressed={filterType === 'with_letters'}
               onClick={() => setFilterType('with_letters')}
-              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition motion-reduce:transition-none cursor-pointer shrink-0 ${
                 filterType === 'with_letters'
                   ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
               }`}
             >
               Con Cartas Adjuntas
@@ -267,10 +268,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
               type="button"
               aria-pressed={filterType === 'with_incidents'}
               onClick={() => setFilterType('with_incidents')}
-              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold transition motion-reduce:transition-none cursor-pointer shrink-0 ${
                 filterType === 'with_incidents'
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  ? 'bg-rose-700 text-white'
+                  : 'bg-rose-50 border border-rose-200 text-rose-900 hover:bg-rose-100'
               }`}
             >
               ⚠️ Con Incidentes ({applicantsWithIncidents})
@@ -280,7 +281,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
         {/* Activity Category Filter Pills (Préstamos, Ensayos, Cumpleaños, Otros) */}
         <div role="group" aria-label="Filtrar por tipo de solicitud" className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
-          <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] shrink-0 flex items-center gap-1">
+          <span className="text-slate-600 font-bold uppercase tracking-wider text-[10px] shrink-0 flex items-center gap-1">
             <Tag className="w-3 h-3" />
             <span>Tipo de Solicitud:</span>
           </span>
@@ -289,10 +290,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             type="button"
             aria-pressed={activityCategoryFilter === 'all'}
             onClick={() => setActivityCategoryFilter('all')}
-            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition motion-reduce:transition-none cursor-pointer shrink-0 ${
               activityCategoryFilter === 'all'
-                ? 'bg-blue-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                ? 'bg-blue-700 text-white shadow-2xs'
+                : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
             }`}
           >
             Todas ({allSummaries.length})
@@ -302,10 +303,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             type="button"
             aria-pressed={activityCategoryFilter === 'PRÉSTAMO'}
             onClick={() => setActivityCategoryFilter('PRÉSTAMO')}
-            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition motion-reduce:transition-none cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'PRÉSTAMO'
                 ? 'bg-blue-700 text-white shadow-2xs'
-                : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
+                : 'bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100'
             }`}
           >
             <span>Préstamos</span>
@@ -316,10 +317,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             type="button"
             aria-pressed={activityCategoryFilter === 'ENSAYO'}
             onClick={() => setActivityCategoryFilter('ENSAYO')}
-            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition motion-reduce:transition-none cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'ENSAYO'
                 ? 'bg-purple-700 text-white shadow-2xs'
-                : 'bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100'
+                : 'bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100'
             }`}
           >
             <span>Ensayos</span>
@@ -330,10 +331,10 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             type="button"
             aria-pressed={activityCategoryFilter === 'CUMPLEAÑOS'}
             onClick={() => setActivityCategoryFilter('CUMPLEAÑOS')}
-            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition motion-reduce:transition-none cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'CUMPLEAÑOS'
                 ? 'bg-pink-700 text-white shadow-2xs'
-                : 'bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100'
+                : 'bg-pink-50 text-pink-800 border border-pink-200 hover:bg-pink-100'
             }`}
           >
             <span>Cumpleaños</span>
@@ -344,7 +345,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
             type="button"
             aria-pressed={activityCategoryFilter === 'OTROS'}
             onClick={() => setActivityCategoryFilter('OTROS')}
-            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            className={`min-h-11 px-2.5 py-1 rounded-md font-bold text-xs transition motion-reduce:transition-none cursor-pointer shrink-0 flex items-center gap-1.5 ${
               activityCategoryFilter === 'OTROS'
                 ? 'bg-slate-700 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200'
@@ -358,8 +359,8 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
           <p role="status" className="text-sm text-slate-700">
             {filteredSummaries.length} de {allSummaries.length} solicitantes
           </p>
-          {hasFilters && (
-            <button type="button" onClick={resetFilters} className="min-h-11 text-sm font-semibold text-blue-700 underline">
+          {hasFilters && filteredSummaries.length > 0 && (
+            <button type="button" onClick={resetFilters} className="min-h-11 text-sm font-semibold text-blue-700 underline cursor-pointer">
               Limpiar filtros
             </button>
           )}
@@ -371,11 +372,14 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
         {/* Left Column: Applicant Cards List (7 cols) */}
         <div className={`${showMobileDetail ? 'hidden lg:block' : ''} lg:col-span-7`}>
           {filteredSummaries.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
-              <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-bold text-slate-700">No se encontraron solicitantes</p>
-              <p className="text-xs text-slate-400 mt-1">Prueba con otro término de búsqueda o filtro</p>
-            </div>
+            <EmptyState
+              variant={hasFilters ? 'filtered' : 'neutral'}
+              role={'none' as 'status'}
+              icon={<Users className="w-6 h-6" />}
+              title="No se encontraron solicitantes"
+              description="Prueba con otro término de búsqueda o filtro."
+              action={hasFilters ? { label: 'Limpiar filtros', onClick: resetFilters } : undefined}
+            />
           ) : (
             <div
               ref={directoryParentRef}
@@ -443,7 +447,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                   type="button"
                   onClick={() => { setSelectedApplicant(null); setShowMobileDetail(false); }}
                   aria-label="Cerrar ficha de solicitante"
-                  className="min-h-11 min-w-11 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  className="min-h-11 min-w-11 flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -489,13 +493,13 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                 })()}
                 {selectedApplicant.emailContacto && (
                   <div className="flex items-center space-x-2 text-slate-700">
-                    <Mail className="w-4 h-4 text-slate-400 shrink-0" />
+                    <Mail className="w-4 h-4 text-slate-600 shrink-0" />
                     <span className="font-semibold truncate">{selectedApplicant.emailContacto}</span>
                   </div>
                 )}
                 {selectedApplicant.domicilio && (
                   <div className="flex items-center space-x-2 text-slate-700">
-                    <Home className="w-4 h-4 text-slate-400 shrink-0" />
+                    <Home className="w-4 h-4 text-slate-600 shrink-0" />
                     <span>{selectedApplicant.domicilio}</span>
                   </div>
                 )}
@@ -507,7 +511,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                   type="button"
                   id="btn-applicant-new-reserva"
                   onClick={() => onNewReservationForApplicant(selectedApplicant)}
-                  className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white rounded-xl text-xs font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full min-h-11 py-2.5 px-4 bg-blue-700 hover:bg-blue-800 active:scale-[0.99] motion-reduce:active:scale-100 text-white rounded-xl text-xs font-bold shadow-xs transition motion-reduce:transition-none flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Calendar className="w-4 h-4" />
                   <span>+ Nueva Solicitud para {selectedApplicant.responsable.split(' ')[0]}</span>
@@ -529,9 +533,9 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
 
               {/* History of Applicant Bookings */}
               <div>
-                <h3 className="text-xs font-extrabold uppercase text-slate-500 mb-2 flex items-center justify-between">
+                <h3 className="text-xs font-extrabold uppercase text-slate-600 mb-2 flex items-center justify-between">
                   <span>Historial de Solicitudes ({selectedApplicantReservations.length})</span>
-                  <span className="text-[10px] text-slate-400 font-normal">Préstamos, Ensayos, Cumpleaños, Otros</span>
+                  <span className="text-[10px] text-slate-600 font-normal">Préstamos, Ensayos, Cumpleaños, Otros</span>
                 </h3>
 
                 <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -550,12 +554,12 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                             onSelectReservation && onSelectReservation(res);
                           }
                         }}
-                        className="p-2.5 bg-white border border-slate-200 rounded-xl text-xs hover:bg-slate-50 hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer transition flex items-center justify-between"
+                        className="p-2.5 bg-white border border-slate-200 rounded-xl text-xs hover:bg-slate-50 hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer transition motion-reduce:transition-none flex items-center justify-between"
                       >
                         <div className="min-w-0 flex-1 pr-2">
                           <div className="flex items-center space-x-1.5 flex-wrap gap-y-0.5">
                             <span className="font-bold text-slate-900">{formatDateDDMMYYYY(res.fecha)}</span>
-                            <span className="text-slate-400 font-mono text-[11px]">
+                            <span className="text-slate-600 font-mono text-[11px]">
                               {res.horaInicio} - {res.horaFin}
                             </span>
                             {actCat && (
@@ -608,7 +612,7 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
                             "{rat.observaciones}"
                           </p>
                         )}
-                        <span className="text-[10px] text-slate-400 block mt-1">
+                        <span className="text-[10px] text-slate-600 block mt-1">
                           Evaluado por auxiliar: {rat.auxiliarName}
                         </span>
                       </div>
@@ -618,13 +622,13 @@ export const ApplicantDirectoryView: React.FC<ApplicantDirectoryViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center shadow-xs text-slate-400 sticky top-24">
-              <Users className="w-12 h-12 mx-auto mb-2 text-slate-300" />
-              <h3 className="text-sm font-bold text-slate-700">Ningún solicitante seleccionado</h3>
-              <p className="text-xs text-slate-400 mt-1">
-                Haz clic en una ficha para consultar su historial de solicitudes y antecedentes
-              </p>
-            </div>
+            <EmptyState
+              role={'none' as 'status'}
+              icon={<Users className="w-6 h-6" />}
+              title="Ningún solicitante seleccionado"
+              description="Haz clic en una ficha para consultar su historial de solicitudes y antecedentes"
+              className="sticky top-24"
+            />
           )}
         </div>
       </div>

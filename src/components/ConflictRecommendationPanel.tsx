@@ -99,15 +99,15 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
         type="button"
         aria-label="Aviso: Ver recomendaciones inteligentes para resolver el topamiento"
         onClick={() => setIsOpen(true)}
-        className="w-full text-left p-2.5 px-3 bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 hover:from-indigo-100 hover:to-blue-100 border border-indigo-200 hover:border-indigo-300 rounded-xl transition-all shadow-2xs group flex items-center justify-between cursor-pointer"
+        className="w-full min-h-11 text-left p-2.5 px-3 bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 hover:from-indigo-100 hover:to-blue-100 border border-indigo-300 hover:border-indigo-400 rounded-xl transition-all motion-reduce:transition-none shadow-2xs group flex items-center justify-between cursor-pointer"
       >
         <div className="flex items-center space-x-2.5 min-w-0">
-          <div className="p-1.5 bg-indigo-600 group-hover:bg-indigo-700 text-white rounded-lg shadow-2xs shrink-0 transition">
+          <div className="p-1.5 bg-indigo-700 group-hover:bg-indigo-800 text-white rounded-lg shadow-2xs shrink-0 transition motion-reduce:transition-none">
             <Sparkles className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[9px] uppercase tracking-wider font-extrabold px-1.5 py-0.2 rounded bg-indigo-600 text-white shadow-2xs">
+              <span className="text-[9px] uppercase tracking-wider font-extrabold px-1.5 py-0.2 rounded bg-indigo-700 text-white shadow-2xs">
                 Aviso
               </span>
               <span className="text-xs font-bold text-slate-900 group-hover:text-indigo-950 truncate">
@@ -125,9 +125,9 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
           </div>
         </div>
 
-        <div className="flex items-center space-x-1 text-[11px] font-bold text-indigo-700 bg-white group-hover:bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200 shrink-0 ml-2 shadow-2xs transition">
+        <div className="flex items-center space-x-1 text-[11px] font-bold text-indigo-800 bg-white group-hover:bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-300 shrink-0 ml-2 shadow-2xs transition motion-reduce:transition-none">
           <span>Ver opciones</span>
-          <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+          <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform motion-reduce:transition-none" />
         </div>
       </button>
     );
@@ -135,10 +135,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
 
   if (!summary.hasRecommendations) {
     return (
-      <div className="p-2.5 px-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between gap-2 shadow-2xs">
+      <div className="p-2.5 px-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 flex items-center justify-between gap-2 shadow-2xs">
         <div className="flex items-center space-x-2 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-          <span className="text-xs text-amber-900 font-medium truncate">
+          <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span className="text-xs text-amber-950 font-medium truncate">
             Sin sugerencias inmediatas para este bloque. Prueba con otro espacio o fecha.
           </span>
         </div>
@@ -147,7 +147,7 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
           type="button"
           aria-label="Ocultar aviso de recomendaciones"
           onClick={() => setIsOpen(false)}
-          className="text-[10.5px] font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer shrink-0"
+          className="min-h-11 px-2 text-[10.5px] font-bold text-amber-900 hover:text-amber-950 underline cursor-pointer shrink-0"
         >
           Ocultar
         </button>
@@ -160,7 +160,7 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
       {/* Header - Compact 1-line */}
       <div className="flex items-center justify-between gap-2 border-b border-indigo-100 pb-2">
         <div className="flex items-center space-x-2 min-w-0">
-          <div className="p-1 bg-indigo-600 text-white rounded-lg shadow-2xs shrink-0">
+          <div className="p-1 bg-indigo-700 text-white rounded-lg shadow-2xs shrink-0">
             <Sparkles className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
@@ -178,7 +178,7 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
         <button
           type="button"
           onClick={() => setIsOpen(false)}
-          className="flex items-center space-x-1 px-2 py-0.5 text-[10.5px] font-bold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 rounded-md border border-indigo-200 transition cursor-pointer shadow-2xs shrink-0"
+          className="min-h-11 flex items-center space-x-1 px-2.5 py-1 text-[10.5px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 rounded-md border border-[var(--border-control)] transition motion-reduce:transition-none cursor-pointer shadow-2xs shrink-0"
           title="Ocultar recomendaciones"
         >
           <span>Ocultar</span>
@@ -191,10 +191,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
         <button
           type="button"
           onClick={() => setSelectedFilter('all')}
-          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition flex items-center space-x-1 cursor-pointer shadow-2xs ${
+          className={`min-h-11 px-2.5 py-0.5 rounded-md text-[10px] font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer shadow-2xs ${
             selectedFilter === 'all'
-              ? 'bg-indigo-600 text-white'
-              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              ? 'bg-indigo-700 text-white'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-[var(--border-control)]'
           }`}
         >
           <Zap className="w-2.5 h-2.5" />
@@ -205,10 +205,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
           <button
             type="button"
             onClick={() => setSelectedFilter('same_space_other_time')}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition flex items-center space-x-1 cursor-pointer shadow-2xs ${
+            className={`min-h-11 px-2.5 py-0.5 rounded-md text-[10px] font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer shadow-2xs ${
               selectedFilter === 'same_space_other_time'
-                ? 'bg-blue-600 text-white'
-                : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                ? 'bg-blue-700 text-white'
+                : 'bg-white hover:bg-slate-100 text-slate-700 border border-[var(--border-control)]'
             }`}
           >
             <Clock className="w-2.5 h-2.5" />
@@ -220,10 +220,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
           <button
             type="button"
             onClick={() => setSelectedFilter('other_space_same_time')}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition flex items-center space-x-1 cursor-pointer shadow-2xs ${
+            className={`min-h-11 px-2.5 py-0.5 rounded-md text-[10px] font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer shadow-2xs ${
               selectedFilter === 'other_space_same_time'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                ? 'bg-emerald-700 text-white'
+                : 'bg-white hover:bg-slate-100 text-slate-700 border border-[var(--border-control)]'
             }`}
           >
             <MapPin className="w-2.5 h-2.5" />
@@ -235,10 +235,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
           <button
             type="button"
             onClick={() => setSelectedFilter('other_day_same_time')}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition flex items-center space-x-1 cursor-pointer shadow-2xs ${
+            className={`min-h-11 px-2.5 py-0.5 rounded-md text-[10px] font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer shadow-2xs ${
               selectedFilter === 'other_day_same_time'
-                ? 'bg-purple-600 text-white'
-                : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                ? 'bg-purple-700 text-white'
+                : 'bg-white hover:bg-slate-100 text-slate-700 border border-[var(--border-control)]'
             }`}
           >
             <Calendar className="w-2.5 h-2.5" />
@@ -256,7 +256,7 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
           return (
             <div
               key={rec.id}
-              className={`p-2 rounded-lg border transition flex items-center justify-between gap-2 shadow-2xs ${
+              className={`p-2 rounded-lg border transition motion-reduce:transition-none flex items-center justify-between gap-2 shadow-2xs ${
                 isJustApplied
                   ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400'
                   : isTop
@@ -265,10 +265,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
               }`}
             >
               <div className="flex items-center space-x-2 min-w-0 flex-1">
-                <div className="shrink-0 p-1 rounded bg-slate-50 border border-slate-100">
-                  {rec.type === 'same_space_other_time' && <Clock className="w-3.5 h-3.5 text-blue-600" />}
-                  {rec.type === 'other_space_same_time' && <MapPin className="w-3.5 h-3.5 text-emerald-600" />}
-                  {rec.type === 'other_day_same_time' && <Calendar className="w-3.5 h-3.5 text-purple-600" />}
+                <div className="shrink-0 p-1 rounded bg-slate-50 border border-slate-200">
+                  {rec.type === 'same_space_other_time' && <Clock className="w-3.5 h-3.5 text-blue-700" />}
+                  {rec.type === 'other_space_same_time' && <MapPin className="w-3.5 h-3.5 text-emerald-700" />}
+                  {rec.type === 'other_day_same_time' && <Calendar className="w-3.5 h-3.5 text-purple-700" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center space-x-1.5 truncate">
@@ -282,10 +282,10 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center space-x-2 text-[10.5px] text-slate-500 truncate">
+                  <div className="flex items-center space-x-2 text-[10.5px] text-slate-600 truncate">
                     <span className="truncate">{rec.subtitle}</span>
-                    <span className="text-slate-300">•</span>
-                    <span className="font-mono text-slate-600 shrink-0">
+                    <span className="text-slate-400" aria-hidden="true">•</span>
+                    <span className="font-mono text-slate-700 shrink-0">
                       {rec.type === 'other_day_same_time' ? formatDateDDMMYYYY(rec.fecha) : `${rec.horaInicio} - ${rec.horaFin}`}
                     </span>
                   </div>
@@ -297,14 +297,14 @@ export const ConflictRecommendationPanel: React.FC<ConflictRecommendationPanelPr
                 type="button"
                 onClick={() => handleApply(rec)}
                 disabled={isJustApplied}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center space-x-1 cursor-pointer shrink-0 shadow-2xs ${
+                className={`min-h-11 px-3 py-1.5 rounded-md text-[11px] font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer shrink-0 shadow-2xs ${
                   isJustApplied
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-emerald-700 text-white'
                     : rec.type === 'same_space_other_time'
-                    ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                    ? 'bg-blue-700 hover:bg-blue-800 text-white'
                     : rec.type === 'other_space_same_time'
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-purple-600 hover:bg-purple-700 text-white'
+                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                    : 'bg-purple-700 hover:bg-purple-800 text-white'
                 }`}
                 title={applyLabel}
               >

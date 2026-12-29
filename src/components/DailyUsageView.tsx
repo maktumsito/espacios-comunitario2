@@ -2,12 +2,15 @@
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { NotificationPortal } from './common/NotificationPortal';
+import { EmptyState } from './common/EmptyState';
 import { useTimelineViewport } from '../hooks/useTimelineViewport';
 import { useDragAutoScroll } from '../hooks/useDragAutoScroll';
 import { useAvailableTimelineHeight } from '../hooks/useAvailableTimelineHeight';
 import { getDragTiming, getTimelineDropSlot } from '../utils/timelineDrag';
 import { DailyHoverPreview, type DailyHoverPreviewHandle, type HoveredCardInfo } from './daily/DailyHoverPreview';
 import { DailyTimelineColumn, type BookingGeometry, type BookingInterval, type DragTargetInfo } from './daily/DailyTimelineColumn';
+import { showToast } from '../services/toastNotificationService';
+import { isRecurringSeriesReservation } from '../utils/recurringEdits';
 import React, { useState, useMemo, useEffect, useRef, Suspense, useCallback, useDeferredValue } from 'react';
 import { Reservation, SpaceInfo, FilterState, SpaceBlock } from '../types';
 import { SPACES_LIST, normalizeSpaceName } from '../data/spacesData';
@@ -78,6 +81,8 @@ interface DailyUsageViewProps {
   onDateChange?: (date: Date) => void;
   agendaReadState?: AgendaReadState;
   isRevalidating?: boolean;
+  showDateControls?: boolean;
+  showSearchInput?: boolean;
 }
 
 const EMPTY_BLOCKS: readonly SpaceBlock[] = [];
@@ -110,7 +115,9 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   onNavigateToMaintenance,
   onDateChange,
   agendaReadState = 'confirmed',
-  isRevalidating = false
+  isRevalidating = false,
+  showDateControls = true,
+  showSearchInput = true
 }) => {
   const isAgendaConfirmed = agendaReadState === 'confirmed';
   const showRevalidatingStatus = isRevalidating || agendaReadState === 'updating' || agendaReadState === 'loading';
@@ -200,17 +207,33 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     setOptimisticOrder(null);
   }, [spaces]);
 
-  // Notification feedback banner
-  const [toastMessage, setToastMessage] = useState<{ text: string; sub?: string } | null>(null);
+  // Notification feedback banner & live reservations snapshot for single-occurrence Undo
+  const latestReservationsRef = useRef<Reservation[]>(allReservations ?? suppliedReservations);
+  useEffect(() => {
+    latestReservationsRef.current = allReservations ?? suppliedReservations;
+  }, [allReservations, suppliedReservations]);
+
+  const [recentlyMovedId, setRecentlyMovedId] = useState<string | null>(null);
+  const recentlyMovedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (recentlyMovedTimerRef.current) clearTimeout(recentlyMovedTimerRef.current);
+  }, []);
+
+  const [toastMessage, setToastMessage] = useState<{
+    text: string;
+    sub?: string;
+    variant?: 'success' | 'error';
+    undoReservation?: Reservation;
+  } | null>(null);
 
   // Print PDF Preview Modal state
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
 
-  // Clear toast after 3.5s
-
+  // Clear toast after 5s when undo action is present, else 3.5s
   useEffect(() => {
     if (toastMessage) {
-      const timer = setTimeout(() => setToastMessage(null), 3500);
+      const duration = toastMessage.undoReservation ? 5000 : 3500;
+      const timer = setTimeout(() => setToastMessage(null), duration);
       return () => clearTimeout(timer);
     }
   }, [toastMessage]);
@@ -332,22 +355,24 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     return slots;
   }, [START_HOUR, END_HOUR]);
 
-  // Synchronize local search state with shared globalFilters
+  // Synchronize local search state with shared globalFilters (only when standalone search input is shown)
   useEffect(() => {
+    if (!showSearchInput) return;
     if (globalFilters?.search !== undefined && globalFilters.search !== searchQuery) {
       setSearchQuery(globalFilters.search);
     }
-  }, [globalFilters?.search]);
+  }, [showSearchInput, globalFilters?.search]);
 
-  // Debounced propagation of search changes to globalFilters
+  // Debounced propagation of search changes to globalFilters (skipped when AgendaToolbar owns search)
   useEffect(() => {
+    if (!showSearchInput) return;
     const timer = setTimeout(() => {
       if (onFilterChange && globalFilters && globalFilters.search !== searchQuery) {
         onFilterChange({ ...globalFilters, search: searchQuery });
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [searchQuery, globalFilters, onFilterChange]);
+  }, [showSearchInput, searchQuery, globalFilters, onFilterChange]);
 
   // Handle search changes in DailyUsageView
   const handleDailySearchChange = useCallback((val: string) => {
@@ -422,7 +447,8 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
   // Detect whether any global or local filter is currently active
   const hasActiveGlobalFilters = useMemo(() => {
-    if (!globalFilters) return Boolean(searchQuery.trim());
+    const localSearchActive = showSearchInput && Boolean(searchQuery.trim());
+    if (!globalFilters) return localSearchActive;
     return (
       Boolean(globalFilters.search?.trim()) ||
       Boolean(globalFilters.espacio) ||
@@ -432,26 +458,26 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       Boolean(globalFilters.soloRecurrentes) ||
       Boolean(globalFilters.soloImportantes) ||
       Boolean(globalFilters.soloConTopamiento) ||
-      Boolean(searchQuery.trim())
+      localSearchActive
     );
-  }, [globalFilters, searchQuery]);
+  }, [globalFilters, searchQuery, showSearchInput]);
 
   // User-friendly descriptions of active filters
   const activeFilterDescriptions = useMemo(() => {
     const list: string[] = [];
     if (globalFilters?.search?.trim()) list.push(`Búsqueda: "${globalFilters.search.trim()}"`);
-    else if (searchQuery.trim()) list.push(`Búsqueda: "${searchQuery.trim()}"`);
+    else if (showSearchInput && searchQuery.trim()) list.push(`Búsqueda: "${searchQuery.trim()}"`);
     if (globalFilters?.espacio) list.push(`Espacio: ${globalFilters.espacio}`);
     if (globalFilters?.tipoActividad) list.push(`Tipo: ${globalFilters.tipoActividad}`);
     if (globalFilters?.soloImportantes) list.push(`Solo Importantes`);
     if (globalFilters?.soloRecurrentes) list.push(`Series Recurrentes`);
     if (globalFilters?.soloConTopamiento) list.push(`Con Topamiento`);
     return list;
-  }, [globalFilters, searchQuery]);
+  }, [globalFilters, searchQuery, showSearchInput]);
 
-  // Filter reservations for current day (operating only on day's reservations)
+  // Filter reservations for current day (skip local substring re-filter when AgendaToolbar owns Fuse.js search)
   const dayReservations = useMemo(() => {
-    if (!searchQuery.trim()) {
+    if (!showSearchInput || !searchQuery.trim()) {
       return rawDayReservations;
     }
     const q = searchQuery.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -462,7 +488,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       const normTipo = (r.tipoActividad || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       return normDesc.includes(q) || normResp.includes(q) || normEsp.includes(q) || normTipo.includes(q);
     });
-  }, [rawDayReservations, searchQuery]);
+  }, [rawDayReservations, searchQuery, showSearchInput]);
 
   // Normalize, map and assemble spaces preserving user's customized column order (respecting active space filters)
   const availableScheduleSpaces = useMemo(() => {
@@ -608,22 +634,101 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     setDragTargetInfo((current) => (current?.spaceName === spaceName ? null : current));
   }, []);
 
-  const commitMove = useCallback(async (updated: Reservation) => {
+  const handleUndoMove = useCallback(async (previousReservation: Reservation) => {
+    if (!onUpdateReservation || moveInProgress.current) return;
+    moveInProgress.current = true;
+    setMovingReservationId(previousReservation.id);
+    setToastMessage(null);
+    try {
+      const expectedVersion = (previousReservation.version || 0) + 1;
+      const liveMatch = latestReservationsRef.current.find((r) => r.id === previousReservation.id);
+      if (liveMatch && liveMatch.version !== undefined && liveMatch.version !== expectedVersion) {
+        const errMsg = 'La reserva fue modificada nuevamente antes de deshacer.';
+        if (document.querySelector('[data-sonner-toaster]')) {
+          showToast.error('No se pudo deshacer: la reserva fue modificada nuevamente.', { description: errMsg });
+        } else {
+          setToastMessage({
+            text: 'No se pudo deshacer: la reserva fue modificada nuevamente.',
+            sub: errMsg,
+            variant: 'error',
+          });
+        }
+        return;
+      }
+      const restored: Reservation = {
+        ...previousReservation,
+        version: expectedVersion,
+      };
+      const result = await onUpdateReservation(restored);
+      if (result !== false) {
+        setRecentlyMovedId(previousReservation.id);
+        if (recentlyMovedTimerRef.current) clearTimeout(recentlyMovedTimerRef.current);
+        recentlyMovedTimerRef.current = setTimeout(() => setRecentlyMovedId(null), 2500);
+        const sub = `${previousReservation.tipoActividad || 'Reserva'} en ${previousReservation.espacio} (${previousReservation.horaInicio} – ${previousReservation.horaFin})`;
+        if (document.querySelector('[data-sonner-toaster]')) {
+          showToast.success('Movimiento deshecho', { description: sub });
+        } else {
+          setToastMessage({ text: 'Movimiento deshecho', sub, variant: 'success' });
+        }
+      }
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : 'Intenta nuevamente.';
+      if (document.querySelector('[data-sonner-toaster]')) {
+        showToast.error('No se pudo deshacer el movimiento', { description: errMsg });
+      } else {
+        setToastMessage({ text: 'No se pudo deshacer el movimiento', sub: errMsg, variant: 'error' });
+      }
+    } finally {
+      moveInProgress.current = false;
+      setMovingReservationId(null);
+    }
+  }, [onUpdateReservation]);
+
+  const commitMove = useCallback(async (updated: Reservation, previousReservation?: Reservation) => {
     if (!onUpdateReservation || moveInProgress.current) return;
     moveInProgress.current = true;
     setMovingReservationId(updated.id);
     handleReservationDragEnd();
     try {
       const result = await onUpdateReservation(updated);
-      if (result !== false) setToastMessage({ text: 'Actividad reasignada exitosamente',
-        sub: `${updated.tipoActividad || 'Reserva'} en ${updated.espacio} (${updated.horaInicio} – ${updated.horaFin})` });
+      if (result !== false) {
+        setRecentlyMovedId(updated.id);
+        if (recentlyMovedTimerRef.current) clearTimeout(recentlyMovedTimerRef.current);
+        recentlyMovedTimerRef.current = setTimeout(() => setRecentlyMovedId(null), 2500);
+
+        const isRecurring = Boolean(previousReservation && isRecurringSeriesReservation(previousReservation));
+        const isSingleNonRecurring = Boolean(previousReservation && !isRecurring);
+        const sub = `${updated.tipoActividad || 'Reserva'} en ${updated.espacio} (${updated.horaInicio} – ${updated.horaFin})`;
+        if (document.querySelector('[data-sonner-toaster]')) {
+          if (!isRecurring) {
+            showToast.success('Actividad reasignada exitosamente', {
+              description: sub,
+              action: isSingleNonRecurring && previousReservation
+                ? { label: 'Deshacer', onClick: () => void handleUndoMove(previousReservation) }
+                : undefined,
+            });
+          }
+        } else {
+          setToastMessage({
+            text: 'Actividad reasignada exitosamente',
+            sub,
+            variant: 'success',
+            undoReservation: isSingleNonRecurring ? previousReservation : undefined,
+          });
+        }
+      }
     } catch (error) {
-      setToastMessage({ text: 'No se pudo mover la actividad', sub: error instanceof Error ? error.message : 'Intenta nuevamente.' });
+      const errMsg = error instanceof Error ? error.message : 'Intenta nuevamente.';
+      if (document.querySelector('[data-sonner-toaster]')) {
+        showToast.error('No se pudo mover la actividad', { description: errMsg });
+      } else {
+        setToastMessage({ text: 'No se pudo mover la actividad', sub: errMsg, variant: 'error' });
+      }
     } finally {
       moveInProgress.current = false;
       setMovingReservationId(null);
     }
-  }, [onUpdateReservation, handleReservationDragEnd]);
+  }, [onUpdateReservation, handleReservationDragEnd, handleUndoMove]);
 
   const handleColumnDrop = useCallback(async (e: React.DragEvent, spaceName: string) => {
     e.preventDefault();
@@ -659,7 +764,8 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     if (target.isBlocked) {
       setToastMessage({
         text: 'Reubicación cancelada: Espacio en mantención',
-        sub: `${nextSpace}: ${target.blockReason || 'Bloqueo activo en este horario'}`
+        sub: `${nextSpace}: ${target.blockReason || 'Bloqueo activo en este horario'}`,
+        variant: 'error',
       });
       setDraggedReservation(null);
       setDragTargetInfo(null);
@@ -667,6 +773,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       return;
     }
 
+    const previousReservation = { ...draggedReservation };
     const updatedRes: Reservation = {
       ...draggedReservation,
       espacio: nextSpace,
@@ -675,7 +782,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       terminaDiaSiguiente: target.overnight
     };
 
-    await commitMove(updatedRes);
+    await commitMove(updatedRes, previousReservation);
   }, [getColumnTarget, draggedReservation, onUpdateReservation, commitMove]);
 
   const handleHeaderDrop = async (e: React.DragEvent, targetSpaceName: string) => {
@@ -690,6 +797,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       return;
     }
 
+    const previousReservation = { ...draggedReservation };
     const updatedRes: Reservation = {
       ...draggedReservation,
       espacio: targetSpaceName
@@ -697,11 +805,11 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
     const block = findMaintenanceBlockConflicts([updatedRes], spaceBlocks)[0]?.block;
     if (block) {
-      setToastMessage({ text: 'Reubicación cancelada: Espacio en mantención', sub: block.motivo });
+      setToastMessage({ text: 'Reubicación cancelada: Espacio en mantención', sub: block.motivo, variant: 'error' });
       handleReservationDragEnd();
       return;
     }
-    await commitMove(updatedRes);
+    await commitMove(updatedRes, previousReservation);
   };
 
   // --- INSTANT SPACE COLUMNS REORDERING & DRAG-AND-DROP ---
@@ -1007,7 +1115,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
     const next = previous?.spaceBookings[previous.spaceBookings.length - 1];
     if (next && previous) {
       event.preventDefault();
-      pendingFocus.current = next.id;
+      pendingFocus.current = `end:${next.id}`;
       setFocusedReservationId(next.id);
       const box = previous.geometry.get(next.id);
       if (box) scrollContainerRef.current?.scrollTo({ top: Math.max(0, box.top - 10) });
@@ -1039,11 +1147,15 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       data-calendar-date={dateStr}
       className="w-full min-w-0 space-y-1 pb-0.5 relative"
     >
-      {/* Toast Notification Banner */}
+      {/* Toast Notification Banner (fallback when Sonner toaster is not mounted) */}
       {toastMessage && (
-        <NotificationPortal><div className="fixed top-20 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center space-x-3 animate-in fade-in slide-in-from-top-4 duration-200">
-          <div className="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <Check className="w-4 h-4" />
+        <NotificationPortal><div className="fixed top-20 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center space-x-3 animate-in fade-in slide-in-from-top-4 duration-200 motion-reduce:animate-none">
+          <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+            toastMessage.variant === 'error'
+              ? 'bg-rose-500/20 text-rose-300'
+              : 'bg-emerald-500/20 text-emerald-300'
+          }`}>
+            {toastMessage.variant === 'error' ? <AlertTriangle className="w-4 h-4" /> : <Check className="w-4 h-4" />}
           </div>
           <div>
             <div className="text-xs font-bold text-white">{toastMessage.text}</div>
@@ -1051,6 +1163,15 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
               <div className="text-[11px] text-slate-300 font-mono">{toastMessage.sub}</div>
             )}
           </div>
+          {toastMessage.undoReservation && (
+            <button
+              type="button"
+              onClick={() => void handleUndoMove(toastMessage.undoReservation!)}
+              className="ml-2 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition motion-reduce:transition-none cursor-pointer shrink-0"
+            >
+              Deshacer
+            </button>
+          )}
         </div></NotificationPortal>
       )}
 
@@ -1096,80 +1217,85 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       <section aria-label="Comparar espacios" className="agenda-controls soft-toolbar relative z-30 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         {/* Left Cluster: Date Navigator + Availability Quick Filters + Active Filter Pill */}
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          {/* Unified Date Navigator */}
-          <div className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
-            <button
-              id="btn-schedule-prev"
-              type="button"
-              aria-label="Ir al día anterior"
-              title="Día anterior"
-              onClick={handlePrevDay}
-              className="px-1.5 py-0.5 min-h-7 rounded-md text-xs font-semibold text-slate-700 hover:bg-white hover:text-slate-900 transition-colors flex items-center justify-center"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
+          {showDateControls ? (
+            <div className="inline-flex shrink-0 items-center rounded-lg border border-[var(--border-control)] bg-slate-50 p-0.5 gap-0.5">
+              <button
+                id="btn-schedule-prev"
+                type="button"
+                aria-label="Ir al día anterior"
+                title="Día anterior"
+                onClick={handlePrevDay}
+                className="px-1.5 py-0.5 min-h-7 rounded-md text-xs font-semibold text-slate-700 hover:bg-white hover:text-slate-900 transition-colors motion-reduce:transition-none flex items-center justify-center"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
 
-            <span className="w-20 shrink-0 px-1.5 text-center text-xs font-bold text-slate-800 capitalize whitespace-nowrap">
-              {format(selectedDate, "EEEE", { locale: es })}
-            </span>
+              <span className="w-20 shrink-0 px-1.5 text-center text-xs font-bold text-slate-800 capitalize whitespace-nowrap">
+                {format(selectedDate, "EEEE", { locale: es })}
+              </span>
 
-            <CalendarDateInput
-              id="input-goto-date"
-              aria-label="Seleccionar fecha para ver el horario"
-              title="Ir a fecha"
-              min="2020-01-01"
-              max="2035-12-31"
-              value={dateStr}
-              onValueChange={(dateValue) => {
-                const rawVal = dateValue;
-                if (rawVal) {
-                  const { correctedIso, wasAdjusted, message } = clampAndFixCalendarDate(rawVal);
-                  const targetVal = correctedIso || rawVal;
-                  const validation = validateStrictCalendarDate(targetVal, 2020, 2035);
-                  if (validation.isValid && validation.date) {
-                    setDateErrorMessage(null);
-                    updateSelectedDate(validation.date);
-                    if (wasAdjusted && message) {
-                      setToastMessage({
-                        text: 'Fecha ajustada automáticamente',
-                        sub: message
-                      });
+              <CalendarDateInput
+                id="input-goto-date"
+                aria-label="Seleccionar fecha para ver el horario"
+                title="Ir a fecha"
+                min="2020-01-01"
+                max="2035-12-31"
+                value={dateStr}
+                onValueChange={(dateValue) => {
+                  const rawVal = dateValue;
+                  if (rawVal) {
+                    const { correctedIso, wasAdjusted, message } = clampAndFixCalendarDate(rawVal);
+                    const targetVal = correctedIso || rawVal;
+                    const validation = validateStrictCalendarDate(targetVal, 2020, 2035);
+                    if (validation.isValid && validation.date) {
+                      setDateErrorMessage(null);
+                      updateSelectedDate(validation.date);
+                      if (wasAdjusted && message) {
+                        setToastMessage({
+                          text: 'Fecha ajustada automáticamente',
+                          sub: message
+                        });
+                      }
+                    } else {
+                      setDateErrorMessage(validation.error || 'Fecha no válida.');
+                      setTimeout(() => setDateErrorMessage(null), 6000);
                     }
-                  } else {
-                    setDateErrorMessage(validation.error || 'Fecha no válida.');
-                    setTimeout(() => setDateErrorMessage(null), 6000);
                   }
-                }
-              }}
-              style={{ minWidth: '7.4rem', width: '7.6rem', paddingRight: '2rem' }}
-              className="min-w-0 px-1.5 py-0.5 text-xs text-slate-800 font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white border border-slate-200/80 rounded-md cursor-pointer min-h-7"
-            />
+                }}
+                style={{ minWidth: '7.4rem', width: '7.6rem', paddingRight: '2rem' }}
+                className="min-w-0 px-1.5 py-0.5 text-xs text-slate-800 font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-700 bg-white border border-[var(--border-control)] rounded-md cursor-pointer min-h-7"
+              />
 
-            <button
-              id="btn-schedule-today"
-              type="button"
-              aria-label="Ir a la fecha de hoy"
-              onClick={handleToday}
-              className={`px-2 py-0.5 min-h-7 rounded-md text-xs font-bold transition-colors flex items-center justify-center ${
-                isToday
-                  ? 'bg-[#059669] text-white border border-[#059669] shadow-2xs'
-                  : 'bg-white hover:bg-blue-50 text-blue-700 border border-blue-200'
-              }`}
-            >
-              Hoy
-            </button>
+              <button
+                id="btn-schedule-today"
+                type="button"
+                aria-label="Ir a la fecha de hoy"
+                onClick={handleToday}
+                className={`px-2 py-0.5 min-h-7 rounded-md text-xs font-bold transition-colors motion-reduce:transition-none flex items-center justify-center ${
+                  isToday
+                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-700 shadow-2xs'
+                    : 'bg-white hover:bg-blue-50 text-blue-700 border border-[var(--border-control)]'
+                }`}
+              >
+                Hoy
+              </button>
 
-            <button
-              id="btn-schedule-next"
-              type="button"
-              aria-label="Ir al día siguiente"
-              title="Día siguiente"
-              onClick={handleNextDay}
-              className="px-1.5 py-0.5 min-h-7 rounded-md text-xs font-semibold text-slate-700 hover:bg-white hover:text-slate-900 transition-colors flex items-center justify-center"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              <button
+                id="btn-schedule-next"
+                type="button"
+                aria-label="Ir al día siguiente"
+                title="Día siguiente"
+                onClick={handleNextDay}
+                className="px-1.5 py-0.5 min-h-7 rounded-md text-xs font-semibold text-slate-700 hover:bg-white hover:text-slate-900 transition-colors motion-reduce:transition-none flex items-center justify-center"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <span className="px-2 py-0.5 min-h-7 inline-flex items-center rounded-md border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 capitalize whitespace-nowrap">
+              {format(selectedDate, "EEEE dd/MM", { locale: es })}
+            </span>
+          )}
 
           {holidayInfo && (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1">
@@ -1186,10 +1312,10 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
               type="button"
               aria-pressed={selectedComparisonSpaces === null}
               onClick={handleResetComparisonSpaces}
-              className={`min-h-7 rounded-md border px-2 text-xs font-semibold transition ${
+              className={`min-h-7 rounded-md border px-2 text-xs font-semibold transition motion-reduce:transition-none ${
                 selectedComparisonSpaces === null
                   ? 'border-slate-800 bg-slate-800 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border-[var(--border-control)] bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               Todas ({availableScheduleSpaces.length})
@@ -1199,7 +1325,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
               <button
                 type="button"
                 onClick={handleShowAllComparisonSpaces}
-                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition"
+                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-[var(--border-control)] bg-blue-50 px-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition motion-reduce:transition-none"
                 title="Algunos espacios activos están ocultos por un filtro. Haz clic para ver todos."
               >
                 <span>{activeSpaces.length}/{availableScheduleSpaces.length} visibles · Ver todas</span>
@@ -1209,7 +1335,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
           {hasActiveGlobalFilters && (
             <div className="flex items-center space-x-1 text-xs text-blue-800 bg-blue-50 px-2 py-0.5 min-h-7 rounded-md border border-blue-200">
-              <Filter className="w-3 h-3 text-blue-600 shrink-0" />
+              <Filter className="w-3 h-3 text-blue-700 shrink-0" />
               <span>
                 Filtrado ({dayReservations.length}/{allReservationsForToday.length})
               </span>
@@ -1231,7 +1357,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 ml-auto">
           {upcomingImportant3Days.length > 0 && (
             <details className="relative">
-              <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900 hover:bg-amber-100 list-none transition-colors">
+              <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900 hover:bg-amber-100 list-none transition-colors motion-reduce:transition-none">
                 <Star className="h-3 w-3 fill-amber-500 text-amber-700 shrink-0" />
                 <span>Importantes</span>
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-200 px-1 text-[10px] font-extrabold text-amber-950">
@@ -1259,11 +1385,11 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => onSelectReservation(item)}
-                        className="w-full text-left py-1.5 px-1.5 rounded-lg hover:bg-amber-50/80 transition flex items-start justify-between gap-2"
+                        className="w-full text-left py-1.5 px-1.5 rounded-lg hover:bg-amber-50/80 transition motion-reduce:transition-none flex items-start justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 truncate">{itemTitle}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{formatDisplayTitle(item.espacio)}</div>
+                          <div className="text-[10px] text-slate-600 truncate">{formatDisplayTitle(item.espacio)}</div>
                         </div>
                         <span className="font-mono text-[10px] font-bold text-amber-900 whitespace-nowrap shrink-0">
                           {item.fecha.slice(5).split('-').reverse().join('/')} {item.horaInicio}
@@ -1275,7 +1401,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenPrintModal}
-                  className="w-full px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center justify-center space-x-1.5 cursor-pointer"
+                  className="w-full px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold shadow-2xs transition motion-reduce:transition-none flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Imprimir Planilla Diaria</span>
@@ -1284,44 +1410,46 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             </details>
           )}
 
-          {/* Quick Filter in Daily Timeline */}
-          <div className="relative flex items-center">
-            <label htmlFor="input-daily-search" className="sr-only">
-              Buscar actividades en este día
-            </label>
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="input-daily-search"
-              type="text"
-              aria-label="Buscar actividades en este día"
-              placeholder="Buscar en este día..."
-              value={searchQuery}
-              onChange={(e) => handleDailySearchChange(e.target.value)}
-              className="pl-7 pr-6 py-0.5 min-h-7 text-xs bg-white hover:bg-slate-50 focus:bg-white border border-slate-200 rounded-md text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 w-32 sm:w-36 transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Limpiar búsqueda del día"
-                onClick={handleClearAllFilters}
-                className="absolute right-1 text-slate-400 hover:text-slate-600 p-0.5 rounded-full hover:bg-slate-200 cursor-pointer flex items-center justify-center"
-                title="Borrar búsqueda"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+          {/* Quick Filter in Daily Timeline (only when standalone search input is enabled) */}
+          {showSearchInput && (
+            <div className="relative flex items-center">
+              <label htmlFor="input-daily-search" className="sr-only">
+                Buscar actividades en este día
+              </label>
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="input-daily-search"
+                type="text"
+                aria-label="Buscar actividades en este día"
+                placeholder="Buscar en este día..."
+                value={searchQuery}
+                onChange={(e) => handleDailySearchChange(e.target.value)}
+                className="pl-7 pr-6 py-0.5 min-h-7 text-xs bg-white hover:bg-slate-50 focus:bg-white border border-[var(--border-control)] rounded-md text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-700 w-32 sm:w-36 transition-colors motion-reduce:transition-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda del día"
+                  onClick={handleClearAllFilters}
+                  className="absolute right-1 text-slate-600 hover:text-slate-900 p-0.5 rounded-full hover:bg-slate-200 cursor-pointer flex items-center justify-center"
+                  title="Borrar búsqueda"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
 
           <details className="min-w-0 relative">
-            <summary className="inline-flex min-h-7 items-center gap-1 cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 list-none">
+            <summary className="inline-flex min-h-7 items-center gap-1 cursor-pointer rounded-md border border-[var(--border-control)] bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 list-none">
               Espacios a comparar: <span className="font-mono tabular-nums font-bold">{activeSpaces.length}/{availableScheduleSpaces.length}</span>
             </summary>
             <div className="mt-1.5 space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:absolute sm:right-0 sm:z-40 sm:w-[460px]">
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={handleResetComparisonSpaces} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50">Todos</button>
-                <button type="button" onClick={handleClearComparisonSpaces} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">Limpiar selección</button>
-                <label className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">Grupo
-                  <select aria-label="Seleccionar grupo de espacios" value="" onChange={event => { if (event.target.value) changeComparisonSpaces(availableScheduleSpaces.filter(space => space.category === event.target.value).map(space => space.name)); }} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"><option value="">Elegir categoría</option>{[...new Set(availableScheduleSpaces.map(space => space.category))].map(category => <option key={category} value={category}>{category}</option>)}</select>
+                <button type="button" onClick={handleResetComparisonSpaces} className="min-h-9 rounded-lg border border-[var(--border-control)] px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50">Todos</button>
+                <button type="button" onClick={handleClearComparisonSpaces} className="min-h-9 rounded-lg border border-[var(--border-control)] px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">Limpiar selección</button>
+                <label className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700">Grupo
+                  <select aria-label="Seleccionar grupo de espacios" value="" onChange={event => { if (event.target.value) changeComparisonSpaces(availableScheduleSpaces.filter(space => space.category === event.target.value).map(space => space.name)); }} className="min-h-9 rounded-lg border border-[var(--border-control)] bg-white px-2.5 text-xs"><option value="">Elegir categoría</option>{[...new Set(availableScheduleSpaces.map(space => space.category))].map(category => <option key={category} value={category}>{category}</option>)}</select>
                 </label>
               </div>
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 max-h-60 overflow-y-auto">{availableScheduleSpaces.map(space => <label key={space.id} className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer">
@@ -1332,7 +1460,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                 <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: space.color }} />
                 <span className="truncate">{formatDisplayTitle(space.name)}</span>
               </label>)}</div>
-              <p className="text-xs text-slate-500">La selección cambia las columnas visibles. Se siguen aplicando los filtros de la agenda.</p>
+              <p className="text-xs text-slate-600">La selección cambia las columnas visibles. Se siguen aplicando los filtros de la agenda.</p>
             </div>
           </details>
 
@@ -1342,7 +1470,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             aria-label={isCompact ? 'Ampliar columnas' : 'Compactar columnas'}
             title={isCompact ? 'Ampliar columnas' : 'Compactar columnas'}
             onClick={handleToggleCompact}
-            className="min-h-7 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="min-h-7 rounded-md border border-[var(--border-control)] bg-white px-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
           >
             {isCompact ? 'Ampliar' : 'Compactar'}
           </button>
@@ -1390,7 +1518,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             type="button"
             id="btn-clear-daily-filters"
             onClick={handleClearAllFilters}
-            className="px-3 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-700 border border-blue-300 rounded-xl text-xs font-bold transition flex items-center space-x-1 cursor-pointer shadow-2xs"
+            className="px-3 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-700 border border-[var(--border-control)] rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer shadow-2xs"
           >
             <RotateCcw className="w-3 h-3 text-blue-600" />
             <span>Limpiar filtros</span>
@@ -1401,74 +1529,55 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       {/* Differentiated Empty State Banner when no reservations match */}
       {dayReservations.length === 0 && (
         allReservationsForToday.length > 0 ? (
-          <div
+          <EmptyState
             id="banner-no-matches-filtered"
-            className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 text-amber-950 animate-fadeIn"
-          >
-            <div className="flex items-center space-x-3 text-left">
-              <div className="w-9 h-9 rounded-xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
-                <Search className="w-5 h-5 text-amber-800" />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-amber-950">
-                  Sin coincidencias con los filtros activos para este día
-                </div>
-                <p className="text-xs text-amber-800 mt-0.5">
-                  Hay <strong>{formatActivitiesCount(allReservationsForToday.length)} programadas</strong> en esta fecha ({format(selectedDate, 'dd-MM-yyyy')}) que están ocultas por el filtro actual ({activeFilterDescriptions.join(', ')}).
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              id="btn-recover-filtered-reservations"
-              onClick={handleClearAllFilters}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold text-xs transition shadow-xs flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Limpiar filtros (Recuperar {formatActivitiesCount(allReservationsForToday.length)})</span>
-            </button>
-          </div>
+            compact
+            variant="filtered"
+            icon={<Search className="w-5 h-5" />}
+            title="Sin coincidencias con los filtros activos para este día"
+            description={
+              <>
+                Hay <strong>{formatActivitiesCount(allReservationsForToday.length)} programadas</strong> en esta fecha ({format(selectedDate, 'dd-MM-yyyy')}) que están ocultas por el filtro actual ({activeFilterDescriptions.join(', ')}).
+              </>
+            }
+            action={{
+              id: 'btn-recover-filtered-reservations',
+              label: `Limpiar filtros (Recuperar ${formatActivitiesCount(allReservationsForToday.length)})`,
+              icon: <RotateCcw className="w-3.5 h-3.5" />,
+              onClick: handleClearAllFilters,
+            }}
+          />
         ) : (
-          <div
+          <EmptyState
             id="banner-no-reservations-today"
-            className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center text-slate-600 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs"
-          >
-            <div className="flex items-center space-x-3 text-left">
-              <div className="w-9 h-9 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center shrink-0">
-                <CalendarIcon className="w-5 h-5 text-slate-500" />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-slate-800">
-                  Sin reservas programadas para este día
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  No se registran actividades agendadas en ningún espacio para el {format(selectedDate, 'EEEE, dd-MM-yyyy', { locale: es })}.
-                </p>
-              </div>
-            </div>
-            {isAgendaConfirmed && (
-              <button
-                type="button"
-                onClick={() => handleGuardedNewReservationWithSlot(activeSpaces[0]?.name || 'AUDITORIO', dateStr, '10:00', '11:00')}
-                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs transition shadow-2xs flex items-center space-x-1.5 cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Agendar Reserva</span>
-              </button>
-            )}
-          </div>
+            compact
+            variant="neutral"
+            icon={<CalendarIcon className="w-5 h-5" />}
+            title="Sin reservas programadas para este día"
+            description={`No se registran actividades agendadas en ningún espacio para el ${format(selectedDate, 'EEEE, dd-MM-yyyy', { locale: es })}.`}
+            action={
+              isAgendaConfirmed
+                ? {
+                    label: 'Agendar Reserva',
+                    icon: <Plus className="w-3.5 h-3.5" />,
+                    onClick: () => handleGuardedNewReservationWithSlot(activeSpaces[0]?.name || 'AUDITORIO', dateStr, '10:00', '11:00'),
+                  }
+                : undefined
+            }
+          />
         )
       )}
 
       {/* Invalid date feedback alert if triggered */}
       {dateErrorMessage && (
-        <div className="px-3 py-1.5 bg-rose-50 border border-rose-300 rounded-lg text-xs text-rose-900 flex items-center justify-between shadow-xs animate-fadeIn">
+        <div role="alert" className="px-3 py-1.5 bg-rose-50 border border-rose-300 rounded-lg text-xs text-rose-900 flex items-center justify-between shadow-xs animate-fadeIn motion-reduce:animate-none">
           <div className="flex items-center space-x-2">
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
             <span className="font-semibold">{dateErrorMessage}</span>
           </div>
           <button
             type="button"
+            aria-label="Cerrar error de fecha"
             onClick={() => setDateErrorMessage(null)}
             className="text-rose-700 hover:text-rose-950 font-bold text-sm ml-2"
           >
@@ -1484,7 +1593,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
           onScroll={() => {
             hoverPreviewRef.current?.clear();
           }}
-          className="overflow-x-auto overflow-y-auto min-h-0 h-[78dvh] scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100"
+          className="overflow-x-auto overflow-y-auto min-h-[320px] h-[min(78dvh,calc(100dvh-14rem))] scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100"
         >
           <div className="relative" style={{ minWidth: `${gridMinWidth}px` }}>
             {/* STICKY HEADER ROW: "HORA" + All Space Columns */}
@@ -1551,7 +1660,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                             e.stopPropagation();
                             handleMoveSpace(idx, idx - 1);
                           }}
-                          className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-blue-100/80 transition cursor-pointer active:scale-90 shrink-0"
+                          className="p-1 rounded-md text-slate-600 hover:text-blue-700 hover:bg-blue-100/80 transition motion-reduce:transition-none cursor-pointer active:scale-90 shrink-0"
                           title={`Mover "${space.name}" a la izquierda`}
                           aria-label={`Mover "${space.name}" a la izquierda`}
                         >
@@ -1564,7 +1673,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                       {/* Título de espacio completo - Adaptado con salto de línea natural y sin truncar */}
                       <div className="flex items-center justify-center gap-1 min-w-0 flex-1 px-1">
                         {allowSpaceReorder && (
-                          <GripVertical className="w-3.5 h-3.5 text-slate-400 group-hover/header:text-blue-600 transition shrink-0 cursor-grab active:cursor-grabbing" />
+                          <GripVertical className="w-3.5 h-3.5 text-slate-500 group-hover/header:text-blue-700 transition motion-reduce:transition-none shrink-0 cursor-grab active:cursor-grabbing" />
                         )}
                         <span
                           className="h-2 w-2 rounded-full shrink-0"
@@ -1584,7 +1693,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                             e.stopPropagation();
                             handleMoveSpace(idx, idx + 1);
                           }}
-                          className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-blue-100/80 transition cursor-pointer active:scale-90 shrink-0"
+                          className="p-1 rounded-md text-slate-600 hover:text-blue-700 hover:bg-blue-100/80 transition motion-reduce:transition-none cursor-pointer active:scale-90 shrink-0"
                           title={`Mover "${space.name}" a la derecha`}
                           aria-label={`Mover "${space.name}" a la derecha`}
                         >
@@ -1616,7 +1725,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                     <div
                       key={h}
                       style={{ top: `${topPx}px`, height: `${HOUR_HEIGHT}px` }}
-                      className="absolute left-0 right-0 border-b border-slate-200 flex items-start justify-center pt-1.5 text-[10px] sm:text-[10.5px] font-semibold font-mono text-slate-500"
+                      className="absolute left-0 right-0 border-b border-slate-200 flex items-start justify-center pt-1.5 text-[10px] sm:text-[10.5px] font-semibold font-mono text-slate-600"
                     >
                       {hourLabel}
                     </div>
@@ -1685,6 +1794,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                       draggedReservationId={draggedReservation?.id ?? null}
                       focusedReservationId={focusedReservationId}
                       movingReservationId={movingReservationId}
+                      recentlyMovedReservationId={recentlyMovedId}
                       conflictIdsToday={conflictIdsToday}
                       canDragReservation={Boolean(onUpdateReservation)}
                       pendingFocusRef={pendingFocus}
@@ -1741,7 +1851,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2 text-slate-500 font-mono text-[10px]">
+          <div className="flex items-center space-x-2 text-slate-600 font-mono text-[10px]">
             <span>Total: <strong>{dayReservations.length}</strong> {dayReservations.length === 1 ? 'actividad' : 'actividades'} en <strong>{activeSpaces.length}</strong> {activeSpaces.length === 1 ? 'espacio' : 'espacios'}</span>
           </div>
         </div>

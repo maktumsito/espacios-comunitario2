@@ -51,27 +51,27 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
   const draftNotice = useDraftNotice(hasDraft && draftData ? `${draftData.contextKey}:${draftData.savedAt}` : null);
   return (
     <>
-      {/* Autosave Draft Recovery Card */}
+      {/* Autosave Draft Recovery Card (Informational Blue) */}
       {hasDraft && draftData && draftNotice.visible && (
         <div
           id="autosave-recovery-banner"
           onClickCapture={draftNotice.onInteract}
           onFocusCapture={draftNotice.onInteract}
-          className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 space-y-3 shadow-xs animate-fadeIn"
+          className="p-4 rounded-2xl bg-blue-50 border-2 border-blue-300 text-blue-950 space-y-3 shadow-xs animate-fadeIn motion-reduce:animate-none"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start space-x-3">
-              <div className="p-2 bg-amber-200 rounded-xl text-amber-900 mt-0.5 shrink-0">
-                <History className="w-5 h-5 text-amber-800" />
+              <div className="p-2 bg-blue-100 border border-blue-200 rounded-xl text-blue-800 mt-0.5 shrink-0">
+                <History className="w-5 h-5 text-blue-700" aria-hidden="true" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-xs font-bold text-amber-950 flex items-center gap-2">
+                <h4 className="text-xs font-bold text-blue-950 flex flex-wrap items-center gap-2">
                   <span>Borrador guardado automáticamente</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-200 text-amber-900 font-extrabold border border-amber-300">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-900 font-extrabold border border-blue-300">
                     {draftTimeAgo}
                   </span>
                 </h4>
-                <p className="text-xs text-amber-900 leading-relaxed">
+                <p className="text-xs text-blue-900 leading-relaxed">
                   Se detectó progreso no guardado de una sesión previa
                   {draftData.formData?.responsable ? (
                     <> para <strong>{formatDisplayTitle(draftData.formData.responsable)}</strong> ({formatDisplayTitle(draftData.formData.tipoActividad || 'Actividad')})</>
@@ -83,12 +83,12 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-end space-x-2 pt-1 border-t border-amber-200/80">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1.5 border-t border-blue-200/80">
             <button
               type="button"
               id="btn-discard-draft"
               onClick={discardDraft}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-800 hover:text-amber-950 hover:bg-amber-100 transition cursor-pointer"
+              className="min-h-11 px-3 py-2 rounded-xl text-xs font-semibold text-blue-900 hover:text-blue-950 hover:bg-blue-100 border border-transparent hover:border-blue-200 transition motion-reduce:transition-none cursor-pointer"
             >
               Descartar borrador
             </button>
@@ -96,9 +96,9 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
               type="button"
               id="btn-restore-draft"
               onClick={restoreDraft}
-              className="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
+              className="min-h-11 px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition motion-reduce:transition-none flex items-center space-x-1.5 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Restaurar mi progreso</span>
             </button>
           </div>
@@ -106,7 +106,7 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
       )}
 
       {hasDraft && draftData && !draftNotice.visible && (
-        <button type="button" onClick={draftNotice.reveal} className="text-xs font-semibold text-slate-600 underline">Recuperar borrador</button>
+        <button type="button" onClick={draftNotice.reveal} className="min-h-11 px-2 text-xs font-semibold text-blue-700 hover:text-blue-900 underline cursor-pointer">Recuperar borrador</button>
       )}
 
       {/* Read-Only Notice for Non-Admin/Non-Coordinator users */}
@@ -145,10 +145,10 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
       {/* Concurrency Conflict Warning (Hallazgo 3) */}
       {seriesConcurrencyDetected && <div role="alert" className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950"><strong>La serie cambió durante la edición.</strong><p className="text-xs mt-1">Tus fechas, horarios y metadatos locales se conservaron. Cierra y vuelve a abrir la edición para revisar la versión actual antes de guardar.</p></div>}
       {concurrencyConflict && (
-        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 space-y-3 shadow-xs animate-fadeIn">
+        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 space-y-3 shadow-xs animate-fadeIn motion-reduce:animate-none">
           <div className="flex items-start space-x-3">
             <div className="p-2 bg-amber-200 rounded-xl text-amber-900 mt-0.5 shrink-0">
-              <AlertTriangle className="w-5 h-5 text-amber-800" />
+              <AlertTriangle className="w-5 h-5 text-amber-800" aria-hidden="true" />
             </div>
             <div className="space-y-1 flex-1">
               <h4 className="text-sm font-bold text-amber-950 flex items-center space-x-2">
@@ -169,7 +169,7 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
                     id="btn-concurrency-reload"
                     aria-label="Recargar datos actualizados de la reserva"
                     onClick={onReloadConcurrency}
-                    className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer"
+                    className="min-h-11 px-3.5 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold transition motion-reduce:transition-none shadow-xs cursor-pointer"
                   >
                     Recargar datos actualizados
                   </button>
@@ -179,7 +179,7 @@ export const ReservationModalAlerts: React.FC<ReservationModalAlertsProps> = Rea
                   id="btn-concurrency-dismiss"
                   aria-label="Mantener cambios y descartar aviso de concurrencia"
                   onClick={onDismissConcurrency}
-                  className="px-3 py-1.5 bg-white border border-amber-300 text-amber-950 hover:bg-amber-100/50 rounded-lg text-xs font-bold transition cursor-pointer"
+                  className="min-h-11 px-3.5 py-2 bg-white border border-amber-400 text-amber-950 hover:bg-amber-100/60 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer"
                 >
                   Mantener mis cambios y descartar aviso
                 </button>

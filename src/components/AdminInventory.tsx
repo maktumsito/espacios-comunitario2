@@ -13,6 +13,7 @@ import {
 } from '../firebase/gateway';
 import { getDb } from '../firebase/config';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { EmptyState } from './common/EmptyState';
 import { invalidateSwrCache, readSwrCache, writeSwrCache } from '../utils/clientCacheRegistry';
 
 const INVENTORY_SWR_TTL_MS = 30_000;
@@ -26,9 +27,9 @@ function articlesCacheKey(location: { id: string; generation: string }) {
 type Location = { id: string; name: string; generation: string };
 type Article = { id: string; name: string; quantity: number; minimumQuantity: number | null };
 
-const field = 'min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3';
-const button = 'min-h-11 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white disabled:opacity-50';
-const secondary = 'min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 disabled:opacity-50';
+const field = 'min-h-11 min-w-0 rounded-lg border border-[var(--border-control)] bg-white px-3 text-slate-900 placeholder-slate-500';
+const button = 'min-h-11 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 text-sm font-semibold text-white disabled:opacity-50 transition motion-reduce:transition-none cursor-pointer';
+const secondary = 'min-h-11 rounded-lg border border-[var(--border-control)] bg-white hover:bg-slate-50 px-3 text-sm font-semibold text-slate-700 disabled:opacity-50 transition motion-reduce:transition-none cursor-pointer';
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'No se pudo completar la operación. Vuelve a intentar.';
@@ -238,7 +239,7 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
       <div className="flex flex-wrap gap-2">
         <button type="button" className={secondary} disabled={reading || saving || locked} onClick={reload}>Actualizar listado</button>
         <button type="button" disabled={reading || saving || locked || !items}
-          className="min-h-11 rounded-lg border border-rose-200 px-3 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+          className="min-h-11 rounded-lg border border-rose-300 bg-white px-3 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 transition motion-reduce:transition-none cursor-pointer"
           onClick={() => setConfirmRemoval(true)}>Eliminar lugar</button>
       </div>
     </div>
@@ -269,8 +270,14 @@ function InventoryArticles({ location, locked, saving, setSaving, onRemove }: {
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
     {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
     {reading && <p role="status" className="text-sm text-slate-600">Cargando artículos…</p>}
-    {!reading && revalidating && items && <p role="status" className="text-xs text-slate-500">Actualizando listado…</p>}
-    {items?.length === 0 && !reading && <p className="text-sm text-slate-600">Este lugar todavía no tiene artículos.</p>}
+    {!reading && revalidating && items && <p role="status" className="text-xs text-slate-600">Actualizando listado…</p>}
+    {items?.length === 0 && !reading && (
+      <EmptyState
+        compact
+        title="Este lugar todavía no tiene artículos"
+        description="Completa el formulario superior para registrar el primer artículo de este espacio."
+      />
+    )}
     {Boolean(items?.length) && <table className="w-full table-fixed border-collapse text-left text-sm">
       <thead className="bg-slate-50 text-slate-700"><tr>
         <th scope="col" className="p-2">Artículo</th>
@@ -439,7 +446,7 @@ export function AdminInventory() {
     }
   }
 
-  return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+  return <section className="soft-card space-y-4 rounded-2xl border-slate-200 bg-white p-4 sm:p-6">
     <h2 className="font-bold text-slate-900">Inventario</h2>
     <form onSubmit={createLocation}>
       <fieldset disabled={reading || saving || articleSaving || !locations} className="grid max-w-xl gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
@@ -451,7 +458,7 @@ export function AdminInventory() {
       </fieldset>
     </form>
     {reading && <p role="status" className="text-sm text-slate-600">Cargando lugares…</p>}
-    {!reading && revalidating && locations && <p role="status" className="text-xs text-slate-500">Actualizando lugares…</p>}
+    {!reading && revalidating && locations && <p role="status" className="text-xs text-slate-600">Actualizando lugares…</p>}
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
     {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
     {!locations && !reading && <button type="button" className={secondary} onClick={() => {
@@ -459,7 +466,13 @@ export function AdminInventory() {
       setReading(true);
       setRevision(value => value + 1);
     }}>Volver a cargar lugares</button>}
-    {locations?.length === 0 && <p className="text-sm text-slate-600">Crea un lugar para empezar a registrar sus artículos.</p>}
+    {locations?.length === 0 && (
+      <EmptyState
+        compact
+        title="Sin lugares de inventario"
+        description="Crea un lugar para empezar a registrar sus artículos."
+      />
+    )}
     {location && <label className="grid max-w-xl gap-1 text-sm font-medium text-slate-700">Lugar de inventario
       <select className={field} disabled={saving || articleSaving} value={location.id} onChange={event => setSelected(event.target.value)}>
         {locations?.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}

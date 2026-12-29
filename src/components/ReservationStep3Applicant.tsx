@@ -61,7 +61,7 @@ export const ReservationStep3Applicant: React.FC<ReservationStep3ApplicantProps>
   if (isWizardMode && wizardStep !== 3) return null;
 
   return (
-    <div id="reservation-step-3-container" className="space-y-4">
+    <div id="reservation-step-3-container" className="scroll-mt-14 space-y-4">
       <ReservationSectionHeader title="3. Solicitante" description="Indica quién solicita el espacio y cuántas personas asistirán." icon={<User className="h-4 w-4" />} />
 
       <ApplicantContactSection

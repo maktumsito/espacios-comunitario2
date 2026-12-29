@@ -26,21 +26,43 @@
   font-family: var(--font-sans);
   color-scheme: light;
 
-  /* Soft Institucional Unified Design System Tokens */
+  /* Soft Institucional Unified Design System Tokens (WCAG 2.1 AA) */
   --bg-main: #F4F6FA;
+  --bg-canvas: #F4F6FA;
   --surface-card: #FFFFFF;
-  --surface-subtle: #EEF2F7;
+  --surface-subtle: #F1F5F9;
   --surface-hover: #F8FAFC;
   --border-subtle: #E2E8F0;
-  --border-card: #E3E8F0;
+  --border-card: #E2E8F0;
+  --border-control: #64748B;
+  --border-control-hover: #475569;
   --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --text-muted: #64748B;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --brand-primary: #1D4ED8;
+  --brand-primary-hover: #1E40AF;
+  --brand-primary-soft: #EFF6FF;
+  --brand-primary-text: #1E3A8A;
+  --focus-ring: #1D4ED8;
   --color-primary-brand: #2563EB;
   --color-primary-light: #EFF6FF;
-  --color-accent-amber: #D97706;
-  --color-accent-emerald: #059669;
+  --color-accent-amber: #B45309;
+  --color-accent-emerald: #047857;
   --color-accent-rose: #E11D48;
+
+  /* Semantic Status Tokens */
+  --status-success-bg: #ECFDF5;
+  --status-success-text: #065F46;
+  --status-success-border: #6EE7B7;
+  --status-warning-bg: #FFFBEB;
+  --status-warning-text: #92400E;
+  --status-warning-border: #FCD34D;
+  --status-danger-bg: #FFF1F2;
+  --status-danger-text: #9F1239;
+  --status-danger-border: #FDA4AF;
+  --status-info-bg: #EFF6FF;
+  --status-info-text: #1E40AF;
+  --status-info-border: #93C5FD;
 
   /* Free-Space & Occupancy Semantic Tokens */
   --avail-free-bg: #ECFDF5;
@@ -113,7 +135,7 @@ body {
 }
 
 /* Base minimum text readability guard: elevate tiny microcopy to legible threshold */
-.text-\[8px\], .text-\[9px\], .text-\[9\.5px\] {
+.text-\[7\.5px\], .text-\[8px\], .text-\[9px\], .text-\[9\.5px\] {
   font-size: 0.6875rem !important; /* ~11px */
   line-height: 1rem !important;
 }
@@ -274,22 +296,42 @@ body {
 }
 
 /* Shared controls for the operational layout. Preserve visible keyboard focus. */
-button:not(:disabled), summary, select { cursor: pointer; }
-button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visible {
-  outline: 2px solid #1d4ed8;
-  outline-offset: 3px;
+button:not(:disabled), summary, select, [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .reservation-form :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   font-size: 1rem;
 }
 .reservation-form .text-xs { font-size: 0.875rem; line-height: 1.25rem; }
 #reservation-filters :is(input, select) { font-size: 1rem; }
+/* WCAG 1.4.11: ensure >= 3.0:1 resting & hover border contrast on interactive controls */
+:is(.agenda-controls, .reservation-form, #reservation-filters, [data-modal-layer], main) :is(input, select, textarea, button).border-slate-300 {
+  border-color: var(--border-control);
+}
+:is(.agenda-controls, .reservation-form, #reservation-filters, [data-modal-layer], main) :is(input, select, textarea, button).border-slate-300:hover:not(:disabled) {
+  border-color: var(--border-control-hover);
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .animate-pulse,
+  .animate-ping,
+  .animate-subtle-pulse {
+    animation: none !important;
+    transform: none !important;
   }
 }
 /* Dense desktop toolbars keep comfortable hit areas on touch screens. */

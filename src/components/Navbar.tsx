@@ -234,7 +234,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         onMouseEnter={() => prefetchTarget(view)}
         onFocus={() => prefetchTarget(view)}
         aria-current={active ? "page" : undefined}
-        className={`flex w-full min-h-12 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-left transition-colors ${active ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
+        className={`flex w-full min-h-12 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-left transition-colors motion-reduce:transition-none ${active ? "bg-blue-50 text-blue-800" : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"}`}
       >
         <Icon className="h-5 w-5 shrink-0" />
         <span className="flex-1">{label}</span>
@@ -271,7 +271,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
     <div className="divide-y divide-slate-100">
       {(onOpenPrintModal || onOpenFilteredSchedule || onOpenGmailDispatch) && (
         <section aria-label="Documentos" className="py-2 first:pt-0">
-          <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Documentos</h3>
+          <h3 className="px-3 py-2 text-xs font-semibold text-slate-600">Documentos</h3>
           {toolButton("Generar planilla filtrada", onOpenFilteredSchedule, FileSpreadsheet, "navbar-btn-filtered-schedule", false, "FilteredScheduleModal")}
           {toolButton("Imprimir agenda diaria", onOpenPrintModal, Printer, undefined, false, "PrintScheduleModal")}
           {toolButton(
@@ -285,12 +285,12 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         </section>
       )}
       <section aria-label="Datos" className="py-2 first:pt-0">
-        <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Datos</h3>
+        <h3 className="px-3 py-2 text-xs font-semibold text-slate-600">Datos</h3>
         {toolButton("Importar, exportar y respaldos", onOpenImportExport, Database, undefined, false, "ImportExportModal")}
       </section>
       {isCoordinatorOrAdmin(currentUser) && (
         <section aria-label="Administración de datos" className="py-2">
-          <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Administración</h3>
+          <h3 className="px-3 py-2 text-xs font-semibold text-slate-600">Administración</h3>
           {toolButton(
             `Solicitudes de eliminación${pendingDeletionsCount ? ` (${pendingDeletionsCount})` : ""}`,
             onOpenPendingDeletions,
@@ -330,7 +330,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           <Building2 className="h-8 w-8 shrink-0 text-blue-700" />
           <div>
             <p className="font-bold text-slate-900">CCD Diaguitas</p>
-            <p className="text-xs text-slate-500">Espacios comunitarios</p>
+            <p className="text-xs text-slate-600">Espacios comunitarios</p>
           </div>
         </div>
         <nav aria-label="Navegación principal" className="space-y-1 px-3 py-4">
@@ -355,7 +355,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
             }
           >
             {isFirebaseSyncing ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
+              <RefreshCw className="h-4 w-4 animate-spin motion-reduce:animate-none" />
             ) : isFirebaseConnected ? (
               <Cloud className="h-4 w-4 text-emerald-700" />
             ) : (
@@ -407,7 +407,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 <span className="lg:hidden">CCD Diaguitas</span>
                 <span className="hidden lg:inline">{isSidebarHidden ? "CCD Diaguitas" : pageTitle}</span>
               </p>
-              <p className="hidden text-xs text-slate-500 sm:block lg:hidden">
+              <p className="hidden text-xs text-slate-600 sm:block lg:hidden">
                 Espacios comunitarios
               </p>
             </div>
@@ -426,7 +426,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                     onMouseEnter={() => prefetchTarget(view)}
                     onFocus={() => prefetchTarget(view)}
                     aria-current={active ? "page" : undefined}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${active ? "bg-blue-50/90 text-blue-700 ring-1 ring-blue-200/80 shadow-2xs" : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"}`}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all motion-reduce:transition-none ${active ? "bg-blue-50/90 text-blue-800 ring-1 ring-blue-300 shadow-2xs" : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"}`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span>{label}</span>
@@ -478,7 +478,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 <span className="hidden text-sm xl:inline">
                   Buscar reservas
                 </span>
-                <kbd className="hidden rounded border border-slate-200 px-1 text-xs text-slate-500 xl:inline">
+                <kbd className="hidden rounded border border-[var(--border-control)] px-1 text-xs text-slate-600 xl:inline">
                   Ctrl K
                 </kbd>
               </button>
@@ -501,7 +501,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               {isToolsMenuOpen && (
                 <div
                   id="navbar-tools-panel"
-                  className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                  className="absolute right-0 mt-2 w-80 rounded-xl border border-[var(--border-control)] bg-white p-2 shadow-lg"
                 >
                   {tools()}
                 </div>
@@ -539,17 +539,17 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 {isUserMenuOpen && (
                   <div
                     id="navbar-user-panel"
-                    className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                    className="absolute right-0 mt-2 w-64 rounded-xl border border-[var(--border-control)] bg-white p-2 shadow-lg"
                   >
                     <div className="border-b border-slate-100 p-3">
                       <p className="font-semibold">{currentUser.name}</p>
-                      <p className="text-sm text-slate-500">
+                      <p className="text-sm text-slate-600">
                         {currentUser.role}
                       </p>
                       <p className="mt-2 text-sm text-slate-600">
                         Cierre por inactividad en {sessionMinutesLeft} min
                       </p>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-slate-600">
                         El plazo se reinicia al mover el mouse, escribir o interactuar.
                       </p>
                       <button
@@ -636,7 +636,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                   onPrefetchNewReservation?.();
                   prefetchTarget("ReservationModal");
                 }}
-                className="ml-2 hidden min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 lg:inline-flex"
+                className="ml-2 hidden min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 transition-colors motion-reduce:transition-none lg:inline-flex"
               >
                 <Plus className="h-4 w-4" />
                 Nueva reserva
@@ -657,7 +657,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           onMouseEnter={() => prefetchTarget(lastAgenda.current)}
           onFocus={() => prefetchTarget(lastAgenda.current)}
           aria-current={isAgenda ? "page" : undefined}
-          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${isAgenda ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
+          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors motion-reduce:transition-none ${isAgenda ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
         >
           <Calendar className="h-5 w-5" />
           Agenda
@@ -669,7 +669,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           onMouseEnter={() => prefetchTarget("spaces")}
           onFocus={() => prefetchTarget("spaces")}
           aria-current={currentView === "spaces" ? "page" : undefined}
-          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${currentView === "spaces" ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
+          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors motion-reduce:transition-none ${currentView === "spaces" ? "bg-blue-50 text-blue-800" : "text-slate-600"}`}
         >
           <Building2 className="h-5 w-5" />
           Espacios
@@ -687,7 +687,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               onPrefetchNewReservation?.();
               prefetchTarget("ReservationModal");
             }}
-            className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-blue-700 text-[11px] font-bold text-white shadow-xs active:scale-[0.98] transition"
+            className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-[11px] font-bold text-white shadow-xs active:scale-[0.98] transition motion-reduce:transition-none motion-reduce:active:scale-100"
           >
             <Plus className="h-5 w-5" />
             Reservar
@@ -726,9 +726,23 @@ const NavbarComponent: React.FC<NavbarProps> = ({
             </div>
             <nav aria-label="Secciones">{navigation(true)}</nav>
             <div className="mt-3 border-t border-slate-200 pt-3">
-              <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Herramientas
               </p>
+              {onOpenQuickRequest && (
+                <button
+                  id="mobile-drawer-btn-quick-request"
+                  type="button"
+                  onClick={() => run(onOpenQuickRequest)}
+                  onMouseEnter={() => prefetchTarget("QuickRequestCreatorModal")}
+                  onFocus={() => prefetchTarget("QuickRequestCreatorModal")}
+                  aria-label="Crear reserva rápida pegando texto o correo con IA"
+                  className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-indigo-800 hover:bg-indigo-50 transition-colors motion-reduce:transition-none"
+                >
+                  <Sparkles className="h-4 w-4 shrink-0 text-indigo-700" aria-hidden="true" />
+                  <span>Pegar solicitud con Texto / IA</span>
+                </button>
+              )}
               {tools()}
             </div>
           </div>

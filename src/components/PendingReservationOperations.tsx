@@ -42,17 +42,17 @@ export function PendingReservationOperations({ user }: { user: AuthUser | null }
       setDiscarding(null);
     } finally { busyRef.current = false; setBusy(null); }
   };
-  return <>{visible.map(o => <div key={o.id} role="status" className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-sm">
-    <p>{o.reservations.length === 0 && o.deletedIds.length > 0 ? 'Eliminación pendiente:' : 'Guardado pendiente:'} {o.confirmedIds.length} de {o.reservations.length + o.deletedIds.length} reservas confirmadas.</p>
-    <button type="button" disabled={!!busy} onClick={() => resume(o)} className="mt-2 min-h-[44px] px-3 py-2 rounded-lg bg-amber-700 text-white disabled:opacity-50">
+  return <>{visible.map(o => <div key={o.id} role="status" className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-sm text-amber-950">
+    <p className="font-medium">{o.reservations.length === 0 && o.deletedIds.length > 0 ? 'Eliminación pendiente:' : 'Guardado pendiente:'} {o.confirmedIds.length} de {o.reservations.length + o.deletedIds.length} reservas confirmadas.</p>
+    <button type="button" disabled={!!busy} onClick={() => resume(o)} className="mt-2 min-h-[44px] px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold transition-colors motion-reduce:transition-none disabled:opacity-50">
       {o.reservations.length === 0 && o.deletedIds.length > 0
         ? busy === o.id ? 'Eliminando…' : 'Reanudar eliminación'
         : busy === o.id ? 'Guardando…' : 'Reanudar guardado'}
     </button>
-    <button type="button" disabled={!!busy} onClick={() => setDiscarding(o)} className="mt-2 ml-2 min-h-[44px] px-3 py-2 rounded-lg border border-amber-700 text-amber-900 disabled:opacity-50">
+    <button type="button" disabled={!!busy} onClick={() => setDiscarding(o)} className="mt-2 ml-2 min-h-[44px] px-3 py-2 rounded-lg border border-amber-700 bg-white text-amber-950 font-semibold hover:bg-amber-100 transition-colors motion-reduce:transition-none disabled:opacity-50">
       Descartar pendiente
     </button>
-  </div>)}{error && <p role="alert" className="text-rose-700">{error}</p>}
+  </div>)}{error && <p role="alert" className="mb-3 text-sm font-semibold text-rose-800">{error}</p>}
     <ConfirmationModal isOpen={!!discarding} title="Descartar guardado pendiente" variant="warning"
       message="Se quitará este intento de recuperación. Los cambios sin confirmar dejarán de estar disponibles para reintentar. Las reservas ya guardadas se conservan."
       confirmLabel="Descartar intento" onConfirm={discard} onCancel={() => setDiscarding(null)} isProcessing={!!busy} />

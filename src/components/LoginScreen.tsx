@@ -44,10 +44,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-100">
             <div>
               <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Lock className="w-4.5 h-4.5 text-blue-600" />
+                <Lock className="w-4.5 h-4.5 text-blue-700" aria-hidden="true" />
                 Acceso Autenticado
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-600 mt-0.5">
                 Selecciona tu nombre para iniciar sesión
               </p>
             </div>
@@ -56,9 +56,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <AccountSignIn onSuccess={onLoginSuccess} submitLabel="Ingresar" />
         </div>
 
-        <div className="mt-6 text-center text-xs text-slate-400">
+        <div className="mt-6 text-center text-xs text-slate-300 space-y-1">
           <p>© {new Date().getFullYear()} Sistema Comunitario de Gestión de Espacios</p>
-          <a href="/privacidad.html" className="underline underline-offset-2">
+          <a
+            href="/privacidad.html"
+            className="inline-flex min-h-11 items-center px-2 underline underline-offset-2 text-slate-200 hover:text-white rounded-md transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+          >
             Política de privacidad
           </a>
         </div>

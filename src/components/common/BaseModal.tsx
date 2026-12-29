@@ -54,8 +54,8 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   showCloseButton = true,
   containerClassName = '',
   bodyClassName = 'p-5 overflow-y-auto flex-1 text-slate-700',
-  headerClassName = 'px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/70 shrink-0',
-  footerClassName = 'px-5 py-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0'
+  headerClassName = 'px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/80 shrink-0',
+  footerClassName = 'px-5 py-3.5 bg-slate-50/80 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0'
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const generatedId = useId();
@@ -98,7 +98,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
           <header className={headerClassName}>
             <div className="flex items-center space-x-3 min-w-0">
               {icon && (
-                <div className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 shrink-0 shadow-2xs">
+                <div className="p-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 shrink-0 shadow-2xs">
                   {icon}
                 </div>
               )}
@@ -114,7 +114,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                 {subtitle && (
                   <p
                     id={descId}
-                    className="text-xs text-slate-500 truncate mt-0.5"
+                    className="text-xs text-slate-600 truncate mt-0.5"
                   >
                     {subtitle}
                   </p>
@@ -127,7 +127,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal"
-                className="min-w-[44px] min-h-[44px] p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 transition flex items-center justify-center cursor-pointer shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="min-w-[44px] min-h-[44px] p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition motion-reduce:transition-none flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
               >
                 <X className="w-5 h-5" />
               </button>

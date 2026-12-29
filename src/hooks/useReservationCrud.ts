@@ -98,7 +98,12 @@ export interface UseReservationCrudProps {
 }
 
 export interface UseReservationCrudReturn {
-  handleMoveReservation: (original: Reservation, target: Reservation, scope: RecurringMoveScope) => Promise<boolean>;
+  handleMoveReservation: (
+    original: Reservation,
+    target: Reservation,
+    scope: RecurringMoveScope,
+    options?: { suppressSuccessToast?: boolean }
+  ) => Promise<boolean>;
   handleCreateOrUpdate: (
     reserva: Reservation,
     generateSeries?: boolean,
@@ -1767,7 +1772,12 @@ export function useReservationCrud({
     } finally { inFlightSubmissions.current.delete(submissionKey); }
   }, [reservations, currentUser, spaceBlocks, triggerSyncToast, setReservations, setIsReservationModalOpen, setEditingReservation, setConflictReportData]);
 
-  const handleMoveReservation = useCallback(async (original: Reservation, target: Reservation, scope: RecurringMoveScope): Promise<boolean> => {
+  const handleMoveReservation = useCallback(async (
+    original: Reservation,
+    target: Reservation,
+    scope: RecurringMoveScope,
+    options?: { suppressSuccessToast?: boolean }
+  ): Promise<boolean> => {
     const moveKey = `move:${scope}:${original.id}:${target.fecha}:${target.horaInicio}:${target.horaFin}:${target.espacio}:${Boolean(target.terminaDiaSiguiente)}`;
     if (inFlightSubmissions.current.has(moveKey)) return false;
     if (!userCanEditReservations(currentUser)) {
@@ -1838,7 +1848,9 @@ export function useReservationCrud({
         reservaTitle: original.tipoActividad, reservaFecha: original.fecha, reservaEspacio: target.espacio,
         previousState: history.filter(r => batch.affectedIds.includes(r.id)), newState: result.reservations, newStateIsConfirmed: true
       });
-      triggerSyncToast(`✓ Movimiento confirmado (${result.reservations.length} reservas).${skippedCount ? ` Sesiones omitidas por falta de disponibilidad: ${skippedCount}. Se conservaron sin cambios.` : ''}`, skippedCount ? 'warning' : 'success');
+      if (!options?.suppressSuccessToast) {
+        triggerSyncToast(`✓ Movimiento confirmado (${result.reservations.length} reservas).${skippedCount ? ` Sesiones omitidas por falta de disponibilidad: ${skippedCount}. Se conservaron sin cambios.` : ''}`, skippedCount ? 'warning' : 'success');
+      }
       return true;
     } catch (err: any) {
       const hadOptimisticRollback = Boolean(moveOptimisticHandle);

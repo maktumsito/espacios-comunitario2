@@ -27,7 +27,7 @@ const D3HourlyOccupancyChart = lazy(() =>
 );
 
 const ChartSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-[260px]' }) => (
-  <div role="status" aria-label="Cargando gráfico" className={`w-full ${heightClass} rounded-xl bg-slate-100 animate-pulse flex items-center justify-center text-xs font-medium text-slate-500`}>
+  <div role="status" aria-label="Cargando gráfico" className={`w-full ${heightClass} rounded-xl bg-slate-100 animate-pulse motion-reduce:animate-none flex items-center justify-center text-xs font-medium text-slate-600`}>
     Cargando visualización…
   </div>
 );
@@ -103,13 +103,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
         {onOpenFilters && (
           <button id="btn-report-filters" type="button" aria-expanded={filtersOpen}
-            aria-controls={filtersOpen ? "reservation-filters" : undefined} onClick={onOpenFilters} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+            aria-controls={filtersOpen ? "reservation-filters" : undefined} onClick={onOpenFilters} className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 transition motion-reduce:transition-none cursor-pointer">
             {filtersOpen ? 'Ocultar filtros del informe' : hasActiveFilters ? 'Revisar filtros del informe' : 'Filtrar informe'}
           </button>
         )}
       </header>
-      <section className="rounded-xl border border-slate-200 bg-white px-4 pb-2">
-        <button type="button" className="min-h-11 font-semibold text-blue-800" aria-expanded={reviewOpen}
+      <section className="soft-card rounded-2xl border-slate-200 bg-white px-4 pb-2">
+        <button type="button" className="min-h-11 font-semibold text-blue-800 cursor-pointer" aria-expanded={reviewOpen}
           onClick={() => setReviewOpen(open => !open)}>
           {reviewOpen ? 'Cerrar revisión' : 'Revisar período, logística y pendientes'}
         </button>
@@ -120,62 +120,62 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </section>
       {/* Key Metric Highlights */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center space-x-3.5">
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl border border-blue-100">
+        <div className="soft-card rounded-2xl p-5 flex items-center space-x-3.5">
+          <div className="p-3 bg-blue-50 text-blue-700 rounded-xl border border-blue-100">
             <Calendar className="w-6 h-6" />
           </div>
           <div>
             <div className="text-2xl font-black text-slate-900 tabular-nums">{total}</div>
-            <div className="text-xs text-slate-500 font-medium">Reservas activas</div>
+            <div className="text-xs text-slate-600 font-medium">Reservas activas</div>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center space-x-3.5">
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
+        <div className="soft-card rounded-2xl p-5 flex items-center space-x-3.5">
+          <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-100">
             <Sparkles className="w-6 h-6" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm sm:text-base font-black text-emerald-700 truncate">
+            <div className="text-sm sm:text-base font-black text-emerald-800 truncate">
               {mostBooked?.name ?? 'Sin datos'}
             </div>
-            <div className="text-xs text-slate-500 font-medium">Espacio con más reservas</div>
+            <div className="text-xs text-slate-600 font-medium">Espacio con más reservas</div>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center space-x-3.5">
-          <div className="p-3 bg-sky-50 text-sky-600 rounded-xl border border-sky-100">
+        <div className="soft-card rounded-2xl p-5 flex items-center space-x-3.5">
+          <div className="p-3 bg-sky-50 text-sky-700 rounded-xl border border-sky-100">
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-2xl font-black text-sky-600 tabular-nums">{totalParticipantes.toLocaleString()}</div>
+            <div className="text-2xl font-black text-sky-700 tabular-nums">{totalParticipantes.toLocaleString()}</div>
             <div className="text-xs text-slate-600 font-medium">Participantes previstos</div>
             <p className="mt-1 text-xs text-slate-700">{realizadasCount} realizadas · {noAsistidasCount} ausencias registradas</p>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center space-x-3.5">
-          <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100">
+        <div className="soft-card rounded-2xl p-5 flex items-center space-x-3.5">
+          <div className="p-3 bg-indigo-50 text-indigo-700 rounded-xl border border-indigo-100">
             <Layers className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-2xl font-black text-indigo-600 tabular-nums">{recurrentes}</div>
-            <div className="text-xs text-slate-500 font-medium">Reservas recurrentes · {importantes} importantes</div>
+            <div className="text-2xl font-black text-indigo-700 tabular-nums">{recurrentes}</div>
+            <div className="text-xs text-slate-600 font-medium">Reservas recurrentes · {importantes} importantes</div>
           </div>
         </div>
       </div>
 
       {/* View Switcher: Gráficos vs Lista Detallada */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+      <div className="soft-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl">
         <h2 className="text-sm font-semibold text-slate-900">Ver datos</h2>
-        <div role="group" aria-label="Presentación del informe" className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 border border-slate-200 text-sm font-semibold">
+        <div role="group" aria-label="Presentación del informe" className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 border border-[var(--border-control)] text-sm font-semibold">
           <button
             type="button"
             aria-pressed={pendingChartMode === 'd3'}
             onClick={() => handleChartModeChange('d3')}
-            className={`min-h-11 px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`min-h-11 px-3 py-1.5 rounded-lg transition-all motion-reduce:transition-none flex items-center space-x-1.5 cursor-pointer ${
               pendingChartMode === 'd3'
-                ? 'bg-white text-indigo-700 shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-blue-700 shadow-xs font-bold'
+                : 'text-slate-700 hover:text-slate-900'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -185,10 +185,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             type="button"
             aria-pressed={pendingChartMode === 'list'}
             onClick={() => handleChartModeChange('list')}
-            className={`min-h-11 px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`min-h-11 px-3 py-1.5 rounded-lg transition-all motion-reduce:transition-none flex items-center space-x-1.5 cursor-pointer ${
               pendingChartMode === 'list'
-                ? 'bg-white text-indigo-700 shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-blue-700 shadow-xs font-bold'
+                : 'text-slate-700 hover:text-slate-900'
             }`}
           >
             <BarChart className="w-3.5 h-3.5" />
@@ -198,19 +198,19 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </div>
 
       {isModePending && pendingChartMode === 'd3' && (
-        <div role="status" className="text-xs font-medium text-indigo-700 px-1">
+        <div role="status" className="text-xs font-medium text-blue-700 px-1">
           Actualizando vista del informe…
         </div>
       )}
 
       {/* Hourly Occupancy Area Chart (D3.js) */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-3">
+      <div className="soft-card rounded-2xl p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div className="flex items-center space-x-2">
-            <Activity className="w-5 h-5 text-blue-600" />
+            <Activity className="w-5 h-5 text-blue-700" />
             <div>
               <h3 className="font-bold text-base text-slate-900">Reservas por hora</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Reservas que coinciden con cada hora, sumadas para todas las fechas del informe.
               </p>
             </div>
@@ -241,10 +241,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       {/* Analytics Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Espacios más demandados */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
+        <div className="soft-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div className="flex items-center space-x-2">
-              <BarChart className="w-5 h-5 text-blue-600" />
+              <BarChart className="w-5 h-5 text-blue-700" />
               <h3 className="font-bold text-base text-slate-900">Uso y Demanda por Espacio</h3>
             </div>
           </div>
@@ -262,24 +262,24 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color }} />
                       <span>{s.name}</span>
                       {s.activo === false && (
-                        <span className="rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.2 text-[10px] font-semibold text-slate-500">
+                        <span className="rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.2 text-[10px] font-semibold text-slate-600">
                           Inactivo
                         </span>
                       )}
                     </div>
-                    <span className="font-mono text-slate-500">
+                    <span className="font-mono text-slate-600">
                       {s.count} reservas ({s.percentage}%) · {s.participants} personas
                     </span>
                   </div>
                   {onOpenSpaceAgenda && s.activo !== false && s.count > 0 && (
                     <button type="button" onClick={() => onOpenSpaceAgenda(s.name)}
-                      className="min-h-11 text-sm font-semibold text-blue-700 hover:underline">
+                      className="min-h-11 text-sm font-semibold text-blue-700 hover:underline cursor-pointer">
                       Ver reservas de {s.name} en la agenda
                     </button>
                   )}
                   <div aria-hidden="true" className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-all duration-500"
+                      className="h-full rounded-full transition-all duration-500 motion-reduce:transition-none"
                       style={{
                         width: `${s.percentage}%`,
                         backgroundColor: s.color || '#3b82f6'
@@ -293,10 +293,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
 
         {/* Tipo de Actividad */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
+        <div className="soft-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div className="flex items-center space-x-2">
-              <PieChart className="w-5 h-5 text-indigo-600" />
+              <PieChart className="w-5 h-5 text-blue-700" />
               <h3 className="font-bold text-base text-slate-900">Distribución por Tipo de Actividad</h3>
             </div>
           </div>
@@ -311,13 +311,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 <div key={a.type} className="space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
                     <span className="font-semibold text-slate-800">{a.type}</span>
-                    <span className="font-mono text-slate-500">
+                    <span className="font-mono text-slate-600">
                       {a.count} ({a.percentage}%)
                     </span>
                   </div>
                   <div aria-hidden="true" className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div
-                      className="bg-indigo-600 h-full rounded-full transition-all duration-500"
+                      className="bg-blue-700 h-full rounded-full transition-all duration-500 motion-reduce:transition-none"
                       style={{ width: `${a.percentage}%` }}
                     />
                   </div>
@@ -328,9 +328,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
 
         {/* Monitores y Talleristas más activos */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4 lg:col-span-2">
+        <div className="soft-card rounded-2xl p-6 space-y-4 lg:col-span-2">
           <div className="flex items-center space-x-2 pb-3 border-b border-slate-200">
-            <Award className="w-5 h-5 text-amber-500" />
+            <Award className="w-5 h-5 text-amber-600" />
             <h3 className="font-bold text-base text-slate-900">Personas responsables con más reservas</h3>
           </div>
 
@@ -341,12 +341,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5 flex flex-col justify-between"
               >
                 <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">#{idx + 1} Responsable</div>
+                  <div className="text-[10px] font-bold text-slate-600 uppercase">#{idx + 1} Responsable</div>
                   <div className="font-bold text-sm text-slate-900 line-clamp-1">{r.name}</div>
                 </div>
                 <div className="flex items-center justify-between text-xs font-medium text-slate-600 pt-2 border-t border-slate-200/60">
                   <span>{r.count} reservas</span>
-                  <span className="text-slate-400">{r.workshopsCount} actividades distintas</span>
+                  <span className="text-slate-600">{r.workshopsCount} actividades distintas</span>
                 </div>
               </div>
             ))}

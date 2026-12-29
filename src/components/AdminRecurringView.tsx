@@ -39,6 +39,7 @@ import { queryReservationsBySeries } from '../services/reservationService';
 import { usePagination } from '../hooks/usePagination';
 import { PaginationControls } from './common/PaginationControls';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { EmptyState } from './common/EmptyState';
 import { IndependentReservationGrouping } from './IndependentReservationGrouping';
 
 const WEEKDAYS = [
@@ -127,7 +128,7 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
   return (
     <div
       data-virtualized-item={series.seriesId}
-      className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden transition-all hover:border-slate-300"
+      className="soft-card rounded-2xl overflow-hidden transition-all motion-reduce:transition-none hover:border-slate-300"
     >
       <div className="p-4 sm:p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         {/* Left Column: Activity & Space Info */}
@@ -137,11 +138,11 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
               {formatDisplayTitle(series.tipoActividad)}
             </span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200 flex items-center space-x-1">
-              <Building2 className="w-3 h-3 text-slate-500" />
+              <Building2 className="w-3 h-3 text-slate-600" />
               <span>{formatDisplayTitle(series.espacio)}</span>
             </span>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold border border-blue-200 flex items-center space-x-1">
-              <Clock className="w-3 h-3 text-blue-500" />
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 font-bold border border-blue-200 flex items-center space-x-1">
+              <Clock className="w-3 h-3 text-blue-700" />
               <span>{series.horaInicio} - {series.horaFin} hrs</span>
             </span>
           </div>
@@ -154,22 +155,22 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
 
           {/* Recurrence Summary & Crucial "Hasta qué fecha" */}
           <div className="flex items-center flex-wrap gap-2 pt-1 text-xs">
-            <div className="flex items-center space-x-1 text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-              <CalendarDays className="w-3.5 h-3.5 text-blue-600" />
+            <div className="flex items-center space-x-1 text-slate-700 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+              <CalendarDays className="w-3.5 h-3.5 text-blue-700" />
               <span><strong>Días:</strong> {daysLabel || 'Días seleccionados'}</span>
             </div>
 
-            <div className="flex items-center space-x-1 text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+            <div className="flex items-center space-x-1 text-slate-700 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
               <span><strong>Desde:</strong> {formatDateDDMMYYYY(series.fechaInicio)}</span>
             </div>
 
             {/* PROMINENT REPEAT UNTIL DATE BADGE */}
-            <div className="flex items-center space-x-1.5 text-emerald-800 bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-300 font-bold shadow-2xs">
-              <Repeat className="w-3.5 h-3.5 text-emerald-600 animate-spin-slow" />
+            <div className="flex items-center space-x-1.5 text-emerald-900 bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-300 font-bold shadow-2xs">
+              <Repeat className="w-3.5 h-3.5 text-emerald-700 animate-spin-slow motion-reduce:animate-none" />
               <span>Se repite hasta: {formatDateDDMMYYYY(series.fechaFin)}</span>
             </div>
 
-            <span className="text-[11px] text-slate-500 font-medium">
+            <span className="text-[11px] text-slate-600 font-medium">
               {formatSessionCounts(series.totalSesiones, series.sesionesFuturas, series.sesionesPasadas)}
             </span>
           </div>
@@ -182,7 +183,7 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
             type="button"
             id={`btn-modify-until-${series.seriesId}`}
             onClick={() => onOpenModify(series)}
-            className="min-h-[40px] px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center space-x-1.5 cursor-pointer active:scale-95"
+            className="min-h-11 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition motion-reduce:transition-none shadow-xs flex items-center space-x-1.5 cursor-pointer active:scale-95 motion-reduce:active:scale-100"
             title="Extiende o recorta hasta qué fecha se repetirá esta actividad"
           >
             <Repeat className="w-3.5 h-3.5" />
@@ -193,11 +194,11 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
           <button
             type="button"
             onClick={() => onToggleExpand(series.seriesId)}
-            className="min-h-[40px] px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center space-x-1 cursor-pointer"
+            className="min-h-11 px-3 py-2 bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center space-x-1 cursor-pointer"
             title="Ver todas las fechas programadas de la serie"
           >
             <span>{isExpanded ? 'Ocultar fechas' : `Ver fechas (${series.totalSesiones})`}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform motion-reduce:transition-none ${isExpanded ? 'rotate-180' : ''}`} />
           </button>
 
           {/* Full Edit Modal */}
@@ -205,8 +206,9 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
             <button
               type="button"
               onClick={() => onEditReservation(series.reservations[0])}
-              className="min-h-[40px] p-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl border border-slate-200 transition cursor-pointer"
+              className="min-h-11 min-w-11 inline-flex items-center justify-center p-2 bg-white hover:bg-slate-50 text-slate-700 rounded-xl border border-[var(--border-control)] transition motion-reduce:transition-none cursor-pointer"
               title="Abrir en formulario completo de reserva"
+              aria-label="Abrir en formulario completo de reserva"
             >
               <Edit2 className="w-4 h-4" />
             </button>
@@ -217,8 +219,9 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
             <button
               type="button"
               onClick={() => onRequestDelete ? onRequestDelete(series.reservations[0]) : setConfirmDelete(true)}
-              className="min-h-[40px] p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl border border-rose-200 transition cursor-pointer"
+              className="min-h-11 min-w-11 inline-flex items-center justify-center p-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-300 transition motion-reduce:transition-none cursor-pointer"
               title={onRequestDelete ? "Elegir reservas de la serie para eliminar" : "Eliminar todas las sesiones de la serie"}
+              aria-label={onRequestDelete ? "Elegir reservas de la serie para eliminar" : "Eliminar todas las sesiones de la serie"}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -228,12 +231,12 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
 
       {/* Collapsible Dates View */}
       {isExpanded && (
-        <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 space-y-3 animate-fadeIn">
+        <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 space-y-3 animate-fadeIn motion-reduce:animate-none">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-700">
               Calendario de sesiones programadas ({series.totalSesiones}):
             </span>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-slate-600">
               Inicia: {formatDateDDMMYYYY(series.fechaInicio)} • Finaliza: {formatDateDDMMYYYY(series.fechaFin)}
             </span>
           </div>
@@ -246,15 +249,15 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
               return (
                 <div
                   key={r.id}
-                  className={`p-2 rounded-xl border text-center transition ${
+                  className={`p-2 rounded-xl border text-center transition motion-reduce:transition-none ${
                     isToday
                       ? 'bg-amber-50 border-amber-300 text-amber-900 font-bold shadow-2xs'
                       : isPast
-                      ? 'bg-slate-100 border-slate-200 text-slate-400'
+                      ? 'bg-slate-100 border-slate-200 text-slate-600'
                       : 'bg-white border-slate-200 text-slate-800 font-medium hover:border-blue-400'
                   }`}
                 >
-                  <span className="text-[10px] block uppercase font-bold text-slate-500">
+                  <span className="text-[10px] block uppercase font-bold text-slate-600">
                     {(() => {
                       try {
                         return format(parseISO(r.fecha), 'EEE', { locale: es });
@@ -264,7 +267,7 @@ const RecurringSeriesCard = React.memo<RecurringSeriesCardProps>(({
                     })()}
                   </span>
                   <span className="text-xs font-bold block">{formatDateDDMMYYYY(r.fecha)}</span>
-                  <span className="text-[9.5px] block text-slate-500">
+                  <span className="text-[9.5px] block text-slate-600">
                     #{idx + 1} {isToday ? '• Hoy' : isPast ? '• Pasada' : ''}
                   </span>
                 </div>
@@ -732,11 +735,11 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-12">
+    <div className="space-y-6 animate-fadeIn motion-reduce:animate-none pb-12">
       {/* Top Banner with Direct Action */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="soft-card rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center space-x-3.5">
-          <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-600/20 shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-blue-700 flex items-center justify-center text-white shadow-md shadow-blue-700/20 shrink-0">
             <Repeat className="w-6 h-6" />
           </div>
           <div>
@@ -746,7 +749,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                 {recurringSeriesList.length} series activas
               </span>
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-600 mt-0.5">
               Configura talleres y actividades que se repiten periódicamente y define exactamente <strong>hasta qué fecha se repiten</strong>.
             </p>
           </div>
@@ -760,7 +763,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
             setNewSeriesError(null);
             setNewSeriesSuccess(null);
           }}
-          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-600/20 transition cursor-pointer flex items-center space-x-2 shrink-0 active:scale-95"
+          className="min-h-11 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-700/20 transition motion-reduce:transition-none cursor-pointer flex items-center space-x-2 shrink-0 active:scale-95 motion-reduce:active:scale-100"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>Nueva Actividad Recurrente</span>
@@ -769,54 +772,54 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+        <div className="soft-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Series Recurrentes</span>
-            <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
+            <span className="text-xs font-bold text-slate-600">Series Recurrentes</span>
+            <div className="p-1.5 rounded-lg bg-blue-50 text-blue-700">
               <Layers className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-2 text-2xl font-black text-slate-900">{recurringSeriesList.length}</div>
-          <p className="text-[11px] text-slate-500 mt-1">Talleres y cursos regulares</p>
+          <p className="text-[11px] text-slate-600 mt-1">Talleres y cursos regulares</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+        <div className="soft-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Sesiones Futuras</span>
-            <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+            <span className="text-xs font-bold text-slate-600">Sesiones Futuras</span>
+            <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
               <Calendar className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-600">
+          <div className="mt-2 text-2xl font-black text-emerald-700">
             {recurringSeriesList.reduce((acc, s) => acc + s.sesionesFuturas, 0)}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Clases y sesiones por realizar</p>
+          <p className="text-[11px] text-slate-600 mt-1">Clases y sesiones por realizar</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+        <div className="soft-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Espacios Ocupados</span>
-            <div className="p-1.5 rounded-lg bg-purple-50 text-purple-600">
+            <span className="text-xs font-bold text-slate-600">Espacios Ocupados</span>
+            <div className="p-1.5 rounded-lg bg-purple-50 text-purple-700">
               <Building2 className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 text-2xl font-black text-purple-600">
+          <div className="mt-2 text-2xl font-black text-purple-700">
             {new Set(recurringSeriesList.map((s) => s.espacio)).size}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Salas con uso periódico fijado</p>
+          <p className="text-[11px] text-slate-600 mt-1">Salas con uso periódico fijado</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+        <div className="soft-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Total Histórico</span>
-            <div className="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+            <span className="text-xs font-bold text-slate-600">Total Histórico</span>
+            <div className="p-1.5 rounded-lg bg-slate-100 text-slate-700">
               <Clock className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 text-2xl font-black text-slate-700">
+          <div className="mt-2 text-2xl font-black text-slate-800">
             {recurringSeriesList.reduce((acc, s) => acc + s.totalSesiones, 0)}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Sesiones vinculadas a series</p>
+          <p className="text-[11px] text-slate-600 mt-1">Sesiones vinculadas a series</p>
         </div>
       </div>
 
@@ -824,25 +827,27 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
       <IndependentReservationGrouping />
 
       {/* Filter and Search Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="soft-card rounded-2xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="flex items-center space-x-2 w-full sm:w-auto flex-1">
           <div className="relative w-full sm:max-w-xs">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search aria-hidden="true" className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Buscar series recurrentes por actividad o responsable"
               placeholder="Buscar por actividad, responsable..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full min-h-11 pl-9 pr-3 py-2 bg-slate-50 border border-[var(--border-control)] rounded-lg text-xs text-slate-900 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
-            <Filter className="w-3.5 h-3.5 text-slate-500" />
+            <Filter aria-hidden="true" className="w-3.5 h-3.5 text-slate-600" />
             <select
+              aria-label="Filtrar series por espacio"
               value={spaceFilter}
               onChange={(e) => setSpaceFilter(e.target.value)}
-              className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="min-h-11 px-2.5 py-2 bg-white border border-[var(--border-control)] rounded-lg text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               <option value="ALL">Todos los espacios</option>
               {spaces.map((s) => (
@@ -854,28 +859,22 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
           </div>
         </div>
 
-        <div className="text-xs text-slate-500 font-medium">
+        <div className="text-xs text-slate-600 font-medium">
           Mostrando {startIndex + 1} - {endIndex} de {totalItems} series
         </div>
       </div>
 
       {/* Series List */}
       {totalItems === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3">
-          <Repeat className="w-10 h-10 mx-auto text-slate-300" />
-          <h3 className="text-sm font-bold text-slate-800">No se encontraron actividades recurrentes</h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Puedes programar una nueva serie que se repita semanalmente definiendo el día y hasta qué fecha se extenderá.
-          </p>
-          <button
-            type="button"
-            onClick={() => setIsNewModalOpen(true)}
-            className="inline-flex items-center space-x-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Crear la primera actividad recurrente</span>
-          </button>
-        </div>
+        <EmptyState
+          icon={<Repeat className="w-6 h-6" />}
+          title="No se encontraron actividades recurrentes"
+          description="Puedes programar una nueva serie que se repita semanalmente definiendo el día y hasta qué fecha se extenderá."
+          action={{
+            label: 'Crear la primera actividad recurrente',
+            onClick: () => setIsNewModalOpen(true),
+          }}
+        />
       ) : (
         <div className="space-y-3">
           <div
@@ -917,27 +916,28 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
 
       {/* MODAL: Modificar hasta qué fecha se repite */}
       {modifyingSeries && (
-        <ModalOverlay onClose={() => { if (!isUpdatingEndDate) setModifyingSeries(null); }} className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn">
+        <ModalOverlay onClose={() => { if (!isUpdatingEndDate) setModifyingSeries(null); }} className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn motion-reduce:animate-none">
           <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="px-5 py-4 bg-emerald-600 text-white flex items-center justify-between">
+            <div className="px-5 py-4 bg-emerald-700 text-white flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="p-2 bg-emerald-700 rounded-xl shadow-xs">
+                <div className="p-2 bg-emerald-800 rounded-xl shadow-xs">
                   <Repeat className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <h2 className="font-bold text-base sm:text-lg">
                     Modificar Fecha Término de Repetición
                   </h2>
-                  <p className="text-xs text-emerald-100">
+                  <p className="text-xs text-emerald-50">
                     Define hasta qué fecha continuará repitiéndose esta serie
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Cerrar modal"
                 onClick={() => setModifyingSeries(null)}
-                className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-700 transition cursor-pointer"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center p-1.5 rounded-lg text-white hover:bg-emerald-800 transition motion-reduce:transition-none cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -951,10 +951,10 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                 <div className="text-slate-600">
                   {formatDisplayTitle(modifyingSeries.espacio)} • {modifyingSeries.horaInicio} - {modifyingSeries.horaFin} hrs
                 </div>
-                <div className="text-slate-500">
+                <div className="text-slate-600">
                   Responsable: <strong>{formatDisplayTitle(modifyingSeries.responsable)}</strong>
                 </div>
-                <div className="text-slate-500 pt-1">
+                <div className="text-slate-600 pt-1">
                   Fecha inicio: <strong>{formatDateDDMMYYYY(modifyingSeries.fechaInicio)}</strong> • Fecha término actual: <strong className="text-emerald-700">{formatDateDDMMYYYY(modifyingSeries.fechaFin)}</strong>
                 </div>
               </div>
@@ -972,12 +972,12 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                   min={modifyingSeries.fechaInicio}
                   value={newEndDate}
                   onValueChange={(dateValue) => setNewEndDate(dateValue)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 font-mono text-sm shadow-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  className="min-h-11 w-full px-3.5 py-2.5 bg-white border border-[var(--border-control)] rounded-xl text-slate-900 font-mono text-sm shadow-xs focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                 />
 
                 {/* Quick Date Shortcuts */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                  <span className="text-slate-500 font-semibold">Extender hasta:</span>
+                  <span className="text-slate-600 font-semibold">Extender hasta:</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -986,7 +986,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                         setNewEndDate(format(addMonths(base, 1), 'yyyy-MM-dd'));
                       } catch {}
                     }}
-                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                    className="min-h-11 px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-[var(--border-control)] text-slate-700 font-bold cursor-pointer transition motion-reduce:transition-none"
                   >
                     +1 Mes
                   </button>
@@ -998,7 +998,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                         setNewEndDate(format(addMonths(base, 3), 'yyyy-MM-dd'));
                       } catch {}
                     }}
-                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                    className="min-h-11 px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-[var(--border-control)] text-slate-700 font-bold cursor-pointer transition motion-reduce:transition-none"
                   >
                     +3 Meses
                   </button>
@@ -1007,7 +1007,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     onClick={() => {
                       setNewEndDate('2026-12-31');
                     }}
-                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                    className="min-h-11 px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-[var(--border-control)] text-slate-700 font-bold cursor-pointer transition motion-reduce:transition-none"
                   >
                     Fin de Año (31 Dic)
                   </button>
@@ -1082,7 +1082,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
               <button
                 type="button"
                 onClick={() => setModifyingSeries(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100 transition cursor-pointer"
+                className="min-h-11 px-4 py-2 rounded-xl border border-[var(--border-control)] bg-white text-slate-700 font-bold text-xs hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
               >
                 Cancelar
               </button>
@@ -1091,7 +1091,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                 id="btn-confirm-modify-until"
                 disabled={isUpdatingEndDate || newEndDate === modifyingSeries.fechaFin}
                 onClick={handleConfirmModifyEndDate}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition cursor-pointer flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="min-h-11 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-md shadow-emerald-700/20 transition motion-reduce:transition-none cursor-pointer flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isUpdatingEndDate ? (
                   <span>Guardando cambios...</span>
@@ -1109,27 +1109,28 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
 
       {/* MODAL: Nueva Actividad Recurrente */}
       {isNewModalOpen && (
-        <ModalOverlay onClose={() => { if (!isCreatingNew) setIsNewModalOpen(false); }} className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn">
+        <ModalOverlay onClose={() => { if (!isCreatingNew) setIsNewModalOpen(false); }} className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn motion-reduce:animate-none">
           <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="px-5 py-4 bg-blue-600 text-white flex items-center justify-between">
+            <div className="px-5 py-4 bg-blue-700 text-white flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="p-2 bg-blue-700 rounded-xl shadow-xs">
+                <div className="p-2 bg-blue-800 rounded-xl shadow-xs">
                   <Repeat className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <h2 className="font-bold text-base sm:text-lg">
                     Nueva Actividad Recurrente (Opción Admin)
                   </h2>
-                  <p className="text-xs text-blue-100">
+                  <p className="text-xs text-blue-50">
                     Programa una serie periódica indicando los días y hasta qué fecha se repite
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Cerrar modal"
                 onClick={() => setIsNewModalOpen(false)}
-                className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-blue-700 transition cursor-pointer"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center p-1.5 rounded-lg text-white hover:bg-blue-800 transition motion-reduce:transition-none cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1144,7 +1145,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                   <select
                     value={newEspacio}
                     onChange={(e) => setNewEspacio(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   >
                     {enabledSpaces.map((s) => (
                       <option key={s.id} value={s.name}>
@@ -1159,7 +1160,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                   <select
                     value={newTipoActividad}
                     onChange={(e) => setNewTipoActividad(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   >
                     {activityTypes.map((a) => (
                       <option key={a.id} value={a.name}>
@@ -1180,7 +1181,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     placeholder="Ej: Profesor Juan Pérez"
                     value={newResponsable}
                     onChange={(e) => setNewResponsable(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs text-slate-900 placeholder-slate-500 focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   />
                 </div>
 
@@ -1191,7 +1192,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     placeholder="+56 9 1234 5678"
                     value={newTelefono}
                     onChange={(e) => setNewTelefono(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs text-slate-900 placeholder-slate-500 focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   />
                 </div>
 
@@ -1202,7 +1203,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     placeholder="contacto@correo.cl"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs text-slate-900 placeholder-slate-500 focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1216,7 +1217,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     required
                     value={newHoraInicio}
                     onChange={(e) => setNewHoraInicio(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs text-slate-900 font-mono focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   />
                 </div>
 
@@ -1227,7 +1228,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     required
                     value={newHoraFin}
                     onChange={(e) => setNewHoraFin(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs text-slate-900 font-mono focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1245,10 +1246,10 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                         key={day.dayNum}
                         type="button"
                         onClick={() => toggleDaySelection(day.dayNum)}
-                        className={`py-2 px-1 rounded-xl text-xs font-bold border transition text-center cursor-pointer ${
+                        className={`min-h-11 py-2 px-1 rounded-xl text-xs font-bold border transition motion-reduce:transition-none text-center cursor-pointer ${
                           isSelected
-                            ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            ? 'bg-blue-700 text-white border-blue-800 shadow-2xs'
+                            : 'bg-slate-50 text-slate-700 border-[var(--border-control)] hover:bg-slate-100'
                         }`}
                       >
                         {day.short}
@@ -1267,7 +1268,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                       required
                       value={newFechaInicio}
                       onValueChange={(dateValue) => setNewFechaInicio(dateValue)}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      className="min-h-11 w-full px-3 py-2 bg-white border border-[var(--border-control)] rounded-xl text-xs text-slate-900 font-mono focus:ring-2 focus:ring-blue-600 focus:outline-none"
                     />
                   </div>
 
@@ -1282,14 +1283,14 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                       min={newFechaInicio}
                       value={newFechaFin}
                       onValueChange={(dateValue) => setNewFechaFin(dateValue)}
-                      className="w-full px-3 py-2 bg-white border-2 border-blue-500 rounded-xl text-xs font-bold text-blue-950 font-mono focus:ring-2 focus:ring-blue-600 focus:outline-none shadow-2xs"
+                      className="min-h-11 w-full px-3 py-2 bg-white border-2 border-blue-600 rounded-xl text-xs font-bold text-blue-950 font-mono focus:ring-2 focus:ring-blue-600 focus:outline-none shadow-2xs"
                     />
                   </div>
                 </div>
 
                 {/* Quick Date Shortcuts for Repetition End */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="text-slate-600 font-semibold">Repetir hasta:</span>
+                  <span className="text-slate-700 font-semibold">Repetir hasta:</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -1298,7 +1299,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                         setNewFechaFin(format(addMonths(base, 1), 'yyyy-MM-dd'));
                       } catch {}
                     }}
-                    className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-blue-200 cursor-pointer"
+                    className="min-h-11 px-3 py-1 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-[var(--border-control)] cursor-pointer transition motion-reduce:transition-none"
                   >
                     +1 Mes
                   </button>
@@ -1310,7 +1311,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                         setNewFechaFin(format(addMonths(base, 3), 'yyyy-MM-dd'));
                       } catch {}
                     }}
-                    className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-blue-200 cursor-pointer"
+                    className="min-h-11 px-3 py-1 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-[var(--border-control)] cursor-pointer transition motion-reduce:transition-none"
                   >
                     +3 Meses
                   </button>
@@ -1319,24 +1320,24 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                     onClick={() => {
                       setNewFechaFin('2026-12-31');
                     }}
-                    className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-blue-200 cursor-pointer"
+                    className="min-h-11 px-3 py-1 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-[var(--border-control)] cursor-pointer transition motion-reduce:transition-none"
                   >
                     Fin de Año (31 Dic)
                   </button>
                 </div>
 
                 {/* Preview summary */}
-                <div className="pt-1 flex items-center justify-between text-xs">
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-bold text-blue-900">
                     Total a generar: {newSeriesDatesPreview.length} {newSeriesDatesPreview.length === 1 ? 'sesión' : 'sesiones'}
                   </span>
                   {newSeriesConflicts.length > 0 ? (
-                    <span className="font-bold text-rose-600 flex items-center space-x-1">
+                    <span className="font-bold text-rose-700 flex items-center space-x-1">
                       <AlertTriangle className="w-3.5 h-3.5" />
                       <span>{newSeriesConflicts.length} topamiento(s) detectado(s)</span>
                     </span>
                   ) : (
-                    <span className="font-bold text-emerald-600 flex items-center space-x-1">
+                    <span className="font-bold text-emerald-700 flex items-center space-x-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Todas las fechas disponibles</span>
                     </span>
@@ -1347,14 +1348,14 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
               {/* Status / Error feedback */}
               {newSeriesError && (
                 <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 font-medium flex items-center space-x-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
                   <span>{newSeriesError}</span>
                 </div>
               )}
 
               {newSeriesSuccess && (
                 <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-900 font-bold flex items-center space-x-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                   <span>{newSeriesSuccess}</span>
                 </div>
               )}
@@ -1364,7 +1365,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsNewModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100 transition cursor-pointer"
+                  className="min-h-11 px-4 py-2 rounded-xl border border-[var(--border-control)] bg-white text-slate-700 font-bold text-xs hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -1372,7 +1373,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                   type="submit"
                   id="btn-confirm-create-recurring-series"
                   disabled={isCreatingNew || newSeriesDatesPreview.length === 0 || newSeriesConflicts.length > 0}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 transition cursor-pointer flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-11 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-md shadow-blue-700/20 transition motion-reduce:transition-none cursor-pointer flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isCreatingNew ? (
                     <span>Programando serie...</span>

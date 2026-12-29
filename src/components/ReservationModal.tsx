@@ -90,6 +90,7 @@ import { belongsToSeries, isDateInSeriesScope, schedulesFromReservations } from 
 import { CAKE_CAPACITY, CAKE_STOCK_CHANGED, isCakeDate, isMunicipalActivity, type CakeStock } from '../utils/reservationCakes';
 import { readCakeStockClient } from '../services/cakeStockService';
 import { isReservationActiveForAvailability } from '../utils/conflictDetector';
+import { validateTimeRange } from '../utils/validationUtils';
 
 import type { SeriesItemSlot } from '../hooks/useReservationSaveHandler';
 import type { ReservationDateRange } from '../utils/reservationReadScope';
@@ -1581,13 +1582,28 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
   const focusFirstInvalidFieldForStep = useCallback((step: 1 | 2 | 3 | 4) => {
     if (typeof document === 'undefined') return;
-    const focusFirst = (ids: string[]) => {
-      for (const id of ids) {
-        const el = document.getElementById(id);
-        if (el && typeof el.focus === 'function') {
-          el.focus();
-          return;
+    const focusFirst = (ids: string[], fallbackSelector?: string) => {
+      const tryFocus = () => {
+        for (const id of ids) {
+          const el = document.getElementById(id);
+          if (el && typeof el.focus === 'function') {
+            el.focus();
+            return true;
+          }
         }
+        if (fallbackSelector) {
+          const el = document.querySelector<HTMLElement>(fallbackSelector);
+          if (el && typeof el.focus === 'function') {
+            el.focus();
+            return true;
+          }
+        }
+        return false;
+      };
+      if (!tryFocus() && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          tryFocus();
+        });
       }
     };
     if (step === 1) {
@@ -1599,14 +1615,71 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       return;
     }
     if (step === 2) {
+      const additionalSlotsToCheck = [
+        ...(enableSingleSecondSpace
+          ? [{ espacio: singleSecondSpace, horaInicio: singleSecondStartTime, horaFin: singleSecondEndTime }]
+          : []),
+        ...additionalSpaces,
+      ];
+      const invalidAdditionalIndex = additionalSlotsToCheck.findIndex(
+        (slot) =>
+          !slot.espacio ||
+          !validateTimeRange(
+            slot.horaInicio,
+            slot.horaFin,
+            Boolean(formData.terminaDiaSiguiente) && slot.horaFin <= slot.horaInicio
+          ).isValid
+      );
+      const needsHolidayKey =
+        (bookingMode === 'single' && Boolean(singleDateHolidayInfo) && !isHolidayAuthorized) ||
+        (bookingMode === 'specific' && specificHolidayAnalysis.omittedHolidays.length > 0 && !isHolidayAuthorized) ||
+        (bookingMode === 'pattern' && includeHolidaysInSeries && patternHolidayAnalysis.omittedHolidays.length > 0 && !isHolidayAuthorized);
+
+      const primaryTimeInvalid = !validateTimeRange(
+        formData.horaInicio || '',
+        formData.horaFin || '',
+        Boolean(formData.terminaDiaSiguiente)
+      ).isValid;
+
       if (!formData.espacio) {
         focusFirst(['input-reserva-espacio']);
       } else if (bookingMode === 'single' && !formData.fecha) {
         focusFirst(['input-reserva-fecha']);
-      } else if (!timeValidation.isValid) {
+      } else if (primaryTimeInvalid) {
         focusFirst(['input-reserva-fin', 'input-reserva-inicio']);
       } else if (loanScheduleCheck.requiresAuthorization && !isExtensionAuthorized) {
         focusFirst(['input-clave-extension', 'input-reserva-fin']);
+      } else if (needsHolidayKey) {
+        focusFirst(['input-reserva-clave-ccd'], '#wizard-step-section-2 input[type="password"]');
+      } else if (invalidAdditionalIndex >= 0) {
+        const tryFocusAdditional = () => {
+          const section = document.getElementById('wizard-step-section-2');
+          if (!section) return false;
+          const endInputs = section.querySelectorAll<HTMLElement>('[id$="-end"]');
+          const spaceSelects = section.querySelectorAll<HTMLElement>('[id$="-space"]');
+          const slot = additionalSlotsToCheck[invalidAdditionalIndex];
+          const target = !slot?.espacio
+            ? spaceSelects[invalidAdditionalIndex]
+            : endInputs[invalidAdditionalIndex];
+          if (target && typeof target.focus === 'function') {
+            target.focus();
+            return true;
+          }
+          return false;
+        };
+        if (!tryFocusAdditional() && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => {
+            if (!tryFocusAdditional()) focusFirst(['input-reserva-espacio']);
+          });
+        }
+      } else if (!timeValidation.isValid) {
+        focusFirst(['input-reserva-fin', 'input-reserva-inicio']);
+      } else if (bookingMode === 'specific' && specificDates.length === 0) {
+        focusFirst([], '#wizard-step-section-2 [role="textbox"]');
+      } else if (bookingMode === 'pattern' && generatedDates.length === 0) {
+        focusFirst(['input-hasta-que-fecha-se-repite'], '#wizard-step-section-2 [role="textbox"]');
+      } else if (blockingConflicts.length > 0 || blockingConflictDates.length > 0) {
+        focusFirst(['input-reserva-espacio', 'input-reserva-fecha', 'input-reserva-inicio']);
       }
       return;
     }
@@ -1631,19 +1704,58 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     formData.tipoActividad,
     formData.espacio,
     formData.fecha,
+    formData.horaInicio,
+    formData.horaFin,
     formData.responsable,
     formData.rut,
     formData.emailContacto,
     formData.telefonoContacto,
+    formData.terminaDiaSiguiente,
     bookingMode,
     descriptionValidation.isValid,
     timeValidation.isValid,
     loanScheduleCheck.requiresAuthorization,
     isExtensionAuthorized,
+    singleDateHolidayInfo,
+    isHolidayAuthorized,
+    specificHolidayAnalysis.omittedHolidays.length,
+    includeHolidaysInSeries,
+    patternHolidayAnalysis.omittedHolidays.length,
+    enableSingleSecondSpace,
+    singleSecondSpace,
+    singleSecondStartTime,
+    singleSecondEndTime,
+    additionalSpaces,
+    specificDates.length,
+    generatedDates.length,
+    blockingConflicts.length,
+    blockingConflictDates.length,
     rutValidation.isValid,
     emailValidation.isValid,
     phoneValidation.isValid,
   ]);
+
+  const jumpToFullFormSection = useCallback((targetId: string) => {
+    if (targetId === 'reservation-step-4-container') {
+      setResourcesRequested(true);
+    }
+    const performJump = () => {
+      const el = document.getElementById(targetId);
+      if (!el) return;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'start' });
+      }
+      if (typeof (el as HTMLElement).focus === 'function' && el.getAttribute('tabindex') !== null) {
+        (el as HTMLElement).focus({ preventScroll: true });
+      }
+    };
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(performJump);
+    } else {
+      performJump();
+    }
+  }, []);
 
   const validateStep1WithFocus = useCallback((showAlert = true) => {
     const valid = validateStep1Activity(showAlert);
@@ -1859,6 +1971,30 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               />
           </div>}
           <div id="reservation-modal-form-body" className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-5 sm:px-7 sm:py-6">
+          {!isWizardMode && !replacementSource && (
+            <nav
+              id="full-form-section-nav"
+              aria-label="Navegación rápida de secciones"
+              className="sticky top-0 z-10 -mx-4 -mt-5 mb-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none border-b border-slate-200 bg-white/95 px-4 py-2 backdrop-blur-xs sm:-mx-7 sm:-mt-6 sm:px-7"
+            >
+              {[
+                { label: '1. Actividad', targetId: 'wizard-step-section-1' },
+                { label: '2. Fecha y espacio', targetId: 'wizard-step-section-2' },
+                { label: '3. Solicitante', targetId: 'reservation-step-3-container' },
+                { label: '4. Recursos', targetId: 'reservation-step-4-container' },
+                { label: '5. Revisión', targetId: 'reservation-step-5-container' },
+              ].map((sec) => (
+                <button
+                  key={sec.targetId}
+                  type="button"
+                  onClick={() => jumpToFullFormSection(sec.targetId)}
+                  className="min-h-11 shrink-0 rounded-lg border border-[var(--border-control)] bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors motion-reduce:transition-none hover:bg-blue-50 hover:border-blue-600 hover:text-blue-800 cursor-pointer"
+                >
+                  {sec.label}
+                </button>
+              ))}
+            </nav>
+          )}
           {suggestedSlot && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
             Revisa la fecha, el horario y el espacio sugeridos. El cambio se guardará al confirmar.
           </p>}
@@ -1976,7 +2112,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                     type="time"
                     value={formData.horaInicio || replacementSource.horaInicio}
                     onChange={e => setFormData(prev => ({ ...prev, horaInicio: e.target.value }))}
-                    className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-sm font-mono"
+                    className="mt-1 block min-h-11 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 py-1.5 text-sm font-mono"
                   />
                 </label>
                 <label className="block text-xs font-semibold text-indigo-950">
@@ -1985,15 +2121,15 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                     type="time"
                     value={formData.horaFin || replacementSource.horaFin}
                     onChange={e => setFormData(prev => ({ ...prev, horaFin: e.target.value }))}
-                    className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-sm font-mono"
+                    className="mt-1 block min-h-11 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 py-1.5 text-sm font-mono"
                   />
                 </label>
               </div>
               {loanScheduleCheck.requiresAuthorization && <label className="block">Clave de autorización de horario extendido
-                <input type="password" value={extendedAuthKey} onChange={e => setExtendedAuthKey(e.target.value)} className="block rounded-lg border bg-white p-2" />
+                <input type="password" value={extendedAuthKey} onChange={e => setExtendedAuthKey(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-[var(--border-control)] bg-white p-2" />
               </label>}
               {singleDateHolidayInfo && <label className="block">Clave de autorización de feriado
-                <input type="password" value={holidayOverrideKey} onChange={e => setHolidayOverrideKey(e.target.value)} className="block rounded-lg border bg-white p-2" />
+                <input type="password" value={holidayOverrideKey} onChange={e => setHolidayOverrideKey(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-[var(--border-control)] bg-white p-2" />
               </label>}
             </div>
           )) : (!isWizardMode || wizardStep === 2) ? <ReservationStep2DateTime
@@ -2174,7 +2310,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               <label className="block font-semibold" htmlFor="replacement-reason">Motivo obligatorio</label>
               <textarea id="replacement-reason" maxLength={2000} value={formData.motivoReemplazo || ''}
                 onChange={e => setFormData(prev => ({ ...prev, motivoReemplazo: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 bg-white p-2" />
+                className="w-full rounded-lg border border-[var(--border-control)] bg-white p-2.5" />
               <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-amber-200/80">
                 <label className="text-xs font-semibold text-amber-950" htmlFor="replacement-reminder-days">
                   Avisar días antes del cambio (para involucrar a los responsables):
@@ -2183,7 +2319,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                   id="replacement-reminder-days"
                   value={formData.diasAvisoReemplazo ?? 3}
                   onChange={e => setFormData(prev => ({ ...prev, diasAvisoReemplazo: Number(e.target.value) }))}
-                  className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-950"
+                  className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 py-1.5 text-xs font-bold text-amber-950 cursor-pointer"
                 >
                   <option value={1}>1 día antes</option>
                   <option value={2}>2 días antes</option>
@@ -2192,6 +2328,21 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                   <option value={7}>7 días antes (1 semana)</option>
                 </select>
               </div>
+            </section>
+          )}
+          {!isWizardMode && !replacementSource && (
+            <section
+              id="reservation-step-5-container"
+              tabIndex={-1}
+              aria-labelledby="full-form-review-heading"
+              className="scroll-mt-14 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1 focus:outline-none"
+            >
+              <h3 id="full-form-review-heading" className="text-sm font-bold text-slate-900">
+                5. Revisión y confirmación
+              </h3>
+              <p className="text-xs text-slate-600">
+                Verifica los datos ingresados en las secciones anteriores y confirma con el botón de guardado en el pie del formulario.
+              </p>
             </section>
           )}
           {isWizardMode && wizardStep === 5 && (
@@ -2245,11 +2396,17 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             </div>
           )}
           {/* Non-blocking Form Feedback Banner (D4 & D9) */}
-          {formFeedback && (
+          {formFeedback && (() => {
+            const hasInlineValidationAlert = typeof document !== 'undefined' && Boolean(
+              document.getElementById('activity-name-error') || document.getElementById('time-validation-error-message')
+            );
+            const suppressAlertRole = hasInlineValidationAlert && (formFeedback.type === 'error' || formFeedback.type === 'warning');
+            return (
             <div
               id="modal-form-feedback-banner"
-              role="alert"
-              className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-semibold animate-fadeIn ${
+              role={suppressAlertRole ? 'status' : 'alert'}
+              aria-live={suppressAlertRole ? 'polite' : undefined}
+              className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-semibold animate-fadeIn motion-reduce:animate-none ${
                 formFeedback.type === 'error'
                   ? 'bg-rose-50 border-rose-300 text-rose-900'
                   : formFeedback.type === 'warning'
@@ -2260,19 +2417,20 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               }`}
             >
               <div className="flex items-center space-x-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{formFeedback.message}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setFormFeedback(null)}
-                className="min-h-9 min-w-9 text-slate-500 hover:text-slate-800 hover:bg-black/5 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 shrink-0"
+                className="min-h-11 min-w-11 text-slate-700 hover:text-slate-950 hover:bg-black/5 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-700 shrink-0"
                 aria-label="Cerrar mensaje"
               >
                 ✕
               </button>
             </div>
-          )}
+            );
+          })()}
 
           {/* Buttons Footer */}
           <ReservationModalFooter

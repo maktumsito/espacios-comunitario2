@@ -22,6 +22,7 @@ import {
   Send
 } from 'lucide-react';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { EmptyState } from './common/EmptyState';
 
 interface RatingsDashboardViewProps {
   ratings: SpaceRating[];
@@ -143,19 +144,19 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
+    <div className="space-y-6 animate-in fade-in duration-150 motion-reduce:animate-none">
       <header className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div><h1 className="text-xl font-bold tracking-tight text-slate-900">Calificaciones</h1><p className="mt-1 text-sm text-slate-600">Revisa los préstamos de cumpleaños y registra su evaluación.</p><p className="mt-1 text-xs text-slate-500">Última semana y próximos cumpleaños</p></div>
+          <div><h1 className="text-xl font-bold tracking-tight text-slate-900">Calificaciones</h1><p className="mt-1 text-sm text-slate-600">Revisa los préstamos de cumpleaños y registra su evaluación.</p><p className="mt-1 text-xs text-slate-600">Última semana y próximos cumpleaños</p></div>
           <details
-            className="rounded-xl border border-slate-200 bg-white p-3 sm:max-w-sm"
+            className="soft-card rounded-2xl border-slate-200 bg-white p-3 sm:max-w-sm"
             onToggle={(e) => setIsReportOpen(e.currentTarget.open)}
           >
-            <summary className="min-h-6 cursor-pointer text-sm font-semibold text-slate-700">Informe de cumpleaños</summary>
-            <p className="mt-3 text-sm text-slate-600">Prepara el reporte semanal para revisarlo en tu aplicación de correo antes de enviarlo.</p>
+            <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-slate-800">Informe de cumpleaños</summary>
+            <p className="mt-2 text-sm text-slate-600">Prepara el reporte semanal para revisarlo en tu aplicación de correo antes de enviarlo.</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={handleCopyEmailText} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"><Copy className="h-4 w-4" />{copiedEmail ? 'Texto copiado' : 'Copiar informe'}</button>
-              <button type="button" onClick={handleTriggerAutoSend} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white hover:bg-blue-800"><Send className="h-4 w-4" />{autoSendSuccess ? 'Correo preparado' : 'Preparar correo'}</button>
+              <button type="button" onClick={handleCopyEmailText} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 transition motion-reduce:transition-none cursor-pointer"><Copy className="h-4 w-4" />{copiedEmail ? 'Texto copiado' : 'Copiar informe'}</button>
+              <button type="button" onClick={handleTriggerAutoSend} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white hover:bg-blue-800 transition motion-reduce:transition-none cursor-pointer"><Send className="h-4 w-4" />{autoSendSuccess ? 'Correo preparado' : 'Preparar correo'}</button>
             </div>
           </details>
         </div>
@@ -183,9 +184,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setPendingTab('ready')}
-              className={`flex-1 py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center space-x-1.5 ${pendingTab === 'ready'
+              className={`flex-1 min-h-11 py-1.5 px-2 rounded-lg transition motion-reduce:transition-none cursor-pointer flex items-center justify-center space-x-1.5 ${pendingTab === 'ready'
                 ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'text-slate-700 hover:text-slate-900'
                 }`}
             >
               <span>Por calificar</span>
@@ -197,9 +198,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setPendingTab('upcoming')}
-              className={`flex-1 py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center space-x-1.5 ${pendingTab === 'upcoming'
+              className={`flex-1 min-h-11 py-1.5 px-2 rounded-lg transition motion-reduce:transition-none cursor-pointer flex items-center justify-center space-x-1.5 ${pendingTab === 'upcoming'
                 ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'text-slate-700 hover:text-slate-900'
                 }`}
             >
               <span>Próximos</span>
@@ -213,29 +214,32 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
           <div className="space-y-2.5 max-h-[70dvh] overflow-y-auto pr-1">
             {pendingTab === 'ready' ? (
               readyToRateReservations.length === 0 ? (
-                <div className="p-6 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-xs">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-80" />
-                  <p className="font-semibold text-slate-700">¡Al día con los Cumpleaños!</p>
-                  <p>No hay préstamos de cumpleaños pasados pendientes de calificación.</p>
-                </div>
+                <EmptyState
+                  compact
+                  variant="success"
+                  role={'none' as 'status'}
+                  icon={<CheckCircle2 className="w-5 h-5" />}
+                  title="¡Al día con los Cumpleaños!"
+                  description="No hay préstamos de cumpleaños pasados pendientes de calificación."
+                />
               ) : (
                 readyToRateReservations.map((res) => (
                   <div
                     key={res.id}
-                    className="p-4 bg-white border border-amber-200 rounded-2xl shadow-2xs hover:shadow-md transition space-y-2.5 dynamic-hover-card"
+                    className="soft-card p-4 border-amber-200 rounded-2xl hover:shadow-md transition motion-reduce:transition-none space-y-2.5 dynamic-hover-card"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center space-x-1.5">
-                          <span className="text-xs bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-md border border-amber-300 flex items-center space-x-1">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="text-xs bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-md border border-amber-300 flex items-center space-x-1 shrink-0">
                             <Cake className="w-3 h-3 text-amber-700" />
                             <span>Cumpleaños</span>
                           </span>
-                          <span className="text-xs font-bold text-slate-900 truncate block">
+                          <span className="text-xs font-bold text-slate-900 truncate block min-w-0">
                             {formatDisplayTitle(res.descripcion || res.tipoActividad)}
                           </span>
                         </div>
-                        <span className="text-sm text-blue-600 font-semibold flex items-center space-x-1">
+                        <span className="text-sm text-blue-700 font-semibold flex items-center space-x-1 min-w-0">
                           <Building2 className="w-3 h-3 shrink-0" />
                           <span className="truncate">{formatDisplayTitle(res.espacio)}</span>
                         </span>
@@ -247,18 +251,18 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                     </div>
 
                     <div className="text-sm text-slate-600 space-y-0.5 pt-1 border-t border-slate-100">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-medium text-slate-700">Solicitante: {formatDisplayTitle(res.responsable)}</span>
-                        <span className="font-mono text-slate-500">{res.horaInicio} - {res.horaFin}</span>
+                        <span className="font-mono text-slate-600">{res.horaInicio} - {res.horaFin}</span>
                       </div>
                       {res.telefonoContacto && (() => {
                         const phoneAction = getPhoneContactActions(res.telefonoContacto);
-                        if (!phoneAction) return <div className="text-xs text-slate-500 font-mono">📞 {res.telefonoContacto}</div>;
+                        if (!phoneAction) return <div className="text-xs text-slate-600 font-mono">📞 {res.telefonoContacto}</div>;
                         return (
                           <div className="flex items-center space-x-1.5 text-xs font-mono">
                             <a
                               href={phoneAction.telHref}
-                              className="text-blue-600 hover:text-blue-800 hover:underline flex items-center space-x-1"
+                              className="text-blue-700 hover:text-blue-800 hover:underline flex items-center space-x-1"
                               title="Llamar"
                             >
                               <span>📞</span>
@@ -279,8 +283,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                     </div>
 
                     <button
+                      type="button"
                       onClick={() => onOpenRatingModal(res)}
-                      className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer"
+                      className="w-full min-h-11 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl shadow-xs transition motion-reduce:transition-none flex items-center justify-center space-x-1.5 cursor-pointer"
                     >
                       <Star className="w-3.5 h-3.5 fill-slate-950 text-slate-950" />
                       <span>Calificar Cumpleaños</span>
@@ -290,29 +295,32 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
               )
             ) : (
               upcomingReservations.length === 0 ? (
-                <div className="p-6 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-xs">
-                  <Clock className="w-8 h-8 text-blue-500 mx-auto mb-2 opacity-80" />
-                  <p className="font-semibold text-slate-700">Sin cumpleaños futuros</p>
-                  <p>No hay préstamos de cumpleaños programados para los próximos días del ciclo.</p>
-                </div>
+                <EmptyState
+                  compact
+                  variant="neutral"
+                  role={'none' as 'status'}
+                  icon={<Clock className="w-5 h-5 text-blue-700" />}
+                  title="Sin cumpleaños futuros"
+                  description="No hay préstamos de cumpleaños programados para los próximos días del ciclo."
+                />
               ) : (
                 upcomingReservations.map((res) => (
                   <div
                     key={res.id}
-                    className="p-4 bg-white border border-blue-200 rounded-2xl shadow-2xs space-y-2.5"
+                    className="soft-card p-4 border-blue-200 rounded-2xl space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center space-x-1.5">
-                          <span className="text-xs bg-blue-100 text-blue-900 font-bold px-2 py-0.5 rounded-md border border-blue-300 flex items-center space-x-1">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="text-xs bg-blue-100 text-blue-900 font-bold px-2 py-0.5 rounded-md border border-blue-300 flex items-center space-x-1 shrink-0">
                             <Clock className="w-3 h-3 text-blue-700" />
                             <span>Por Realizar</span>
                           </span>
-                          <span className="text-xs font-bold text-slate-900 truncate block">
+                          <span className="text-xs font-bold text-slate-900 truncate block min-w-0">
                             {formatDisplayTitle(res.descripcion || res.tipoActividad)}
                           </span>
                         </div>
-                        <span className="text-sm text-blue-600 font-semibold flex items-center space-x-1">
+                        <span className="text-sm text-blue-700 font-semibold flex items-center space-x-1">
                           <Building2 className="w-3 h-3 shrink-0" />
                           <span className="truncate">{formatDisplayTitle(res.espacio)}</span>
                         </span>
@@ -326,11 +334,11 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                     <div className="text-sm text-slate-600 space-y-0.5 pt-1 border-t border-slate-100">
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-slate-700">Solicitante: {formatDisplayTitle(res.responsable)}</span>
-                        <span className="font-mono text-slate-500">{res.horaInicio} - {res.horaFin}</span>
+                        <span className="font-mono text-slate-600">{res.horaInicio} - {res.horaFin}</span>
                       </div>
                     </div>
 
-                    <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center font-medium">
+                    <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-center font-medium">
                       🔒 La calificación se habilitará cuando concluya el evento
                     </div>
                   </div>
@@ -343,16 +351,16 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
         {/* Right Column (2 cols wide): Historial de Calificaciones de Cumpleaños */}
         <div className="min-w-0 space-y-4">
           {/* Filters & Search Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="soft-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border-slate-200">
             <div className="relative flex-1">
-              <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search aria-hidden="true" className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 aria-label="Buscar evaluaciones por solicitante, espacio o evaluador"
                 placeholder="Buscar evaluaciones"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="min-h-11 w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-base text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="min-h-11 w-full pl-9 pr-3 py-2 bg-slate-50 border border-[var(--border-control)] rounded-xl text-base text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
 
@@ -361,9 +369,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                 type="button"
                 aria-pressed={filterMode === 'all'}
                 onClick={() => setFilterMode('all')}
-                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filterMode === 'all'
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition motion-reduce:transition-none cursor-pointer ${filterMode === 'all'
                   ? 'bg-amber-500 text-slate-950 shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
                   }`}
               >
                 Todos ({stats.total})
@@ -372,9 +380,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                 type="button"
                 aria-pressed={filterMode === 'positive'}
                 onClick={() => setFilterMode('positive')}
-                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filterMode === 'positive'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition motion-reduce:transition-none cursor-pointer ${filterMode === 'positive'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100'
                   }`}
               >
                 ⭐ Excelentes (4.0+)
@@ -383,9 +391,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                 type="button"
                 aria-pressed={filterMode === 'incidents'}
                 onClick={() => setFilterMode('incidents')}
-                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filterMode === 'incidents'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition motion-reduce:transition-none cursor-pointer ${filterMode === 'incidents'
+                  ? 'bg-rose-700 text-white shadow-xs'
+                  : 'bg-rose-50 border border-rose-200 text-rose-900 hover:bg-rose-100'
                   }`}
               >
                 ⚠️ Incidentes / Daños
@@ -395,9 +403,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-slate-700">
             <p role="status">{filteredRatings.length} de {stats.total} evaluaciones</p>
-            {(searchTerm.trim() || filterMode !== 'all') && (
+            {filteredRatings.length > 0 && (searchTerm.trim() || filterMode !== 'all') && (
               <button type="button" onClick={() => { setSearchTerm(''); setFilterMode('all'); }}
-                className="min-h-11 text-sm font-semibold text-blue-700 underline">
+                className="min-h-11 text-sm font-semibold text-blue-700 underline cursor-pointer">
                 Limpiar filtros
               </button>
             )}
@@ -406,11 +414,24 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
           {/* Ratings Cards List */}
           <div className="space-y-3 max-h-[70dvh] overflow-y-auto pr-1">
             {filteredRatings.length === 0 ? (
-              <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-xs">
-                <Cake className="w-10 h-10 text-amber-300 mx-auto mb-2" />
-                <p className="font-semibold text-slate-700">{stats.total ? 'Ninguna evaluación coincide con los filtros.' : 'No hay evaluaciones de cumpleaños en la última semana.'}</p>
-                <p className="mt-1 text-slate-600">{stats.total ? 'Cambia la búsqueda o limpia los filtros.' : 'Selecciona un préstamo de cumpleaños pendiente para evaluarlo.'}</p>
-              </div>
+              <EmptyState
+                variant={stats.total ? 'filtered' : 'neutral'}
+                role={'none' as 'status'}
+                icon={<Cake className="w-6 h-6" />}
+                title={stats.total ? 'Ninguna evaluación coincide con los filtros.' : 'No hay evaluaciones de cumpleaños en la última semana.'}
+                description={stats.total ? 'Cambia la búsqueda o limpia los filtros.' : 'Selecciona un préstamo de cumpleaños pendiente para evaluarlo.'}
+                action={
+                  stats.total && (searchTerm.trim() || filterMode !== 'all')
+                    ? {
+                        label: 'Limpiar filtros',
+                        onClick: () => {
+                          setSearchTerm('');
+                          setFilterMode('all');
+                        },
+                      }
+                    : undefined
+                }
+              />
             ) : (
               filteredRatings.map((rating) => {
                 const res = reservationById.get(rating.reservationId);
@@ -418,7 +439,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                 return (
                   <div
                     key={rating.id}
-                    className={`p-4 bg-white rounded-2xl border transition shadow-2xs dynamic-hover-card space-y-3 ${rating.huboDanos || rating.puntajeGeneral <= 2
+                    className={`soft-card p-4 bg-white rounded-2xl border transition motion-reduce:transition-none dynamic-hover-card space-y-3 ${rating.huboDanos || rating.puntajeGeneral <= 2
                       ? 'border-rose-300 ring-1 ring-rose-200'
                       : 'border-amber-200'
                       }`}
@@ -430,12 +451,12 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                           <span className="font-bold text-slate-900 text-sm">{formatDisplayTitle(rating.responsable)}</span>
                           {rating.telefonoContacto && (() => {
                             const phoneAction = getPhoneContactActions(rating.telefonoContacto);
-                            if (!phoneAction) return <span className="text-sm font-mono text-slate-500">📞 {rating.telefonoContacto}</span>;
+                            if (!phoneAction) return <span className="text-sm font-mono text-slate-600">📞 {rating.telefonoContacto}</span>;
                             return (
                               <div className="flex items-center space-x-1.5">
                                 <a
                                   href={phoneAction.telHref}
-                                  className="text-sm font-mono text-blue-600 hover:text-blue-800 hover:underline flex items-center space-x-1"
+                                  className="text-sm font-mono text-blue-700 hover:text-blue-800 hover:underline flex items-center space-x-1"
                                   title="Llamar"
                                 >
                                   <span>📞</span>
@@ -482,8 +503,9 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
 
                         {res && (
                           <button
+                            type="button"
                             onClick={() => onOpenRatingModal(res, rating)}
-                            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer"
+                            className="min-h-11 px-3 py-1.5 bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 text-xs font-semibold rounded-xl transition motion-reduce:transition-none cursor-pointer"
                             title="Editar calificación"
                           >
                             Editar
@@ -491,8 +513,10 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                         )}
 
                         <button
+                          type="button"
                           onClick={() => setRatingToDelete(rating.id)}
-                          className="min-h-[44px] min-w-[44px] p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer flex items-center justify-center"
+                          aria-label="Eliminar calificación"
+                          className="min-h-11 min-w-11 p-2 text-slate-600 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-xl transition motion-reduce:transition-none cursor-pointer flex items-center justify-center"
                           title="Eliminar calificación"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -503,19 +527,19 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                     {/* Breakdown Scores Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-sm">
                       <div className="p-2 bg-slate-50 rounded-xl">
-                        <span className="text-slate-500 block">Limpieza y Orden</span>
+                        <span className="text-slate-600 block">Limpieza y Orden</span>
                         <span className="font-bold text-slate-800">{rating.limpieza} / 5 ⭐</span>
                       </div>
                       <div className="p-2 bg-slate-50 rounded-xl">
-                        <span className="text-slate-500 block">Puntualidad</span>
+                        <span className="text-slate-600 block">Puntualidad</span>
                         <span className="font-bold text-slate-800">{rating.puntualidad} / 5 ⭐</span>
                       </div>
                       <div className="p-2 bg-slate-50 rounded-xl">
-                        <span className="text-slate-500 block">Cuidado Mobiliario</span>
+                        <span className="text-slate-600 block">Cuidado Mobiliario</span>
                         <span className="font-bold text-slate-800">{rating.cuidadoInstalaciones} / 5 ⭐</span>
                       </div>
                       <div className="p-2 bg-slate-50 rounded-xl">
-                        <span className="text-slate-500 block">Normas / Convivencia</span>
+                        <span className="text-slate-600 block">Normas / Convivencia</span>
                         <span className="font-bold text-slate-800">{rating.comportamiento} / 5 ⭐</span>
                       </div>
                     </div>
@@ -540,7 +564,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                     )}
 
                     {/* Observaciones & Evaluator Signature */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-500">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-600">
                       {rating.observaciones ? (
                         <p className="italic text-slate-700 max-w-lg">
                           "{rating.observaciones}"
@@ -549,7 +573,7 @@ export const RatingsDashboardView: React.FC<RatingsDashboardViewProps> = ({
                         <span>Sin observaciones adicionales.</span>
                       )}
 
-                      <span className="font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                      <span className="font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
                         Evaluado por: <strong>{rating.auxiliarName}</strong>
                       </span>
                     </div>

@@ -78,7 +78,7 @@ export function AdminCakeStock() {
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+    <section className="soft-card space-y-4 rounded-2xl border-slate-200 bg-white p-4 sm:p-6">
       <header className="flex items-start gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-900"><Cake size={22} aria-hidden="true" /></span>
         <div>
@@ -86,35 +86,35 @@ export function AdminCakeStock() {
           <p className="text-sm text-slate-600">Actividades municipales del {formatDateDDMMYYYY(CAKE_START)} al {formatDateDDMMYYYY(CAKE_END)}</p>
         </div>
       </header>
-      <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950" aria-live="polite">
+      <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-950" aria-live="polite">
         {stock ? <>
           <strong className="text-lg tabular-nums">{stock.available + (showEstimate ? delta : 0)} de {showEstimate ? proposedCapacity : stock.capacity}</strong> tortas disponibles · {stock.capacity - stock.available} asignadas
-          {revalidating && <span className="ml-2 text-xs font-medium text-amber-800">Actualizando…</span>}
+          {revalidating && <span className="ml-2 text-xs font-medium text-amber-900">Actualizando…</span>}
           {showEstimate && <span className="block text-xs">Saldo estimado al guardar</span>}
         </> :
-          error ? <button type="button" className="font-semibold underline" onClick={() => void refresh()}>Volver a consultar el stock</button> : 'Consultando stock…'}
+          error ? <button type="button" className="min-h-11 font-semibold underline cursor-pointer" onClick={() => void refresh()}>Volver a consultar el stock</button> : 'Consultando stock…'}
       </div>
       <form onSubmit={submit} className="space-y-4">
         <fieldset disabled={!stock || saving} className="grid gap-3 sm:grid-cols-[1fr_10rem]">
           <label className="grid gap-1 text-sm font-medium text-slate-800">Ajuste
-            <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={direction} onChange={e => setDirection(e.target.value as 'add' | 'remove')}>
+            <select className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 text-slate-900" value={direction} onChange={e => setDirection(e.target.value as 'add' | 'remove')}>
               <option value="add">Agregar al stock</option>
               <option value="remove">Retirar del stock</option>
             </select>
           </label>
           <label className="grid gap-1 text-sm font-medium text-slate-800">Cantidad
-            <input type="number" className="min-h-11 min-w-0 rounded-lg border border-slate-300 px-3" min={1} step={1} required
+            <input type="number" className="min-h-11 min-w-0 rounded-lg border border-[var(--border-control)] bg-white px-3 text-slate-900" min={1} step={1} required
               value={quantity} onChange={e => setQuantity(e.target.value)} />
           </label>
           <label className="grid gap-1 text-sm font-medium text-slate-800 sm:col-span-2">Motivo (opcional)
-            <input className="min-h-11 rounded-lg border border-slate-300 px-3" maxLength={300} value={reason} onChange={e => setReason(e.target.value)} />
+            <input className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 text-slate-900 placeholder-slate-500" maxLength={300} value={reason} onChange={e => setReason(e.target.value)} />
           </label>
         </fieldset>
         {(exceedsStock || exceedsLimit || error) && <p role="alert" className="text-sm font-medium text-rose-800">
           {exceedsStock ? 'La cantidad a retirar supera el stock disponible.' : exceedsLimit ? 'La cantidad supera el límite permitido.' : error}
         </p>}
         {notice && <p role="status" className="text-sm font-medium text-emerald-800">{notice}</p>}
-        <button type="submit" disabled={!stock || saving || !delta || exceedsStock || exceedsLimit} className="min-h-11 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
+        <button type="submit" disabled={!stock || saving || !delta || exceedsStock || exceedsLimit} className="min-h-11 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 text-sm font-semibold text-white disabled:opacity-50 transition motion-reduce:transition-none cursor-pointer">
           {saving ? 'Guardando…' : 'Guardar ajuste'}
         </button>
       </form>

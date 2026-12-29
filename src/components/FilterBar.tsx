@@ -40,7 +40,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
   const change = (patch: Partial<FilterState>) =>
     onFilterChange({ ...filters, ...patch });
   const inputClass =
-    "mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600";
+    "mt-1 min-h-11 w-full rounded-lg border border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 transition-colors motion-reduce:transition-none focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20";
   const active = [
     ...(filters.search
       ? [{ key: "search", label: `Búsqueda: ${filters.search}`, reset: "" }]
@@ -94,7 +94,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Ocultar panel de filtros"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-100"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors motion-reduce:transition-none"
             >
               <X className="h-4 w-4" />
               Cerrar
@@ -193,7 +193,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
           <div
             id="filter-date-range-error"
             role="alert"
-            className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900"
+            className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-950"
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
@@ -249,7 +249,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
               type="button"
               aria-pressed={Boolean(filters[key])}
               onClick={() => change({ [key]: !filters[key] })}
-              className={`min-h-11 rounded-lg border px-3 text-sm ${filters[key] ? "border-blue-200 bg-blue-50 font-semibold text-blue-800" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+              className={`min-h-11 rounded-lg border px-3 text-sm transition-colors motion-reduce:transition-none ${filters[key] ? "border-blue-600 bg-blue-50 font-semibold text-blue-900" : "border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white text-slate-700 hover:bg-slate-50"}`}
             >
               {label}
             </button>
@@ -260,7 +260,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
               type="button"
               aria-label={`Quitar filtro ${item.label}`}
               onClick={() => change({ [item.key]: item.reset })}
-              className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-blue-50 px-3 text-sm text-blue-800"
+              className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-blue-600 bg-blue-50 px-3 text-sm text-blue-900 hover:bg-blue-100 transition-colors motion-reduce:transition-none"
             >
               <span className="break-words">{item.label}</span>
               <X className="h-4 w-4 shrink-0" />
@@ -271,7 +271,7 @@ const FilterBarComponent: React.FC<FilterBarProps> = ({
               id="btn-reset-filters"
               type="button"
               onClick={onResetFilters}
-              className="min-h-11 px-3 text-sm font-semibold text-blue-700 underline"
+              className="min-h-11 px-3 text-sm font-semibold text-blue-700 hover:text-blue-900 underline"
             >
               Limpiar filtros
             </button>

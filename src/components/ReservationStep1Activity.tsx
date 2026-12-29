@@ -1,13 +1,14 @@
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { ReservationSectionHeader } from './ReservationSectionHeader';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Sparkles,
   CheckCircle2,
   Star,
   Smartphone,
   Check,
-  FileSignature
+  FileSignature,
+  AlertTriangle
 } from 'lucide-react';
 import { Reservation, ActivityTypeItem } from '../types';
 import { MAX_ACTIVITY_DESCRIPTION_LENGTH } from '../utils/validationUtils';
@@ -40,6 +41,12 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
   isEditingSingleOccurrence = false,
   onEditSingleOccurrence
 }) => {
+  const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    setTouched(false);
+  }, [formData.id]);
+
   const { getReservationTypeVisual } = useReservationVisuals();
   const typeVisual = getReservationTypeVisual({ tipoActividad: formData.tipoActividad || effectiveActivityNames[0] });
   const requiresLetter = isCommitmentLetterEligible(formData.tipoActividad, formData.tipoPrestamo);
@@ -47,30 +54,32 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
   const units = React.useMemo(() => municipal ? suggestMunicipalUnits(formData.unidadMunicipal || '', history) : [],
     [municipal, formData.unidadMunicipal, history]);
 
+  const showDescriptionError = (touched || Boolean(formData.descripcion)) && !descriptionValidation.isValid;
+
   return (
-    <div id="wizard-step-section-1" className="space-y-4">
+    <div id="wizard-step-section-1" className="scroll-mt-14 space-y-4">
       {/* Header of Step 1 */}
       <ReservationSectionHeader title="1. Actividad" description="Escribe el nombre y elige el tipo de actividad." icon={<Sparkles className="h-4 w-4" />} />
 
       {/* Row 1: Nombre de la Actividad */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <label htmlFor="input-reserva-descripcion" className="font-semibold text-slate-700 flex items-center space-x-1.5">
+          <label htmlFor="input-reserva-descripcion" className="font-semibold text-slate-800 flex items-center space-x-1.5">
             <span>Nombre de la Actividad *</span>
             {formData.descripcion && descriptionValidation.isValid && (
-              <span className="text-[10px] text-emerald-600 font-bold flex items-center space-x-0.5">
-                <CheckCircle2 className="w-3 h-3" />
+              <span className="text-[10px] text-emerald-700 font-bold flex items-center space-x-0.5">
+                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
               </span>
             )}
           </label>
           <div className="flex items-center space-x-2 text-[11px]">
             <span
-              className={`font-mono font-medium transition ${
+              className={`font-mono font-medium transition motion-reduce:transition-none ${
                 (formData.descripcion?.length || 0) > MAX_ACTIVITY_DESCRIPTION_LENGTH
-                  ? 'text-rose-600 font-bold'
+                  ? 'text-rose-700 font-bold'
                   : (formData.descripcion?.length || 0) >= MAX_ACTIVITY_DESCRIPTION_LENGTH - 30
-                  ? 'text-amber-600 font-bold'
-                  : 'text-slate-400'
+                  ? 'text-amber-700 font-bold'
+                  : 'text-slate-600'
               }`}
             >
               {formData.descripcion?.length || 0}/{MAX_ACTIVITY_DESCRIPTION_LENGTH}
@@ -84,19 +93,21 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
           autoFocus={isWizardMode}
           maxLength={MAX_ACTIVITY_DESCRIPTION_LENGTH}
           placeholder="Ej.: Taller de danza"
-          aria-invalid={Boolean(formData.descripcion && !descriptionValidation.isValid)}
-          aria-describedby={formData.descripcion && !descriptionValidation.isValid ? 'activity-name-error' : undefined}
+          aria-invalid={showDescriptionError}
+          aria-describedby={showDescriptionError ? 'activity-name-error' : undefined}
           value={formData.descripcion || ''}
           onChange={(e) => setFormData((prev) => ({ ...prev, descripcion: e.target.value }))}
-          className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 shadow-xs font-medium ${
-            formData.descripcion && !descriptionValidation.isValid
-              ? 'border-rose-400 bg-rose-50/20 text-rose-950 focus:ring-rose-400'
-              : 'border-slate-200 focus:ring-blue-500'
+          onBlur={() => setTouched(true)}
+          className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 shadow-xs font-medium transition motion-reduce:transition-none ${
+            showDescriptionError
+              ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+              : 'border-[var(--border-control)] focus:ring-blue-600'
           }`}
         />
-        {formData.descripcion && !descriptionValidation.isValid && (
-          <p id="activity-name-error" role="alert" className="text-sm font-medium text-rose-700">
-            {descriptionValidation.error}
+        {showDescriptionError && (
+          <p id="activity-name-error" role="alert" className="text-xs font-semibold text-rose-700 flex items-center gap-1.5 mt-1">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" aria-hidden="true" />
+            <span>{descriptionValidation.error || 'Ingresa un nombre válido para la actividad.'}</span>
           </p>
         )}
         {occurrenceDate && onEditSingleOccurrence && (
@@ -109,7 +120,7 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
                 <button type="button" onClick={() => {
                   onEditSingleOccurrence();
                   document.getElementById('input-reserva-descripcion')?.focus();
-                }} className="font-semibold underline cursor-pointer hover:text-indigo-700">
+                }} className="min-h-11 font-semibold underline cursor-pointer hover:text-indigo-700">
                   Cambiar nombre solo para esta fecha
                 </button>
               </>
@@ -120,8 +131,8 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
 
       {/* Row 2: Tipo de Actividad / Categoría */}
       <div className="space-y-1.5">
-        <label htmlFor="input-reserva-tipo" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+        <label htmlFor="input-reserva-tipo" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
           <span>Tipo de actividad *</span>
         </label>
         <select
@@ -137,7 +148,7 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
               requiereCartaCompromiso: requires ? true : prev.requiereCartaCompromiso
             }));
           }}
-          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs font-semibold cursor-pointer"
+          className="w-full min-h-11 px-3.5 py-2.5 bg-white border border-[var(--border-control)] rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs font-semibold cursor-pointer"
         >
           {effectiveActivityNames.map((t) => (
             <option key={t} value={t}>
@@ -147,7 +158,7 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
         </select>
         {municipal && (
           <div className="space-y-1.5 pt-2">
-            <label htmlFor="input-reserva-unidad-municipal" className="block font-semibold text-slate-700">
+            <label htmlFor="input-reserva-unidad-municipal" className="block font-semibold text-slate-800">
               ¿A qué dirección o departamento pertenece?
             </label>
             <input
@@ -159,15 +170,15 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
               aria-describedby="unidad-municipal-help"
               value={formData.unidadMunicipal || ''}
               onChange={(e) => setFormData((prev) => ({ ...prev, unidadMunicipal: e.target.value }))}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
+              className="w-full min-h-11 px-3.5 py-2.5 bg-white border border-[var(--border-control)] rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs"
             />
             <datalist id="unidades-municipales">{units.map(unit => <option key={unit} value={unit} />)}</datalist>
-            <p id="unidad-municipal-help" className="text-xs text-slate-500">
+            <p id="unidad-municipal-help" className="text-xs text-slate-600">
               Opcional. Indica la dirección o departamento municipal responsable del taller.
             </p>
           </div>
         )}
-        <p className="flex items-center gap-2 text-sm text-slate-600">
+        <p className="flex items-center gap-2 text-sm text-slate-700">
           <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: typeVisual.accent }} aria-hidden="true" />
           Así se verá {typeVisual.label} en la agenda.
         </p>
@@ -175,8 +186,8 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
 
       {/* Early notice for Carta de Compromiso if applicable */}
       {requiresLetter ? (
-        <div className="p-3 bg-amber-50/90 rounded-xl border border-amber-200 flex items-start space-x-2 text-amber-950">
-          <FileSignature className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+        <div className="p-3 bg-amber-50/90 rounded-xl border border-amber-300 flex items-start space-x-2 text-amber-950">
+          <FileSignature className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="text-[11px] leading-relaxed">
             <span className="font-bold">Requiere carta de compromiso. </span>
             <span>
@@ -184,18 +195,18 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
             </span>
           </div>
         </div>
-      ) : <p className="text-sm text-slate-500">Puedes agregar recursos, documentos o notas al revisar la reserva.</p>}
+      ) : <p className="text-sm text-slate-600">Puedes agregar recursos, documentos o notas al revisar la reserva.</p>}
 
       {/* Actividad Importante / Prioridad Institucional */}
       <div className="space-y-1.5">
-        <label className="font-semibold text-slate-700 flex items-center justify-between text-xs">
+        <label className="font-semibold text-slate-800 flex items-center justify-between text-xs">
           <span className="flex items-center space-x-1.5">
-            <Star className={`w-3.5 h-3.5 ${formData.importante === 'Sí' ? 'text-amber-500 fill-amber-400' : 'text-slate-400'}`} />
-            <span>Destacar actividad <span className="font-normal text-slate-500">(opcional)</span></span>
+            <Star className={`w-3.5 h-3.5 ${formData.importante === 'Sí' ? 'text-amber-600 fill-amber-400' : 'text-slate-600'}`} aria-hidden="true" />
+            <span>Destacar actividad <span className="font-normal text-slate-600">(opcional)</span></span>
           </span>
           {formData.importante === 'Sí' && (
-            <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300 flex items-center space-x-1">
-              <Smartphone className="w-2.5 h-2.5" />
+            <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300 flex items-center space-x-1">
+              <Smartphone className="w-2.5 h-2.5" aria-hidden="true" />
               <span>Envía aviso</span>
             </span>
           )}
@@ -204,15 +215,15 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
           type="button"
           aria-pressed={formData.importante === 'Sí'}
           onClick={() => setFormData((prev) => ({ ...prev, importante: prev.importante === 'Sí' ? 'No' : 'Sí' }))}
-          className={`w-full text-left p-3 rounded-xl border-2 transition cursor-pointer flex items-center justify-between shadow-2xs ${
+          className={`w-full min-h-11 text-left p-3 rounded-xl border-2 transition motion-reduce:transition-none cursor-pointer flex items-center justify-between shadow-2xs ${
             formData.importante === 'Sí'
-              ? 'bg-amber-50/90 border-amber-300 text-amber-900'
-              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              ? 'bg-amber-50/90 border-amber-400 text-amber-950'
+              : 'bg-white border-[var(--border-control)] text-slate-800 hover:bg-slate-50'
           }`}
         >
           <div className="flex items-center space-x-2.5 min-w-0">
-            <div className={`p-1.5 rounded-lg ${formData.importante === 'Sí' ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-400'}`}>
-              <Star className={`w-4 h-4 ${formData.importante === 'Sí' ? 'fill-white' : ''}`} />
+            <div className={`p-1.5 rounded-lg ${formData.importante === 'Sí' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+              <Star className={`w-4 h-4 ${formData.importante === 'Sí' ? 'fill-white' : ''}`} aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <span className="text-sm font-semibold block">
@@ -226,10 +237,10 @@ export const ReservationStep1Activity: React.FC<ReservationStep1ActivityProps> =
 
           <div
             className={`w-5 h-5 rounded-full flex items-center justify-center border ${
-              formData.importante === 'Sí' ? 'bg-amber-500 border-amber-600 text-white' : 'bg-white border-slate-300 text-transparent'
+              formData.importante === 'Sí' ? 'bg-amber-600 border-amber-700 text-white' : 'bg-white border-slate-400 text-transparent'
             }`}
           >
-            <Check className="w-3 h-3 stroke-[3]" />
+            <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
           </div>
         </button>
       </div>

@@ -23,6 +23,7 @@ import {
   resetEquipmentToDefaults
 } from '../services/equipmentService';
 import { ConfirmationModal } from './common/ConfirmationModal';
+import { EmptyState } from './common/EmptyState';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { defaultNewUserPermissions } from '../utils/userPermissions';
 import { normalizeSpace } from '../utils/conflictDetector';
@@ -188,10 +189,10 @@ function AdminFormError({ message }: { message: string }) {
 function AdminFormActions({ onCancel, submitLabel }: { onCancel: () => void; submitLabel: string }) {
   return (
     <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-100">
-      <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs cursor-pointer">
+      <button type="button" onClick={onCancel} className="min-h-11 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 text-xs font-semibold shadow-xs transition motion-reduce:transition-none cursor-pointer">
         Cancelar
       </button>
-      <button type="submit" className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
+      <button type="submit" className="min-h-11 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition motion-reduce:transition-none cursor-pointer">
         {submitLabel}
       </button>
     </div>
@@ -1098,8 +1099,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {adminError && <p role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-800">{adminError}</p>}
       <header className="flex flex-col items-start justify-between gap-3 sm:flex-row">
         <div><h1 className="text-xl font-bold tracking-tight text-slate-900">Administración</h1><p className="mt-1 text-sm text-slate-600">Gestiona espacios, operación, personas y configuración.</p></div>
-        <details className="max-w-full rounded-xl border border-slate-200 bg-white p-3">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-700">Sistema y opciones avanzadas</summary>
+        <details className="soft-card max-w-full rounded-2xl border-slate-200 bg-white p-3">
+          <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-slate-700">Sistema y opciones avanzadas</summary>
           <div className="mt-3 flex flex-col items-start gap-3">          {/* Global Reset Defaults */}
           {showCategories && (
             <button
@@ -1118,9 +1119,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   }
                 });
               }}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 transition shadow-xs cursor-pointer"
+              className="min-h-11 flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 transition motion-reduce:transition-none shadow-xs cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
               <span>Restaurar Valores por Defecto</span>
             </button>
           )}
@@ -1129,9 +1130,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <button
               id="btn-admin-open-backups"
               onClick={onOpenImportExport}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 transition shadow-xs cursor-pointer"
+              className="min-h-11 flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 transition motion-reduce:transition-none shadow-xs cursor-pointer"
             >
-              <Database className="w-3.5 h-3.5 text-emerald-600" />
+              <Database className="w-3.5 h-3.5 text-emerald-700" />
               <span>Copias de Seguridad (15 Días)</span>
             </button>
           )}</div>
@@ -1139,14 +1140,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
       </header>
 
       <label className="block text-sm font-medium text-slate-700 sm:hidden">Sección de administración
-        <select value={highlightedTab} onChange={event => handleTabChange(event.target.value as AdminTab)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+        <select value={highlightedTab} onChange={event => handleTabChange(event.target.value as AdminTab)} className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm">
           <optgroup label="Catálogos"><option value="spaces">Espacios y salas</option><option value="activities">Tipos de actividad</option><option value="equipment">Equipamiento y recursos</option>{showCategories && <option value="inventory">Inventario</option>}</optgroup>
           <optgroup label="Operación"><option value="maintenance">Bloqueos y Obras de Salas</option><option value="recurring">Actividades recurrentes</option>{showCategories && <option value="cakes">Tortas</option>}</optgroup>
           <optgroup label="Personas"><option value="applicants">Registro de solicitantes</option><option value="users">Usuarios y accesos</option></optgroup>
           <optgroup label="Sistema"><option value="gmail">Despacho Gmail</option>{showCategories && <option value="health">Copias y Mantenimiento Técnico</option>}</optgroup>
         </select>
       </label>
-      <nav aria-label="Secciones de administración" className="hidden sm:grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 xl:grid-cols-4">
+      <nav aria-label="Secciones de administración" className="soft-card hidden sm:grid grid-cols-1 gap-3 rounded-2xl border-slate-200 bg-white p-3 sm:grid-cols-2 xl:grid-cols-4">
         {([
           { label: 'Catálogos', items: [
             { tab: 'spaces', label: `Espacios y salas (${spaces.length})` },
@@ -1165,8 +1166,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           ] },
           { label: 'Sistema', items: [{ tab: 'gmail', label: 'Despacho Gmail' }, ...(showCategories ? [{ tab: 'health' as AdminTab, label: 'Copias y Mantenimiento Técnico' }] : [])] },
         ] as { label: string; items: { tab: AdminTab; label: string }[] }[]).map(group => <div key={group.label} className="min-w-0">
-          <h2 className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</h2>
-          <div className="space-y-1">{group.items.map(item => <button key={item.tab} id={`admin-tab-${item.tab}`} type="button" onClick={() => handleTabChange(item.tab)} aria-current={highlightedTab === item.tab ? 'page' : undefined} className={`flex min-h-11 w-full items-center rounded-lg px-2 py-2 text-left text-sm ${highlightedTab === item.tab ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-600 hover:bg-slate-50'}`}>{item.label}</button>)}</div>
+          <h2 className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-600">{group.label}</h2>
+          <div className="space-y-1">{group.items.map(item => <button key={item.tab} id={`admin-tab-${item.tab}`} type="button" onClick={() => handleTabChange(item.tab)} aria-current={highlightedTab === item.tab ? 'page' : undefined} className={`flex min-h-11 w-full items-center rounded-lg px-2 py-2 text-left text-sm transition motion-reduce:transition-none cursor-pointer ${highlightedTab === item.tab ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-700 hover:bg-slate-50'}`}>{item.label}</button>)}</div>
         </div>)}
       </nav>
 
@@ -1208,7 +1209,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Gestión de Espacios Comunitarios
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Crea espacios y desactívalos para ocultarlos de la agenda. Sus reservas se conservan y puedes reactivarlos.
               </p>
             </div>
@@ -1217,7 +1218,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 id="btn-add-new-space"
                 onClick={() => handleOpenSpaceForm()}
-                className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition active:scale-95 self-start cursor-pointer"
+                className="min-h-11 flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-sm transition motion-reduce:transition-none active:scale-95 motion-reduce:active:scale-100 self-start cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Crear Nuevo Espacio</span>
@@ -1225,15 +1226,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
             )}
           </div>
 
-          <details className="rounded-xl border border-slate-200 bg-white p-3" open={allowSpaceReorder || undefined}>
-            <summary className="min-h-8 cursor-pointer text-sm font-medium text-slate-600">Orden de espacios: {allowSpaceReorder ? 'edición activada' : 'bloqueado'} · {spaces.length} espacios</summary>
+          <details className="soft-card rounded-2xl border-slate-200 bg-white p-3" open={allowSpaceReorder || undefined}>
+            <summary className="min-h-11 flex items-center cursor-pointer text-sm font-medium text-slate-700">Orden de espacios: {allowSpaceReorder ? 'edición activada' : 'bloqueado'} · {spaces.length} espacios</summary>
             <div className="mt-3">          {/* Space Management Banner with DnD hint and toggle */}
           <div className="bg-blue-50/60 border border-blue-200/70 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-blue-900">
             <div className="flex items-center space-x-2">
               {allowSpaceReorder ? (
-                <Move className="w-4 h-4 text-blue-600 shrink-0" />
+                <Move className="w-4 h-4 text-blue-700 shrink-0" />
               ) : (
-                <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                <Lock className="w-4 h-4 text-slate-600 shrink-0" />
               )}
               <span>
                 {allowSpaceReorder ? (
@@ -1252,10 +1253,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 type="button"
                 id="btn-admin-toggle-reorder-spaces"
                 onClick={handleToggleSpaceReorder}
-                className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-xl text-xs font-bold border transition shadow-2xs cursor-pointer active:scale-95 ${
+                className={`min-h-11 inline-flex items-center space-x-1.5 px-3 py-1 rounded-xl text-xs font-bold border transition motion-reduce:transition-none shadow-2xs cursor-pointer active:scale-95 motion-reduce:active:scale-100 ${
                   allowSpaceReorder
                     ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                    : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                    : 'bg-white text-slate-700 border-[var(--border-control)] hover:bg-slate-50'
                 }`}
                 title={
                   allowSpaceReorder
@@ -1265,17 +1266,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
               >
                 {allowSpaceReorder ? (
                   <>
-                    <Unlock className="w-3.5 h-3.5 text-amber-600" />
+                    <Unlock className="w-3.5 h-3.5 text-amber-700" />
                     <span>Ordenar salas: <strong>Activado</strong> (Desactivar)</span>
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <Lock className="w-3.5 h-3.5 text-slate-600" />
                     <span>Ordenar salas: <strong>Desactivado</strong> (Activar)</span>
                   </>
                 )}
               </button>
-              <span className="text-[11px] font-semibold text-blue-700 bg-white px-2.5 py-1 rounded-lg border border-blue-200">
+              <span className="text-[11px] font-semibold text-blue-800 bg-white px-2.5 py-1 rounded-lg border border-blue-200">
                 Total: {spaces.length} · {activeSpacesCount} activos · {inactiveSpacesCount} inactivos
               </span>
             </div>
@@ -1286,21 +1287,35 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <label className="w-full text-sm font-medium text-slate-700 sm:max-w-md">Buscar espacio
-              <input id="admin-space-search" type="search" value={spaceSearch} onChange={event => setSpaceSearch(event.target.value)} placeholder="Nombre o categoría" className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+              <input id="admin-space-search" type="search" value={spaceSearch} onChange={event => setSpaceSearch(event.target.value)} placeholder="Nombre o categoría" className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm placeholder-slate-500" />
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <div role="group" aria-label="Filtrar espacios por estado" className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
-                <button type="button" aria-pressed={spaceStatusFilter === 'all'} onClick={() => setSpaceStatusFilter('all')} className={`min-h-11 rounded-md px-3 text-xs font-semibold ${spaceStatusFilter === 'all' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Todos ({spaces.length})</button>
-                <button type="button" aria-pressed={spaceStatusFilter === 'active'} onClick={() => setSpaceStatusFilter('active')} className={`min-h-11 rounded-md px-3 text-xs font-semibold ${spaceStatusFilter === 'active' ? 'bg-emerald-600 text-white' : 'text-emerald-800 hover:bg-emerald-50'}`}>Activos ({activeSpacesCount})</button>
-                <button type="button" aria-pressed={spaceStatusFilter === 'inactive'} onClick={() => setSpaceStatusFilter('inactive')} className={`min-h-11 rounded-md px-3 text-xs font-semibold ${spaceStatusFilter === 'inactive' ? 'bg-slate-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Inactivos ({inactiveSpacesCount})</button>
+              <div role="group" aria-label="Filtrar espacios por estado" className="flex flex-wrap gap-1 rounded-lg border border-[var(--border-control)] bg-white p-1">
+                <button type="button" aria-pressed={spaceStatusFilter === 'all'} onClick={() => setSpaceStatusFilter('all')} className={`min-h-11 rounded-md px-3 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${spaceStatusFilter === 'all' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:bg-slate-50'}`}>Todos ({spaces.length})</button>
+                <button type="button" aria-pressed={spaceStatusFilter === 'active'} onClick={() => setSpaceStatusFilter('active')} className={`min-h-11 rounded-md px-3 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${spaceStatusFilter === 'active' ? 'bg-emerald-700 text-white' : 'text-emerald-800 hover:bg-emerald-50'}`}>Activos ({activeSpacesCount})</button>
+                <button type="button" aria-pressed={spaceStatusFilter === 'inactive'} onClick={() => setSpaceStatusFilter('inactive')} className={`min-h-11 rounded-md px-3 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${spaceStatusFilter === 'inactive' ? 'bg-slate-700 text-white' : 'text-slate-700 hover:bg-slate-50'}`}>Inactivos ({inactiveSpacesCount})</button>
               </div>
-              <div role="group" aria-label="Presentación de espacios" className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
-                <button type="button" aria-pressed={compactSpaces} onClick={() => setCompactSpaces(true)} className={`min-h-11 rounded-md px-3 text-sm ${compactSpaces ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-600'}`}>Lista</button>
-                <button type="button" aria-pressed={!compactSpaces} onClick={() => setCompactSpaces(false)} className={`min-h-11 rounded-md px-3 text-sm ${!compactSpaces ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-600'}`}>Tarjetas</button>
+              <div role="group" aria-label="Presentación de espacios" className="flex gap-1 rounded-lg border border-[var(--border-control)] bg-white p-1">
+                <button type="button" aria-pressed={compactSpaces} onClick={() => setCompactSpaces(true)} className={`min-h-11 rounded-md px-3 text-sm transition motion-reduce:transition-none cursor-pointer ${compactSpaces ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-700'}`}>Lista</button>
+                <button type="button" aria-pressed={!compactSpaces} onClick={() => setCompactSpaces(false)} className={`min-h-11 rounded-md px-3 text-sm transition motion-reduce:transition-none cursor-pointer ${!compactSpaces ? 'bg-blue-50 font-semibold text-blue-800' : 'text-slate-700'}`}>Tarjetas</button>
               </div>
             </div>
           </div>
-          {filteredSpaces.length === 0 && <p role="status" className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-600">No hay espacios que coincidan. <button type="button" onClick={() => { setSpaceSearch(''); setSpaceStatusFilter('all'); }} className="min-h-11 font-semibold text-blue-700 underline">Limpiar búsqueda</button></p>}
+          {filteredSpaces.length === 0 && (
+            <EmptyState
+              compact
+              variant="filtered"
+              title="No hay espacios que coincidan"
+              description="Prueba ajustando la búsqueda o el filtro de estado."
+              action={{
+                label: 'Limpiar búsqueda',
+                onClick: () => {
+                  setSpaceSearch('');
+                  setSpaceStatusFilter('all');
+                },
+              }}
+            />
+          )}
           {/* Spaces Grid (Draggable Cards) */}
           <div className={compactSpaces ? "space-y-2" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
             {filteredSpaces.map(({ space, index }) => {
@@ -1317,29 +1332,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     if (dragOverSpaceIndex === index) setDragOverSpaceIndex(null);
                   }}
                   onDrop={(e) => handleSpaceDrop(e, index)}
-                  className={`bg-white border rounded-xl ${compactSpaces ? 'p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between' : 'p-5 flex flex-col justify-between space-y-4'} transition-colors ${
+                  className={`soft-card rounded-2xl ${compactSpaces ? 'p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between' : 'p-5 flex flex-col justify-between space-y-4'} transition-colors motion-reduce:transition-none ${
                     allowSpaceReorder ? 'cursor-grab active:cursor-grabbing' : ''
                   } relative group ${
                     isDropTarget
-                      ? 'border-blue-500 ring-2 ring-blue-400 bg-blue-50/30 scale-[1.02] z-20'
+                      ? 'border-blue-500 ring-2 ring-blue-400 bg-blue-50/30 scale-[1.02] motion-reduce:scale-100 z-20'
                       : isDragged
-                      ? 'opacity-40 border-dashed border-slate-400 bg-slate-100 scale-95'
+                      ? 'opacity-40 border-dashed border-slate-400 bg-slate-100 scale-95 motion-reduce:scale-100'
                       : 'border-slate-200 hover:border-slate-300 hover:shadow-md'
                   }`}
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center space-x-3">
+                  <div className="space-y-3 min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-center space-x-3 min-w-0">
                         <div
-                          className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs"
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
                           style={{ backgroundColor: space.color || '#0284c7' }}
                         >
                           <Building2 className="w-5 h-5" />
                         </div>
-                        <div>
-                          <h3 className="font-extrabold text-sm text-slate-900">{space.name}</h3>
-                          <span className="text-[11px] font-semibold text-slate-500">{space.category}</span>
-                          <span className={`ml-2 text-xs font-medium ${space.activo === false ? 'text-slate-500' : 'text-emerald-700'}`}>{space.activo === false ? 'Inactivo · Oculto en agenda' : 'Activo'}</span>
+                        <div className="min-w-0">
+                          <h3 className="font-extrabold text-sm text-slate-900 break-words">{space.name}</h3>
+                          <span className="text-[11px] font-semibold text-slate-600">{space.category}</span>
+                          <span className={`ml-2 text-xs font-medium ${space.activo === false ? 'text-slate-600' : 'text-emerald-800'}`}>{space.activo === false ? 'Inactivo · Oculto en agenda' : 'Activo'}</span>
                         </div>
                       </div>
 
@@ -1349,7 +1364,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             onClick={() => handleMoveSpace(index, 'up')}
                             disabled={index === 0}
                             title="Subir orden"
-                            className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
+                            aria-label={`Subir orden de ${space.name}`}
+                            className="min-h-11 min-w-11 inline-flex items-center justify-center p-1 text-slate-600 hover:text-slate-800 disabled:opacity-25 cursor-pointer"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
@@ -1357,7 +1373,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             onClick={() => handleMoveSpace(index, 'down')}
                             disabled={index === spaces.length - 1}
                             title="Bajar orden"
-                            className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
+                            aria-label={`Bajar orden de ${space.name}`}
+                            className="min-h-11 min-w-11 inline-flex items-center justify-center p-1 text-slate-600 hover:text-slate-800 disabled:opacity-25 cursor-pointer"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -1370,10 +1387,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     </p>
                   </div>
 
-                  <div className={`flex flex-wrap items-center justify-between gap-3 ${compactSpaces ? '' : 'pt-3 border-t border-slate-100'}`}>
-                    <details className="text-sm text-slate-500"><summary className="min-h-11 cursor-pointer py-3">Detalles</summary><p className="max-w-sm break-words py-2">{space.description || 'Sin descripción.'}</p><p className="break-all text-xs">ID: {space.id}</p></details>
+                  <div className={`flex flex-wrap items-center justify-between gap-3 min-w-0 ${compactSpaces ? '' : 'pt-3 border-t border-slate-100'}`}>
+                    <details className="text-sm text-slate-600 min-w-0"><summary className="min-h-11 cursor-pointer py-3">Detalles</summary><p className="max-w-sm break-words py-2">{space.description || 'Sin descripción.'}</p><p className="break-all text-xs">ID: {space.id}</p></details>
                     {canManage && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         {isCoordinatorOrAdmin(currentUser) && <button
                           type="button"
                           disabled={adminSaving}
@@ -1384,13 +1401,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             catch (err: any) { reportAdminError(err); }
                             finally { finishAdminOperation(); }
                           }}
-                          className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                          className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition motion-reduce:transition-none cursor-pointer"
                         >{space.activo === false ? 'Activar' : 'Desactivar'}</button>}
                         <button
                           onClick={() => handleOpenSpaceForm(space)}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5"
+                          className="min-h-11 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[var(--border-control)] transition motion-reduce:transition-none cursor-pointer flex items-center gap-1.5"
                         >
-                          <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                          <Edit2 className="w-3.5 h-3.5 text-slate-600" />
                           <span>Editar</span>
                         </button>
                         <button
@@ -1452,7 +1469,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Tipos de Actividades y Préstamos
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Catálogo unificado de actividades, talleres, cursos y modalidades de préstamo de espacios.
               </p>
             </div>
@@ -1461,7 +1478,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 id="btn-add-new-activity"
                 onClick={() => handleOpenActivityForm()}
-                className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition active:scale-95 self-start cursor-pointer"
+                className="min-h-11 flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-sm transition motion-reduce:transition-none active:scale-95 motion-reduce:active:scale-100 self-start cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Crear Tipo de Actividad / Préstamo</span>
@@ -1473,7 +1490,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             {activityTypes.map((act) => (
               <div
                 key={act.id}
-                className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-4"
+                className="soft-card hover:border-slate-300 rounded-2xl p-5 flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between">
@@ -1486,7 +1503,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </div>
                       <div>
                         <h3 className="font-extrabold text-sm text-slate-900">{act.name}</h3>
-                        <span className="text-[11px] font-semibold text-slate-500">{act.category}</span>
+                        <span className="text-[11px] font-semibold text-slate-600">{act.category}</span>
                       </div>
                     </div>
                   </div>
@@ -1497,14 +1514,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                  <span className="text-[10px] font-mono text-slate-400">ID: {act.id}</span>
+                  <span className="text-[10px] font-mono text-slate-600">ID: {act.id}</span>
                   {canManage && (
                     <div className="flex items-center space-x-1.5">
                       <button
                         onClick={() => handleOpenActivityForm(act)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5"
+                        className="min-h-11 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[var(--border-control)] transition motion-reduce:transition-none cursor-pointer flex items-center gap-1.5"
                       >
-                        <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                        <Edit2 className="w-3.5 h-3.5 text-slate-600" />
                         <span>Editar</span>
                       </button>
                       <button
@@ -1555,10 +1572,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-5 h-5 text-blue-600" />
+                <Users className="w-5 h-5 text-blue-700" />
                 Gestión de Usuarios y Claves de Acceso
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-600 mt-0.5">
                 Crea y administra los usuarios autorizados, sus roles, iniciales, colores y contraseñas de desbloqueo.
               </p>
             </div>
@@ -1568,9 +1585,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenChangePassword()}
-                  className="flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold transition shadow-xs cursor-pointer"
+                  className="min-h-11 flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold transition motion-reduce:transition-none shadow-xs cursor-pointer"
                 >
-                  <KeyRound className="w-4 h-4 text-amber-600" />
+                  <KeyRound className="w-4 h-4 text-amber-700" />
                   <span>Cambiar mi Clave</span>
                 </button>
               )}
@@ -1579,7 +1596,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   id="btn-add-new-user"
                   onClick={() => handleOpenUserForm()}
-                  className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition active:scale-95 cursor-pointer"
+                  className="min-h-11 flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-md shadow-blue-700/20 transition motion-reduce:transition-none active:scale-95 motion-reduce:active:scale-100 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Crear Nuevo Usuario</span>
@@ -1590,7 +1607,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           {/* Cristian Shute Master Reservation Permissions Executive Banner */}
           {isShute && (
-            <div className="bg-gradient-to-r from-blue-900 via-indigo-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-blue-700/50 space-y-4 animate-fadeIn">
+            <div className="bg-gradient-to-r from-blue-900 via-indigo-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-blue-700/50 space-y-4 animate-fadeIn motion-reduce:animate-none">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1.5 max-w-2xl">
                   <div className="flex items-center space-x-2">
@@ -1620,7 +1637,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleBulkSetPermissions('all_enabled')}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-11 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-95 motion-reduce:active:scale-100 text-white text-xs font-bold transition motion-reduce:transition-none shadow-xs flex items-center gap-1.5 cursor-pointer"
                       title="Activa la creación, edición y eliminación de reservas para todos los usuarios, incluidas las cuentas maestras"
                     >
                       <Check className="w-3.5 h-3.5" />
@@ -1629,7 +1646,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleBulkSetPermissions('create_only')}
-                      className="px-3 py-1.5 rounded-xl bg-amber-500/90 hover:bg-amber-500 active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-11 px-3 py-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-95 motion-reduce:active:scale-100 text-white text-xs font-bold transition motion-reduce:transition-none shadow-xs flex items-center gap-1.5 cursor-pointer"
                       title="Permite a todos los usuarios crear reservas y bloquea la edición y eliminación"
                     >
                       <CalendarPlus className="w-3.5 h-3.5" />
@@ -1638,7 +1655,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleBulkSetPermissions('view_only')}
-                      className="px-3 py-1.5 rounded-xl bg-slate-700/90 hover:bg-slate-700 active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-11 px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 active:scale-95 motion-reduce:active:scale-100 text-white text-xs font-bold transition motion-reduce:transition-none shadow-xs flex items-center gap-1.5 cursor-pointer"
                       title="Desactiva la creación, edición y eliminación de reservas para todos los usuarios, incluidas las cuentas maestras"
                     >
                       <Lock className="w-3.5 h-3.5" />
@@ -1649,7 +1666,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
 
               {permissionSuccessToast && (
-                <div className="text-xs font-bold px-3.5 py-2 bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 rounded-xl animate-fadeIn flex items-center gap-2">
+                <div className="text-xs font-bold px-3.5 py-2 bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 rounded-xl animate-fadeIn motion-reduce:animate-none flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>{permissionSuccessToast}</span>
                 </div>
@@ -1661,23 +1678,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {showCategories ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Usuarios</div>
+                <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">Total Usuarios</div>
                 <div className="text-2xl font-black text-slate-900 mt-1">{userStats.total}</div>
               </div>
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
-                <div className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Administradores</div>
+                <div className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">Administradores</div>
                 <div className="text-2xl font-black text-blue-700 mt-1">
                   {userStats.admins}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
-                <div className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Coordinación</div>
+                <div className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Coordinación</div>
                 <div className="text-2xl font-black text-emerald-700 mt-1">
                   {userStats.coordinators}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
-                <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Recepción / Otros</div>
+                <div className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">Recepción / Otros</div>
                 <div className="text-2xl font-black text-indigo-700 mt-1">
                   {userStats.others}
                 </div>
@@ -1685,29 +1702,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
           ) : (
             <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs inline-block">
-              <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Usuarios</div>
+              <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">Total Usuarios</div>
               <div className="text-2xl font-black text-slate-900 mt-1">{effectiveUsers.length}</div>
             </div>
           )}
 
           {/* Search & Filter Tools */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-center gap-3">
+          <div className="soft-card rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-3">
             <div className="relative flex-1 w-full">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search aria-hidden="true" className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
+                aria-label="Buscar usuarios"
                 placeholder={showCategories ? "Buscar por nombre, usuario, rol o teléfono..." : "Buscar por nombre, usuario o teléfono..."}
                 value={userSearchQuery}
                 onChange={(e) => setUserSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+                className="min-h-11 w-full pl-9 pr-4 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
               />
             </div>
 
             {showCategories && (
               <select
+                aria-label="Filtrar por rol"
                 value={userRoleFilter}
                 onChange={(e) => setUserRoleFilter(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="min-h-11 w-full sm:w-auto px-3 py-2 text-xs bg-white border border-[var(--border-control)] rounded-xl text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="">Todos los Roles</option>
                 <option value="Administrador">Administrador</option>
@@ -1771,7 +1790,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     {usr.phone && (
                       <div className="space-y-1.5 text-xs text-slate-600 pt-1">
                         <div className="flex items-center gap-2">
-                          <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <Phone className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                           <span>{usr.phone}</span>
                         </div>
                       </div>
@@ -1805,10 +1824,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               handleOpenUserForm(usr);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition cursor-pointer flex items-center gap-1"
+                          className="min-h-11 px-3 py-1.5 rounded-lg text-[10px] font-bold text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 transition motion-reduce:transition-none cursor-pointer flex items-center gap-1"
                           title="Restablecer o modificar clave de este usuario"
                         >
-                          <KeyRound className="w-3 h-3 text-amber-600" />
+                          <KeyRound className="w-3 h-3 text-amber-700" />
                           <span>Cambiar Clave</span>
                         </button>
                       )}
@@ -1818,7 +1837,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <div className="bg-slate-50/90 border border-slate-200 rounded-xl p-3 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                          <CalendarPlus className="w-3.5 h-3.5 text-blue-600" />
+                          <CalendarPlus className="w-3.5 h-3.5 text-blue-700" />
                           <span>Permisos de Reservas</span>
                         </span>
                         {isShute ? (
@@ -1848,7 +1867,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     !userCanCreateReservations(usr)
                                   )
                                 }
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1 border ${
+                                className={`min-h-11 px-3 py-1.5 rounded-full text-[10px] font-extrabold transition motion-reduce:transition-none cursor-pointer flex items-center gap-1 border ${
                                   userCanCreateReservations(usr)
                                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
                                     : 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200'
@@ -1857,12 +1876,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               >
                                 {userCanCreateReservations(usr) ? (
                                   <>
-                                    <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
+                                    <Check className="w-3 h-3 text-emerald-700 stroke-[3]" />
                                     <span>Activado</span>
                                   </>
                                 ) : (
                                   <>
-                                    <X className="w-3 h-3 text-rose-600 stroke-[3]" />
+                                    <X className="w-3 h-3 text-rose-700 stroke-[3]" />
                                     <span>Bloqueado</span>
                                   </>
                                 )}
@@ -1895,7 +1914,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     !userCanEditReservations(usr)
                                   )
                                 }
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1 border ${
+                                className={`min-h-11 px-3 py-1.5 rounded-full text-[10px] font-extrabold transition motion-reduce:transition-none cursor-pointer flex items-center gap-1 border ${
                                   userCanEditReservations(usr)
                                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
                                     : 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200'
@@ -1904,12 +1923,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               >
                                 {userCanEditReservations(usr) ? (
                                   <>
-                                    <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
+                                    <Check className="w-3 h-3 text-emerald-700 stroke-[3]" />
                                     <span>Activado</span>
                                   </>
                                 ) : (
                                   <>
-                                    <X className="w-3 h-3 text-rose-600 stroke-[3]" />
+                                    <X className="w-3 h-3 text-rose-700 stroke-[3]" />
                                     <span>Bloqueado</span>
                                   </>
                                 )}
@@ -1942,7 +1961,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     !userCanDeleteReservations(usr)
                                   )
                                 }
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1 border ${
+                                className={`min-h-11 px-3 py-1.5 rounded-full text-[10px] font-extrabold transition motion-reduce:transition-none cursor-pointer flex items-center gap-1 border ${
                                   userCanDeleteReservations(usr)
                                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
                                     : 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200'
@@ -1951,12 +1970,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               >
                                 {userCanDeleteReservations(usr) ? (
                                   <>
-                                    <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
+                                    <Check className="w-3 h-3 text-emerald-700 stroke-[3]" />
                                     <span>Activado</span>
                                   </>
                                 ) : (
                                   <>
-                                    <X className="w-3 h-3 text-rose-600 stroke-[3]" />
+                                    <X className="w-3 h-3 text-rose-700 stroke-[3]" />
                                     <span>Bloqueado</span>
                                   </>
                                 )}
@@ -1979,16 +1998,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                   {/* Actions Footer */}
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-[10px] font-mono text-slate-600">
                       {isMaster ? 'Super Administrador' : (usr.isCustom ? 'Personalizado' : 'Sistema')}
                     </span>
                     {canManageUsers && (
                       <div className="flex items-center space-x-1.5">
                         <button
                           onClick={() => handleOpenUserForm(usr)}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5"
+                          className="min-h-11 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[var(--border-control)] transition motion-reduce:transition-none cursor-pointer flex items-center gap-1.5"
                         >
-                          <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                          <Edit2 className="w-3.5 h-3.5 text-slate-600" />
                           <span>Editar</span>
                         </button>
                         {isMaster ? (
@@ -1996,16 +2015,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             title="Cuenta maestra protegida contra la eliminación."
                             className="px-2 py-1 bg-amber-50 text-amber-800 border border-amber-200/80 rounded-lg text-[10px] font-bold flex items-center gap-1 shadow-2xs"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                            <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
                             Protegido
                           </span>
                         ) : (
                           <button
                             onClick={() => setUserToDelete(usr)}
-                            className="p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer flex items-center justify-center"
+                            className="min-h-11 min-w-11 p-2 rounded-lg text-rose-700 hover:text-rose-800 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition motion-reduce:transition-none cursor-pointer flex items-center justify-center"
                             title="Eliminar usuario"
+                            aria-label="Eliminar usuario"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
@@ -2017,20 +2037,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
 
           {filteredUsers.length === 0 && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
-              <Users className="w-10 h-10 text-slate-300 mx-auto" />
-              <div className="text-sm font-bold text-slate-700">No se encontraron usuarios</div>
-              <p className="text-xs text-slate-500">Prueba ajustando los filtros de búsqueda o crea un nuevo usuario.</p>
-              {canManage && (
-                <button
-                  onClick={() => handleOpenUserForm()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold shadow-xs hover:bg-blue-700 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Crear Nuevo Usuario
-                </button>
-              )}
-            </div>
+            <EmptyState
+              icon={<Users className="w-6 h-6" />}
+              title="No se encontraron usuarios"
+              description="Prueba ajustando los filtros de búsqueda o crea un nuevo usuario."
+              action={
+                canManage
+                  ? {
+                      label: 'Crear Nuevo Usuario',
+                      icon: <Plus className="w-4 h-4" />,
+                      onClick: () => handleOpenUserForm(),
+                    }
+                  : undefined
+              }
+            />
           )}
         </div>
       )}
@@ -2043,7 +2063,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Inventario de Equipamiento y Recursos Compartidos
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Gestiona el stock de proyectores, micrófonos, parlantes, mobiliario y tecnología con control de disponibilidad en tiempo real.
               </p>
             </div>
@@ -2068,16 +2088,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       }
                     });
                   }}
-                  className="flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 transition shadow-xs cursor-pointer"
+                  className="min-h-11 flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 transition motion-reduce:transition-none shadow-xs cursor-pointer"
                   title="Restablecer catálogo estándar"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                  <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
                   <span>Restablecer</span>
                 </button>
                 <button
                   id="btn-add-equipment"
                   onClick={() => handleOpenEquipmentForm()}
-                  className="flex items-center space-x-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm transition cursor-pointer"
+                  className="min-h-11 flex items-center space-x-2 px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-sm transition motion-reduce:transition-none cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Nuevo Equipamiento</span>
@@ -2087,21 +2107,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
 
           {/* Search & Filter Bar */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-center gap-3">
+          <div className="soft-card rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-3">
             <div className="relative flex-1 w-full">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search aria-hidden="true" className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
+                aria-label="Buscar equipamiento"
                 placeholder="Buscar por nombre, categoría o descripción..."
                 value={equipmentSearchQuery}
                 onChange={(e) => setEquipmentSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+                className="min-h-11 w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
               />
             </div>
             <select
+              aria-label="Filtrar equipamiento por categoría"
               value={equipmentCategoryFilter}
               onChange={(e) => setEquipmentCategoryFilter(e.target.value)}
-              className="w-full sm:w-56 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="min-h-11 w-full sm:w-56 px-3 py-2 text-xs bg-white border border-[var(--border-control)] rounded-xl text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               <option value="">Todas las categorías ({effectiveEquipment.length})</option>
               <option value="Audiovisual">Audiovisual</option>
@@ -2144,7 +2166,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     </div>
 
                     {eq.description && (
-                      <p className="text-[11px] text-slate-500 line-clamp-2">
+                      <p className="text-[11px] text-slate-600 line-clamp-2">
                         {eq.description}
                       </p>
                     )}
@@ -2154,15 +2176,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100 mt-3">
                     {/* Quick stock stepper */}
                     <div className="flex items-center space-x-1">
-                      <span className="text-[10px] font-bold text-slate-400 mr-1">Cantidad:</span>
+                      <span className="text-[10px] font-bold text-slate-600 mr-1">Cantidad:</span>
                       {canManage && (
                         <>
                           <button
                             type="button"
                             onClick={() => handleQuickStockChange(eq, -1)}
                             disabled={eq.totalQuantity <= 1}
-                            className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                            className="min-h-11 min-w-11 rounded-md bg-slate-100 hover:bg-slate-200 border border-[var(--border-control)] text-slate-700 font-bold text-xs flex items-center justify-center disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer"
                             title="Disminuir stock"
+                            aria-label="Disminuir stock"
                           >
                             -
                           </button>
@@ -2170,8 +2193,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleQuickStockChange(eq, 1)}
-                            className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center cursor-pointer"
+                            className="min-h-11 min-w-11 rounded-md bg-slate-100 hover:bg-slate-200 border border-[var(--border-control)] text-slate-700 font-bold text-xs flex items-center justify-center transition motion-reduce:transition-none cursor-pointer"
                             title="Aumentar stock"
+                            aria-label="Aumentar stock"
                           >
                             +
                           </button>
@@ -2184,9 +2208,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       <div className="flex items-center space-x-1.5">
                         <button
                           onClick={() => handleOpenEquipmentForm(eq)}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5"
+                          className="min-h-11 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[var(--border-control)] transition motion-reduce:transition-none cursor-pointer flex items-center gap-1.5"
                         >
-                          <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                          <Edit2 className="w-3.5 h-3.5 text-slate-600" />
                           <span>Editar</span>
                         </button>
                         <button
@@ -2206,10 +2230,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             }
                             setEquipmentToDelete(eq);
                           }}
-                          className="p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer flex items-center justify-center"
+                          className="min-h-11 min-w-11 p-2 rounded-lg text-rose-700 hover:text-rose-800 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition motion-reduce:transition-none cursor-pointer flex items-center justify-center"
                           title="Eliminar equipamiento"
+                          aria-label="Eliminar equipamiento"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}
@@ -2220,20 +2245,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
 
           {filteredEquipment.length === 0 && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
-              <Package className="w-10 h-10 text-slate-300 mx-auto" />
-              <div className="text-sm font-bold text-slate-700">No se encontraron ítems de equipamiento</div>
-              <p className="text-xs text-slate-500">Prueba ajustando los filtros o registra un nuevo recurso para préstamos.</p>
-              {canManage && (
-                <button
-                  onClick={() => handleOpenEquipmentForm()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold shadow-xs hover:bg-blue-700 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Crear Nuevo Equipamiento
-                </button>
-              )}
-            </div>
+            <EmptyState
+              icon={<Package className="w-6 h-6" />}
+              title="No se encontraron ítems de equipamiento"
+              description="Prueba ajustando los filtros o registra un nuevo recurso para préstamos."
+              action={
+                canManage
+                  ? {
+                      label: 'Crear Nuevo Equipamiento',
+                      icon: <Plus className="w-4 h-4" />,
+                      onClick: () => handleOpenEquipmentForm(),
+                    }
+                  : undefined
+              }
+            />
           )}
         </div>
       )}
@@ -2243,8 +2268,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="space-y-4">
           <Suspense
             fallback={
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+              <div className="soft-card rounded-2xl p-12 text-center text-slate-600 text-xs flex items-center justify-center gap-2">
+                <div className="w-5 h-5 border-2 border-blue-700 border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
                 <span>Cargando mantenciones...</span>
               </div>
             }
@@ -2268,8 +2293,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="space-y-4">
           <Suspense
             fallback={
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+              <div className="soft-card rounded-2xl p-12 text-center text-slate-600 text-xs flex items-center justify-center gap-2">
+                <div className="w-5 h-5 border-2 border-blue-700 border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
                 <span>Cargando directorio de solicitantes...</span>
               </div>
             }
@@ -2289,8 +2314,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {activeTab === 'gmail' && (
         <Suspense
           fallback={
-            <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-              <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <div className="soft-card rounded-2xl p-12 text-center text-slate-600 text-xs flex items-center justify-center gap-2">
+              <div className="w-5 h-5 border-2 border-blue-700 border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
               <span>Cargando configuración de despacho...</span>
             </div>
           }
@@ -2309,8 +2334,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {activeTab === 'recurring' && (
         <Suspense
           fallback={
-            <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-              <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <div className="soft-card rounded-2xl p-12 text-center text-slate-600 text-xs flex items-center justify-center gap-2">
+              <div className="w-5 h-5 border-2 border-blue-700 border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
               <span>Cargando actividades recurrentes...</span>
             </div>
           }
@@ -2329,8 +2354,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL FORM: CREATE / EDIT USER --- */}
       {isUserFormOpen && (
-        <ModalOverlay onClose={() => setIsUserFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto animate-fadeIn">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto my-8 animate-scaleUp">
+        <ModalOverlay onClose={() => setIsUserFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto animate-fadeIn motion-reduce:animate-none">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto my-8 animate-scaleUp motion-reduce:animate-none">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-3">
@@ -2343,13 +2368,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <h3 className="text-lg font-bold text-slate-900">
                     {editingUsername ? 'Editar Usuario' : 'Crear Nuevo Usuario'}
                   </h3>
-                  <p className="text-xs text-slate-500">Asigna nombre, rol, clave y opciones de perfil</p>
+                  <p className="text-xs text-slate-600">Asigna nombre, rol, clave y opciones de perfil</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Cerrar modal de usuario"
                 onClick={() => setIsUserFormOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2357,7 +2383,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             {/* Error Notification */}
             {userFormError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2 animate-fadeIn">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2 animate-fadeIn motion-reduce:animate-none">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{userFormError}</span>
               </div>
@@ -2375,7 +2401,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Ej: Carla Morales, Roberto Lagos"
                   value={userForm.name}
                   onChange={(e) => handleUserNameChange(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                  className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-semibold"
                   autoFocus
                 />
               </div>
@@ -2392,7 +2418,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     placeholder="ej: carla.morales"
                     value={userForm.username}
                     onChange={(e) => setUserForm({ ...userForm, username: e.target.value.toLowerCase() })}
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                    className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-mono"
                   />
                 </div>
 
@@ -2408,7 +2434,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     placeholder="Ej: CM"
                     value={userForm.initials}
                     onChange={(e) => setUserForm({ ...userForm, initials: e.target.value.toUpperCase() })}
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                    className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-bold"
                   />
                 </div>
               </div>
@@ -2424,7 +2450,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     value={userForm.role}
                     onChange={(e) => setUserForm({ ...userForm, role: e.target.value,
                       ...(!editingUsername && !isShute ? defaultNewUserPermissions(e.target.value) : {}) })}
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="min-h-11 w-full px-3 py-2 text-xs bg-white border border-[var(--border-control)] rounded-xl text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="Administrador">👑 Administrador (Acceso total, panel maestro y usuarios)</option>
                     <option value="Coordinador">📋 Coordinador (Planificación, edición y reservas)</option>
@@ -2447,7 +2473,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       const newPass = generateRandomPassword(userForm.name);
                       setUserForm({ ...userForm, passwordHash: newPass });
                     }}
-                    className="text-[11px] font-bold text-blue-600 hover:text-blue-700 cursor-pointer flex items-center gap-1"
+                    className="text-[11px] font-bold text-blue-700 hover:text-blue-800 cursor-pointer flex items-center gap-1"
                     title="Generar nueva clave segura"
                   >
                     🎲 Generar Clave Segura
@@ -2464,19 +2490,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     placeholder={editingUsername ? 'Deja vacío para conservar la clave actual' : 'Nueva clave de al menos ocho caracteres...'}
                     value={userForm.passwordHash}
                     onChange={(e) => setUserForm({ ...userForm, passwordHash: e.target.value })}
-                    className="w-full pl-3.5 pr-10 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-mono font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="min-h-11 w-full pl-3.5 pr-10 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 font-mono font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                   <button
                     type="button"
                     onClick={() => setShowFormPassword(!showFormPassword)}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-600 hover:text-slate-800 transition motion-reduce:transition-none cursor-pointer"
                     title={showFormPassword ? "Ocultar clave" : "Mostrar clave"}
+                    aria-label={showFormPassword ? "Ocultar clave" : "Mostrar clave"}
                   >
                     {showFormPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                <p className="text-[11px] text-slate-600 mt-1 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-slate-600 shrink-0" />
                   <span>Por seguridad institucional, las claves se almacenan de forma protegida y no se exponen en texto plano.</span>
                 </p>
               </div>
@@ -2516,7 +2543,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="+56 9 1234 5678"
                   value={userForm.phone || ''}
                   onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+                  className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
                 />
               </div>
 
@@ -2552,7 +2579,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       onChange={(e) =>
                         setUserForm({ ...userForm, canCreateReservations: e.target.checked })
                       }
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 disabled:opacity-40 cursor-pointer"
+                      className="w-4 h-4 text-blue-600 rounded border-[var(--border-control)] focus:ring-blue-500 disabled:opacity-40 cursor-pointer"
                     />
                   </label>
 
@@ -2569,7 +2596,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       onChange={(e) =>
                         setUserForm({ ...userForm, canEditReservations: e.target.checked })
                       }
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 disabled:opacity-40 cursor-pointer"
+                      className="w-4 h-4 text-blue-600 rounded border-[var(--border-control)] focus:ring-blue-500 disabled:opacity-40 cursor-pointer"
                     />
                   </label>
 
@@ -2586,7 +2613,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       onChange={(e) =>
                         setUserForm({ ...userForm, canDeleteReservations: e.target.checked })
                       }
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 disabled:opacity-40 cursor-pointer"
+                      className="w-4 h-4 text-blue-600 rounded border-[var(--border-control)] focus:ring-blue-500 disabled:opacity-40 cursor-pointer"
                     />
                   </label>
                 </div>
@@ -2619,13 +2646,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsUserFormOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs cursor-pointer"
+                  className="min-h-11 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 text-xs font-semibold shadow-xs transition motion-reduce:transition-none cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition cursor-pointer"
+                  className="min-h-11 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-md shadow-blue-700/20 transition motion-reduce:transition-none cursor-pointer"
                 >
                   {editingUsername ? 'Guardar Cambios' : 'Crear Usuario'}
                 </button>
@@ -2637,14 +2664,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL CONFIRM DELETE USER --- */}
       {userToDelete && (
-        <ModalOverlay onClose={() => setUserToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 animate-fadeIn">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-scaleUp">
+        <ModalOverlay onClose={() => setUserToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 animate-fadeIn motion-reduce:animate-none">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-scaleUp motion-reduce:animate-none">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 mx-auto">
               <Trash2 className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
               <h3 className="text-base font-bold text-slate-900">¿Eliminar Usuario?</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Estás a punto de revocar el acceso a <strong>{userToDelete.name}</strong> (@{userToDelete.username}). Esta acción no se puede deshacer.
               </p>
             </div>
@@ -2652,14 +2679,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setUserToDelete(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                className="flex-1 min-h-11 py-2.5 rounded-xl border border-[var(--border-control)] bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition motion-reduce:transition-none cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleDeleteUserConfirm}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                className="flex-1 min-h-11 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-sm transition motion-reduce:transition-none cursor-pointer"
               >
                 Eliminar
               </button>
@@ -2684,13 +2711,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <h3 className="text-lg font-bold text-slate-900">
                     {editingSpaceId ? 'Editar Espacio' : 'Nuevo Espacio / Sala'}
                   </h3>
-                  <p className="text-xs text-slate-500">Configura nombre, categoría y apariencia</p>
+                  <p className="text-xs text-slate-600">Configura nombre, categoría y apariencia</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Cerrar modal de espacio"
                 onClick={() => setIsSpaceFormOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
               >
                 ✕
               </button>
@@ -2720,7 +2748,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Ej: SALA 7, SALA MULTIUSO COMUNITARIA"
                   value={spaceForm.name}
                   onChange={(e) => setSpaceForm({ ...spaceForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                  className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-semibold"
                 />
               </div>
 
@@ -2731,7 +2759,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <select
                   value={spaceForm.category}
                   onChange={(e) => setSpaceForm({ ...spaceForm, category: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="min-h-11 w-full px-3 py-2 text-xs bg-white border border-[var(--border-control)] rounded-xl text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="Salas de Clases">Salas de Clases</option>
                   <option value="Eventos">Eventos y Auditorios</option>
@@ -2744,7 +2772,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               {/* Color */}
               <label className="block text-xs font-bold text-slate-700">Aforo orientativo (opcional)
-                <input type="number" min={1} step={1} value={spaceForm.capacity ?? ''} onChange={event => setSpaceForm({ ...spaceForm, capacity: event.target.value === '' ? undefined : Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+                <input type="number" min={1} step={1} value={spaceForm.capacity ?? ''} onChange={event => setSpaceForm({ ...spaceForm, capacity: event.target.value === '' ? undefined : Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border-control)] bg-white px-3 text-sm" />
               </label>
               <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" checked={spaceForm.activo !== false} onChange={event => setSpaceForm({ ...spaceForm, activo: event.target.checked })} className="h-4 w-4" />
@@ -2762,7 +2790,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Detalles sobre equipamiento disponible, mobiliario o restricciones..."
                   value={spaceForm.description}
                   onChange={(e) => setSpaceForm({ ...spaceForm, description: e.target.value })}
-                  className="w-full p-3 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full p-3 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -2789,13 +2817,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <h3 className="text-lg font-bold text-slate-900">
                     {editingActivityId ? 'Editar Tipo de Actividad / Préstamo' : 'Nuevo Tipo de Actividad / Préstamo'}
                   </h3>
-                  <p className="text-xs text-slate-500">Configura nombre, área temática, color y descripción</p>
+                  <p className="text-xs text-slate-600">Configura nombre, área temática, color y descripción</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Cerrar modal de actividad"
                 onClick={() => setIsActivityFormOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
               >
                 ✕
               </button>
@@ -2813,7 +2842,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Ej: TALLER DE DANZA, PRÉSTAMO VECINAL, CONVENIO MUNICIPAL"
                   value={activityForm.name}
                   onChange={(e) => setActivityForm({ ...activityForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                  className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-semibold"
                 />
               </div>
 
@@ -2824,7 +2853,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <select
                   value={activityForm.category}
                   onChange={(e) => setActivityForm({ ...activityForm, category: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="min-h-11 w-full px-3 py-2 text-xs bg-white border border-[var(--border-control)] rounded-xl text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="Formación y Desarrollo">Formación y Desarrollo</option>
                   <option value="Deportes y Actividad Física">Deportes y Actividad Física</option>
@@ -2840,7 +2869,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {/* Color */}
               <AdminColorPicker palette={ACTIVITY_COLOR_PALETTE} label="Color de Etiqueta" color={activityForm.color} onChange={(color) => setActivityForm({ ...activityForm, color })}
                 unavailableColors={activityTypes.filter(item => item.id !== editingActivityId).map(item => item.color)} />
-              <p className="text-xs text-slate-500">Se asigna un color disponible automáticamente. Los colores en uso por otro tipo están deshabilitados.</p>
+              <p className="text-xs text-slate-600">Se asigna un color disponible automáticamente. Los colores en uso por otro tipo están deshabilitados.</p>
 
               {/* Descripción */}
               <div>
@@ -2852,7 +2881,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Describe los objetivos, público objetivo, condiciones o requisitos..."
                   value={activityForm.description}
                   onChange={(e) => setActivityForm({ ...activityForm, description: e.target.value })}
-                  className="w-full p-3 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full p-3 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -2865,24 +2894,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL FORM: CREATE / EDIT EQUIPMENT --- */}
       {isEquipmentFormOpen && (
-        <ModalOverlay onClose={() => setIsEquipmentFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto animate-fadeIn">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-8 animate-scaleUp">
+        <ModalOverlay onClose={() => setIsEquipmentFormOpen(false)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 overflow-y-auto animate-fadeIn motion-reduce:animate-none">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-8 animate-scaleUp motion-reduce:animate-none">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-xs">
+                <div className="w-9 h-9 rounded-xl bg-blue-700 flex items-center justify-center text-white shadow-xs">
                   <Package className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">
                     {editingEquipmentId ? 'Editar Equipamiento' : 'Nuevo Equipamiento / Recurso'}
                   </h3>
-                  <p className="text-xs text-slate-500">Configura nombre, categoría, stock total y descripción</p>
+                  <p className="text-xs text-slate-600">Configura nombre, categoría, stock total y descripción</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Cerrar modal de equipamiento"
                 onClick={() => setIsEquipmentFormOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition motion-reduce:transition-none cursor-pointer"
               >
                 ✕
               </button>
@@ -2900,7 +2930,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Ej: Data Show HD, Telón Móvil, Set de Colchonetas, Micrófono"
                   value={equipmentForm.name}
                   onChange={(e) => setEquipmentForm({ ...equipmentForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                  className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-semibold"
                   autoFocus
                 />
               </div>
@@ -2913,7 +2943,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <select
                     value={equipmentForm.category}
                     onChange={(e) => setEquipmentForm({ ...equipmentForm, category: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="min-h-11 w-full px-3 py-2 text-xs bg-white border border-[var(--border-control)] rounded-xl text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="Audiovisual">Audiovisual</option>
                     <option value="Audio">Audio y Sonido</option>
@@ -2935,7 +2965,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     max={500}
                     value={equipmentForm.totalQuantity}
                     onChange={(e) => setEquipmentForm({ ...equipmentForm, totalQuantity: parseInt(e.target.value, 10) || 1 })}
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="min-h-11 w-full px-3.5 py-2 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
@@ -2949,7 +2979,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Describe los conectores (HDMI/VGA), accesorios incluidos, marcas o condiciones de uso..."
                   value={equipmentForm.description || ''}
                   onChange={(e) => setEquipmentForm({ ...equipmentForm, description: e.target.value })}
-                  className="w-full p-3 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full p-3 text-xs bg-slate-50 border border-[var(--border-control)] rounded-xl text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -2962,14 +2992,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* --- MODAL CONFIRM DELETE EQUIPMENT --- */}
       {equipmentToDelete && (
-        <ModalOverlay onClose={() => setEquipmentToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 animate-fadeIn">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-scaleUp">
+        <ModalOverlay onClose={() => setEquipmentToDelete(null)} className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/55 animate-fadeIn motion-reduce:animate-none">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-scaleUp motion-reduce:animate-none">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 mx-auto">
               <Trash2 className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
               <h3 className="text-base font-bold text-slate-900">¿Eliminar Equipamiento?</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Estás a punto de eliminar <strong>{equipmentToDelete.name}</strong> del inventario.
               </p>
             </div>
@@ -2977,14 +3007,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setEquipmentToDelete(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                className="flex-1 min-h-11 py-2.5 rounded-xl border border-[var(--border-control)] bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition motion-reduce:transition-none cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleDeleteEquipmentConfirm}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                className="flex-1 min-h-11 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-sm transition motion-reduce:transition-none cursor-pointer"
               >
                 Eliminar
               </button>

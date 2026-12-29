@@ -371,14 +371,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
     <ModalOverlay
       onClose={handleClose}
       aria-label="Crear reserva automática desde solicitud escrita"
-      className="fixed inset-0 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150"
+      className="fixed inset-0 flex items-center justify-center p-2 sm:p-4 bg-slate-900/55 overflow-y-auto animate-in fade-in duration-150 motion-reduce:animate-none"
     >
-      <div className="relative my-auto w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative my-auto w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] animate-in fade-in zoom-in-95 duration-150 motion-reduce:animate-none">
         {/* Header */}
         <header className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-600/30 border border-blue-400/40 flex items-center justify-center text-blue-300 shrink-0">
-              <Sparkles className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-blue-700/40 border border-blue-400/40 flex items-center justify-center text-blue-200 shrink-0">
+              <Sparkles className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold tracking-tight truncate">
@@ -393,9 +393,9 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
             type="button"
             onClick={handleClose}
             aria-label="Cerrar asistente de solicitud"
-            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            className="min-h-11 min-w-11 p-2 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition motion-reduce:transition-none cursor-pointer flex items-center justify-center shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </header>
 
@@ -406,18 +406,18 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="quick-request-textarea"
-                className="text-xs font-bold uppercase tracking-wider text-slate-700"
+                className="text-xs font-bold uppercase tracking-wider text-slate-800"
               >
                 1. Escribe o pega la solicitud (WhatsApp, correo o texto libre)
               </label>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-slate-500">Ejemplos rápidos:</span>
+                <span className="text-[11px] text-slate-600">Ejemplos rápidos:</span>
                 {SAMPLE_PROMPTS.map((sample, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleTextChange(sample.text)}
-                    className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-semibold transition cursor-pointer"
+                    className="min-h-11 px-3 py-1.5 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-[var(--border-control)] text-[11px] font-semibold transition motion-reduce:transition-none cursor-pointer"
                   >
                     {sample.label}
                   </button>
@@ -432,10 +432,10 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
               value={rawText}
               onChange={(e) => handleTextChange(e.target.value)}
               placeholder="Ejemplo: Juan Pérez, RUT 12.345.678-9, tel +56 9 8765 4321, correo juan@lascondes.cl, solicita Auditorio para Taller de Yoga el 15-11-2026 de 10:00 a 12:00 para 25 personas, requiere proyector y micrófono..."
-              className="w-full rounded-xl border border-slate-300 bg-slate-50/60 focus:bg-white p-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition"
+              className="w-full rounded-xl border border-[var(--border-control)] bg-white p-3 text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-transparent transition motion-reduce:transition-none"
               autoFocus
             />
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-600">
               Puedes escribir los datos en cualquier orden. Si incluyes varias personas o fechas, usa etiquetas como «Solicitante:», «Fecha inicio:» y «Fecha fin:».
             </p>
             {analysisNotice && <p aria-live="polite" className="rounded-lg bg-blue-50 p-3 text-xs text-blue-900">{analysisNotice}</p>}
@@ -493,8 +493,8 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {/* Solicitante */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <User className="w-3.5 h-3.5 text-blue-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <User className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                   Nombre Solicitante / Responsable
                 </span>
                 <input
@@ -502,14 +502,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                   value={effective.responsable}
                   onChange={(e) => setOverrides((prev) => ({ ...prev, responsable: e.target.value }))}
                   placeholder="Ej: María González"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* RUT */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <CreditCard className="w-3.5 h-3.5 text-slate-500" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <CreditCard className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                   R.U.T.
                 </span>
                 <input
@@ -517,14 +517,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                   value={effective.rut}
                   onChange={(e) => setOverrides((prev) => ({ ...prev, rut: e.target.value }))}
                   placeholder="12.345.678-9"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Teléfono */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                   Teléfono
                 </span>
                 <input
@@ -534,14 +534,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                     setOverrides((prev) => ({ ...prev, telefonoContacto: e.target.value }))
                   }
                   placeholder="+56 9 1234 5678"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Correo */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Mail className="w-3.5 h-3.5 text-indigo-700" aria-hidden="true" />
                   Correo Electrónico
                 </span>
                 <input
@@ -551,14 +551,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                     setOverrides((prev) => ({ ...prev, emailContacto: e.target.value }))
                   }
                   placeholder="correo@ejemplo.cl"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Domicilio */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Home className="w-3.5 h-3.5 text-slate-500" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Home className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                   Domicilio
                 </span>
                 <input
@@ -566,14 +566,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                   value={effective.domicilio}
                   onChange={(e) => setOverrides((prev) => ({ ...prev, domicilio: e.target.value }))}
                   placeholder="Av. Apoquindo 3400"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Participantes */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-amber-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
                   Participantes (Aforo)
                 </span>
                 <input
@@ -587,14 +587,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                       cantidadParticipantes: Math.max(1, parseInt(e.target.value, 10) || 1)
                     }))
                   }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Actividad / Descripción */}
               <label className="block space-y-1 sm:col-span-2">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                   Nombre de la Actividad / Motivo
                 </span>
                 <input
@@ -604,14 +604,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                     setOverrides((prev) => ({ ...prev, descripcion: e.target.value }))
                   }
                   placeholder="Ej: Taller de Yoga, Asamblea Vecinal..."
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Espacio */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-rose-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-rose-700" aria-hidden="true" />
                   Espacio Asignado
                 </span>
                 <select
@@ -623,7 +623,7 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                       spaceWasAutoSelected: false
                     }))
                   }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
                 >
                   {availableSpaces.map((sp) => (
                     <option key={sp.id} value={sp.name}>
@@ -635,8 +635,8 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
 
               {/* Fecha */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                   {effective.bookingMode === 'pattern' ? 'Inicio de Serie' : 'Fecha'}
                 </span>
                 <input
@@ -649,14 +649,14 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                       recurrenceStartDate: e.target.value
                     }))
                   }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Hora Inicio */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-blue-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                   Hora Inicio
                 </span>
                 <input
@@ -665,21 +665,21 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                   onChange={(e) =>
                     setOverrides((prev) => ({ ...prev, horaInicio: e.target.value }))
                   }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
 
               {/* Hora Término */}
               <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-indigo-700" aria-hidden="true" />
                   Hora Término
                 </span>
                 <input
                   type="time"
                   value={effective.horaFin}
                   onChange={(e) => setOverrides((prev) => ({ ...prev, horaFin: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </label>
             </div>
@@ -744,7 +744,7 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
                         spaceWasAutoSelected: false
                       }))
                     }
-                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition cursor-pointer shrink-0"
+                    className="min-h-11 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs transition motion-reduce:transition-none cursor-pointer shrink-0"
                   >
                     Cambiar a {formatDisplayTitle(effective.suggestedFreeSpace)}
                   </button>
@@ -785,7 +785,7 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
           <button
             type="button"
             onClick={handleClose}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer"
+            className="min-h-11 px-3.5 py-2 rounded-xl border border-[var(--border-control)] bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold transition motion-reduce:transition-none cursor-pointer"
           >
             Cancelar
           </button>
@@ -794,13 +794,15 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
             <button
               type="button"
               id="btn-open-in-full-form"
+              disabled={isSaving}
               onClick={() => {
+                if (isSaving) return;
                 cancelAnalysis();
                 onOpenInFullForm(effective);
               }}
-              className="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              className="min-h-11 px-3.5 py-2 rounded-xl border border-[var(--border-control)] bg-blue-50 hover:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed text-blue-900 text-xs font-bold flex items-center gap-1.5 transition motion-reduce:transition-none cursor-pointer"
             >
-              <FileEdit className="w-4 h-4 text-blue-600" />
+              <FileEdit className="w-4 h-4 text-blue-700" aria-hidden="true" />
               <span>Abrir en Formulario Completo</span>
             </button>
 
@@ -809,9 +811,9 @@ export const QuickRequestCreatorModal: React.FC<QuickRequestCreatorModalProps> =
               id="btn-auto-create-reservation"
               disabled={isSaving || isAnalyzing}
               onClick={handleAutoCreate}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              className="min-h-11 px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition motion-reduce:transition-none cursor-pointer"
             >
-              <Zap className="w-4 h-4" />
+              <Zap className="w-4 h-4" aria-hidden="true" />
               <span>
                 {isSaving
                   ? 'Creando reserva...'

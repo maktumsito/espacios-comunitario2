@@ -3,7 +3,8 @@ import { ModalOverlay } from './ModalOverlay';
 
 export const CalendarSkeleton: React.FC = () => {
   return (
-    <div className="w-full space-y-4 animate-pulse p-4">
+    <div role="status" aria-busy="true" aria-label="Cargando calendario" className="w-full space-y-4 animate-pulse motion-reduce:animate-none p-4">
+      <span className="sr-only">Cargando calendario...</span>
       {/* Header bar skeleton */}
       <div className="flex items-center justify-between">
         <div className="h-8 bg-slate-200 rounded-xl w-48" />
@@ -32,7 +33,8 @@ export const CalendarSkeleton: React.FC = () => {
 
 export const TimelineSkeleton: React.FC = () => {
   return (
-    <div className="w-full space-y-3 animate-pulse p-4">
+    <div role="status" aria-busy="true" aria-label="Cargando programación diaria" className="w-full space-y-3 animate-pulse motion-reduce:animate-none p-4">
+      <span className="sr-only">Cargando programación diaria...</span>
       <div className="h-8 bg-slate-200 rounded-xl w-64" />
       <div className="space-y-2">
         {Array.from({ length: 8 }).map((_, i) => (
@@ -52,9 +54,9 @@ export const TimelineSkeleton: React.FC = () => {
 export const PageLoadingSkeleton: React.FC<{ label: string }> = ({ label }) => (
   <div role="status" aria-live="polite" aria-busy="true" className="space-y-4 p-6">
     <span className="sr-only">{label}</span>
-    <div className="h-7 w-56 max-w-full rounded-lg bg-slate-200 animate-pulse" />
+    <div className="h-7 w-56 max-w-full rounded-lg bg-slate-200 animate-pulse motion-reduce:animate-none" />
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {[0, 1, 2].map(index => <div key={index} className="h-28 rounded-2xl border border-slate-200 bg-white p-4 animate-pulse"><div className="h-4 w-2/3 rounded bg-slate-100" /></div>)}
+      {[0, 1, 2].map(index => <div key={index} className="h-28 rounded-2xl border border-slate-200 bg-white p-4 animate-pulse motion-reduce:animate-none"><div className="h-4 w-2/3 rounded bg-slate-100" /></div>)}
     </div>
   </div>
 );
@@ -67,8 +69,8 @@ export const ModalLoadingFallback: React.FC<{ label?: string; onClose?: () => vo
       aria-live="polite"
       className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/55 p-4 transition-opacity duration-100 [animation-duration:100ms] motion-reduce:transition-none motion-reduce:animate-none animate-fadeIn"
     >
-      <div className="bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-xl flex items-center gap-3 text-sm font-semibold text-slate-700">
-        <span className="h-4 w-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin shrink-0" />
+      <div className="bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-xl flex items-center gap-3 text-sm font-semibold text-slate-800">
+        <span className="h-4 w-4 rounded-full border-2 border-blue-700 border-t-transparent animate-spin motion-reduce:animate-none shrink-0" />
         <span>{label}</span>
       </div>
     </ModalOverlay>
@@ -82,9 +84,9 @@ export const RevalidationBanner: React.FC<{ isRevalidating: boolean }> = ({ isRe
     <div
       role="status"
       aria-live="polite"
-      className="bg-blue-600 text-white text-xs font-semibold py-1.5 px-4 text-center flex items-center justify-center space-x-2 shadow-inner animate-in fade-in duration-100 [animation-duration:100ms] motion-reduce:animate-none"
+      className="bg-blue-700 text-white text-xs font-semibold py-1.5 px-4 text-center flex items-center justify-center space-x-2 shadow-inner animate-in fade-in duration-100 [animation-duration:100ms] motion-reduce:animate-none"
     >
-      <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+      <span className="w-2 h-2 rounded-full bg-white animate-ping motion-reduce:animate-none" />
       <span>Actualizando datos en tiempo real con la nube municipal...</span>
     </div>
   );

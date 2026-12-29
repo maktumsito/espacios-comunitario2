@@ -56,6 +56,12 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
   allReservations,
   editingReservation,
 }) => {
+  const [responsableTouched, setResponsableTouched] = React.useState(false);
+  React.useEffect(() => {
+    setResponsableTouched(false);
+  }, [formData.id]);
+
+  const showResponsableError = responsableTouched && !(formData.responsable || '').trim();
   const deferredResponsable = React.useDeferredValue(formData.responsable || '');
   const visibleResponsablesOptions = React.useMemo(() => {
     if (uniqueResponsablesList.length <= MAX_DATALIST_OPTIONS) {
@@ -97,12 +103,12 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
         {/* Responsable Input */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="input-reserva-responsable" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-              <User className="w-3.5 h-3.5 text-blue-500" />
+            <label htmlFor="input-reserva-responsable" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+              <User className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
               <span>Responsable / Solicitante *</span>
             </label>
             {hasAutoFilledContact && (
-              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
                 ✓ Autocompletado
               </span>
             )}
@@ -113,14 +119,27 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             type="text"
             required
             placeholder="Nombre del monitor o solicitante"
+            aria-invalid={showResponsableError}
+            aria-describedby={showResponsableError ? 'responsable-error' : undefined}
             value={formData.responsable || ''}
             onChange={(e) => handleResponsableChange(e.target.value)}
             onBlur={(e) => {
+              setResponsableTouched(true);
               const clean = sanitizeFieldOnBlur(e.target.value, 'singleline');
               if (clean !== (formData.responsable || '')) handleResponsableChange(clean);
             }}
-            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs font-medium"
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 shadow-xs font-medium transition motion-reduce:transition-none ${
+              showResponsableError
+                ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
+            }`}
           />
+          {showResponsableError && (
+            <p id="responsable-error" aria-live="polite" className="text-xs font-semibold text-rose-700 flex items-center gap-1.5 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" aria-hidden="true" />
+              <span>Ingresa el nombre del responsable o solicitante.</span>
+            </p>
+          )}
           <datalist id="datalist-responsables">
             {visibleResponsablesOptions.map((item) => (
               <option key={item.responsable} value={item.responsable}>
@@ -133,12 +152,12 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
         {/* RUT */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="input-reserva-rut" className="font-semibold text-slate-700">
-              R.U.T. Solicitante <span className="text-xs font-normal text-slate-500">(opcional)</span>
+            <label htmlFor="input-reserva-rut" className="font-semibold text-slate-800">
+              R.U.T. Solicitante <span className="text-xs font-normal text-slate-600">(opcional)</span>
             </label>
             {formData.rut && rutValidation.isValid && (
-              <span className="text-[10px] text-emerald-600 font-bold flex items-center space-x-0.5">
-                <CheckCircle2 className="w-3 h-3" />
+              <span className="text-[10px] text-emerald-700 font-bold flex items-center space-x-0.5">
+                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                 <span>Válido</span>
               </span>
             )}
@@ -155,17 +174,17 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
               const formatted = formatRut(val);
               setFormData({ ...formData, rut: formatted || val });
             }}
-            className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 shadow-xs font-mono ${
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 shadow-xs font-mono transition motion-reduce:transition-none ${
               formData.rut && !rutValidation.isValid
-                ? 'border-rose-400 bg-rose-50/20 text-rose-950 focus:ring-rose-400'
-                : 'border-slate-200 focus:ring-blue-500'
+                ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
             }`}
           />
           {previous && (canFill || conflict || needsConfirmation) && (
-            <div role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
+            <div role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-sm text-amber-950">
               {conflict ? 'Los datos difieren del historial de este RUT. Confírmalos con el solicitante.' :
                 needsConfirmation ? 'Confirma el contacto. El registro anterior es antiguo o no tiene teléfono.' : null}
-              {!conflict && canFill && <button type="button" className="block min-h-11 font-semibold underline"
+              {!conflict && canFill && <button type="button" className="block min-h-11 font-semibold underline cursor-pointer"
                 onClick={() => setFormData(prev => ({ ...prev,
                   responsable: prev.responsable || previous.responsable,
                   telefonoContacto: prev.telefonoContacto || previous.telefonoContacto,
@@ -175,8 +194,8 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             </div>
           )}
           {formData.rut && !rutValidation.isValid && (
-            <p id="rut-error" aria-live="polite" className="text-[11px] text-rose-600 font-semibold flex items-center space-x-1 mt-0.5">
-              <AlertTriangle className="w-3 h-3 shrink-0" />
+            <p id="rut-error" aria-live="polite" className="text-xs font-semibold text-rose-700 flex items-center gap-1.5 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" aria-hidden="true" />
               <span>{rutValidation.error}</span>
             </p>
           )}
@@ -190,13 +209,13 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
         {/* Teléfono */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="input-reserva-telefono" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-              <Phone className="w-3.5 h-3.5 text-blue-500" />
-              <span>Teléfono <span className="text-xs font-normal text-slate-500">(opcional)</span></span>
+            <label htmlFor="input-reserva-telefono" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+              <Phone className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+              <span>Teléfono <span className="text-xs font-normal text-slate-600">(opcional)</span></span>
             </label>
             {formData.telefonoContacto && phoneValidation.isValid && (
-              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md flex items-center space-x-1">
-                <CheckCircle2 className="w-3 h-3" />
+              <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md flex items-center space-x-1">
+                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                 <span>Válido</span>
               </span>
             )}
@@ -215,15 +234,15 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
                 setFormData((prev) => ({ ...prev, telefonoContacto: formatted }));
               }
             }}
-            className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 shadow-xs ${
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 shadow-xs transition motion-reduce:transition-none ${
               formData.telefonoContacto && !phoneValidation.isValid
-                ? 'border-rose-400 bg-rose-50/30 text-rose-950 focus:ring-rose-400'
-                : 'border-slate-200 focus:ring-blue-500'
+                ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
             }`}
           />
           {formData.telefonoContacto && !phoneValidation.isValid && (
-            <p id="phone-error" aria-live="polite" className="text-[11px] text-rose-600 font-semibold flex items-center space-x-1 mt-0.5">
-              <AlertTriangle className="w-3 h-3 shrink-0" />
+            <p id="phone-error" aria-live="polite" className="text-xs font-semibold text-rose-700 flex items-center gap-1.5 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" aria-hidden="true" />
               <span>{phoneValidation.error}</span>
             </p>
           )}
@@ -232,13 +251,13 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
         {/* Email */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="input-reserva-email" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-              <Mail className="w-3.5 h-3.5 text-blue-500" />
-              <span>Correo Electrónico <span className="text-xs font-normal text-slate-500">(opcional)</span></span>
+            <label htmlFor="input-reserva-email" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+              <Mail className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+              <span>Correo Electrónico <span className="text-xs font-normal text-slate-600">(opcional)</span></span>
             </label>
             {formData.emailContacto && emailValidation.isValid && (
-              <span className="text-[10px] text-emerald-600 font-bold flex items-center space-x-0.5">
-                <CheckCircle2 className="w-3 h-3" />
+              <span className="text-[10px] text-emerald-700 font-bold flex items-center space-x-0.5">
+                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                 <span>Válido</span>
               </span>
             )}
@@ -257,15 +276,15 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
                 setFormData((prev) => ({ ...prev, emailContacto: clean }));
               }
             }}
-            className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 shadow-xs ${
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 shadow-xs transition motion-reduce:transition-none ${
               formData.emailContacto && !emailValidation.isValid
-                ? 'border-rose-400 bg-rose-50/20 text-rose-950 focus:ring-rose-400'
-                : 'border-slate-200 focus:ring-blue-500'
+                ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
             }`}
           />
           {formData.emailContacto && !emailValidation.isValid && (
-            <p id="email-error" aria-live="polite" className="text-[11px] text-rose-600 font-semibold flex items-center space-x-1 mt-0.5">
-              <AlertTriangle className="w-3 h-3 shrink-0" />
+            <p id="email-error" aria-live="polite" className="text-xs font-semibold text-rose-700 flex items-center gap-1.5 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" aria-hidden="true" />
               <span>{emailValidation.error}</span>
             </p>
           )}
@@ -274,9 +293,9 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
           <div className="sm:col-span-2">
         {/* Domicilio */}
         <div className="space-y-1.5">
-          <label htmlFor="input-reserva-domicilio" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-            <Home className="w-3.5 h-3.5 text-blue-500" />
-            <span>Domicilio / Dirección <span className="text-xs font-normal text-slate-500">(opcional)</span></span>
+          <label htmlFor="input-reserva-domicilio" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+            <Home className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+            <span>Domicilio / Dirección <span className="text-xs font-normal text-slate-600">(opcional)</span></span>
           </label>
           <input
             id="input-reserva-domicilio"
@@ -290,7 +309,7 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
                 setFormData((prev) => ({ ...prev, domicilio: clean }));
               }
             }}
-            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
+            className="w-full min-h-11 px-3.5 py-2.5 bg-white border border-[var(--border-control)] rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs"
           />
         </div>
           </div>
@@ -302,11 +321,11 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
         {/* Participantes */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="input-reserva-participantes" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-              <Users className="w-3.5 h-3.5 text-blue-500" />
+            <label htmlFor="input-reserva-participantes" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+              <Users className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
               <span>Participantes</span>
             </label>
-            <span className="text-[11px] text-slate-500 font-medium">
+            <span className="text-[11px] text-slate-600 font-medium">
               Sugerido: ~{primarySpaceCapacityWarning.recommendedCapacity} pers.
             </span>
           </div>
@@ -318,14 +337,14 @@ export const ApplicantContactSection: React.FC<ApplicantContactSectionProps> = (
             aria-describedby="participantes-capacity-hint"
             value={formData.cantidadParticipantes || 10}
             onChange={(e) => setFormData({ ...formData, cantidadParticipantes: Math.max(1, Number(e.target.value) || 0) })}
-            className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 focus:outline-none focus:ring-2 shadow-xs font-semibold ${
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 focus:outline-none focus:ring-2 shadow-xs font-semibold ${
               primarySpaceCapacityWarning.hasWarning
-                ? 'border-amber-300 ring-1 ring-amber-300 focus:ring-amber-500 bg-amber-50/20'
-                : 'border-slate-200 focus:ring-blue-500'
+                ? 'border-amber-600 ring-1 ring-amber-500 focus:ring-amber-600 bg-amber-50/20'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
             }`}
           />
         </div>
-          <p id="participantes-capacity-hint" className="pb-2 text-sm leading-5 text-slate-500">Indica el total esperado de asistentes. La capacidad sugerida es orientativa.</p>
+          <p id="participantes-capacity-hint" className="pb-2 text-sm leading-5 text-slate-600">Indica el total esperado de asistentes. La capacidad sugerida es orientativa.</p>
         </div>
       {/* Capacity Recommendation Non-blocking Warning Banner */}
       {(primarySpaceCapacityWarning.hasWarning || (secondSpaceCapacityWarning && secondSpaceCapacityWarning.hasWarning)) && (

@@ -51,7 +51,7 @@ export const ReservationModalHeader: React.FC<ReservationModalHeaderProps> =
                 type="button"
                 id="toggle-wizard-mode-btn"
                 onClick={() => setIsWizardMode((prev) => !prev)}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/20 px-2 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-white/10 sm:px-3"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/25 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors motion-reduce:transition-none hover:bg-white/10 sm:px-3 cursor-pointer"
                 aria-label={isWizardMode ? 'Ver formulario completo' : 'Modo guiado'}
                 title={
                   isWizardMode
@@ -59,7 +59,7 @@ export const ReservationModalHeader: React.FC<ReservationModalHeaderProps> =
                     : "Completar el formulario paso a paso"
                 }
               >
-                <SlidersHorizontal className="hidden h-4 w-4 sm:block" />
+                <SlidersHorizontal className="hidden h-4 w-4 sm:block" aria-hidden="true" />
                 <span className="hidden sm:inline">
                   {isWizardMode
                     ? "Ver formulario completo"
@@ -68,8 +68,8 @@ export const ReservationModalHeader: React.FC<ReservationModalHeaderProps> =
                 <span className="sm:hidden">{isWizardMode ? 'Vista completa' : 'Modo guiado'}</span>
               </button>
             )}
-            <button type="button" onClick={onClose} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white" aria-label="Cerrar modal">
-              <X className="h-5 w-5" />
+            <button type="button" onClick={onClose} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-slate-200 transition-colors motion-reduce:transition-none hover:bg-white/10 hover:text-white cursor-pointer" aria-label="Cerrar modal">
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
             </div>
           </div>

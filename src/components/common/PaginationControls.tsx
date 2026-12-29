@@ -69,26 +69,27 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 py-3 px-3 sm:px-4 bg-slate-50/80 border border-slate-200/80 rounded-2xl text-xs text-slate-600 select-none ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 py-3 px-3 sm:px-4 bg-slate-50/80 border border-slate-200 rounded-2xl text-xs text-slate-700 select-none ${className}`}
     >
       {/* Items count & Page Size Selector */}
-      <div className="flex items-center flex-wrap gap-2 text-slate-500">
+      <div className="flex items-center flex-wrap gap-2 text-slate-600">
         <span>
           Mostrando{' '}
-          <strong className="text-slate-800 font-semibold">{totalItems > 0 ? startIndex + 1 : 0}</strong>
+          <strong className="text-slate-900 font-semibold">{totalItems > 0 ? startIndex + 1 : 0}</strong>
           {' - '}
-          <strong className="text-slate-800 font-semibold">{endIndex}</strong> de{' '}
-          <strong className="text-slate-800 font-semibold">{totalItems}</strong> {itemLabel}
+          <strong className="text-slate-900 font-semibold">{endIndex}</strong> de{' '}
+          <strong className="text-slate-900 font-semibold">{totalItems}</strong> {itemLabel}
         </span>
 
         {onPageSizeChange && pageSize && (
-          <div className="flex items-center space-x-1.5 ml-2 pl-2 border-l border-slate-200">
-            <span className="text-[11px] text-slate-400">Por pág:</span>
+          <div className="flex items-center space-x-1.5 ml-2 pl-2 border-l border-slate-300">
+            <label htmlFor="pagination-page-size" className="text-xs text-slate-600 font-medium">Por pág:</label>
             <select
+              id="pagination-page-size"
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               aria-label="Cantidad de elementos por página"
-              className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+              className="min-h-11 sm:min-h-9 bg-white border border-[var(--border-control)] rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 hover:border-[var(--border-control-hover)] transition motion-reduce:transition-none cursor-pointer"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -101,7 +102,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
       </div>
 
       {/* Page Navigation Buttons */}
-      <div className="flex items-center space-x-1">
+      <div className="flex items-center flex-wrap justify-center gap-1">
         {/* First Page */}
         {!compact && totalPages > 4 && (
           <button
@@ -111,7 +112,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
             aria-disabled={currentPage === 1}
             aria-label="Primera página"
             title="Primera página"
-            className="min-h-11 min-w-11 p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 transition cursor-pointer"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg border border-[var(--border-control)] bg-white hover:bg-slate-100 hover:border-[var(--border-control-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-slate-700 flex items-center justify-center transition motion-reduce:transition-none cursor-pointer"
           >
             <ChevronsLeft className="w-3.5 h-3.5" />
           </button>
@@ -125,10 +126,10 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
           aria-disabled={currentPage === 1}
           aria-label="Página anterior"
           title="Página anterior"
-          className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium transition cursor-pointer"
+          className="min-h-11 flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-control)] bg-white hover:bg-slate-100 hover:border-[var(--border-control-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-slate-700 font-medium transition motion-reduce:transition-none cursor-pointer"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline text-[11px]">Anterior</span>
+          <span className="hidden sm:inline text-xs">Anterior</span>
         </button>
 
         {/* Numbered Page Buttons */}
@@ -136,7 +137,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
           {pages.map((p, idx) => {
             if (p === '...') {
               return (
-                <span key={`ellipsis-${idx}`} className="px-1.5 py-1 text-slate-400 text-xs font-bold">
+                <span key={`ellipsis-${idx}`} className="px-1.5 py-1 text-slate-600 text-xs font-bold">
                   …
                 </span>
               );
@@ -150,10 +151,10 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
                 onClick={() => onPageChange(p)}
                 aria-current={isCurrent ? 'page' : undefined}
                 aria-label={`Ir a página ${p}`}
-                className={`min-w-11 min-h-11 px-2 flex items-center justify-center rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`min-w-11 min-h-11 px-2 flex items-center justify-center rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer ${
                   isCurrent
-                    ? 'bg-blue-600 text-white shadow-xs border border-blue-600'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300'
+                    ? 'bg-blue-700 text-white shadow-xs border border-blue-700 hover:bg-blue-800'
+                    : 'bg-white border border-[var(--border-control)] text-slate-700 hover:bg-slate-100 hover:border-[var(--border-control-hover)]'
                 }`}
               >
                 {p}
@@ -170,9 +171,9 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
           aria-disabled={currentPage === totalPages}
           aria-label="Página siguiente"
           title="Página siguiente"
-          className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium transition cursor-pointer"
+          className="min-h-11 flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-control)] bg-white hover:bg-slate-100 hover:border-[var(--border-control-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-slate-700 font-medium transition motion-reduce:transition-none cursor-pointer"
         >
-          <span className="hidden sm:inline text-[11px]">Siguiente</span>
+          <span className="hidden sm:inline text-xs">Siguiente</span>
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
 
@@ -185,7 +186,7 @@ export const PaginationControls: React.FC<PaginationControlsProps> = ({
             aria-disabled={currentPage === totalPages}
             aria-label="Última página"
             title="Última página"
-            className="min-h-11 min-w-11 p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 transition cursor-pointer"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg border border-[var(--border-control)] bg-white hover:bg-slate-100 hover:border-[var(--border-control-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-slate-700 flex items-center justify-center transition motion-reduce:transition-none cursor-pointer"
           >
             <ChevronsRight className="w-3.5 h-3.5" />
           </button>

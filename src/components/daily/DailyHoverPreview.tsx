@@ -90,7 +90,7 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
     return (
       <div
         style={getHoverPopupStyle(hoveredCardInfo.rect)}
-        className="bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-slate-300 p-3 text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all select-none ring-1 ring-black/10"
+        className="bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-slate-300 p-3 text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all motion-reduce:animate-none motion-reduce:transition-none select-none ring-1 ring-black/10"
       >
         {/* Top color stripe */}
         <div
@@ -136,7 +136,7 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
         <div className="bg-slate-50/90 rounded-lg p-2 space-y-1.5 border border-slate-200/70 text-[11px]">
           {/* Tipo de Reserva */}
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-slate-500 font-medium">Tipo de reserva:</span>
+            <span className="text-slate-600 font-medium">Tipo de reserva:</span>
             <span
               className="font-semibold px-2 py-0.5 rounded-full text-[10px] border text-slate-900"
               style={{ backgroundColor: hoverVisual.background, borderColor: hoverVisual.border }}
@@ -147,8 +147,8 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
 
           {/* Responsable */}
           <div className="flex items-start justify-between gap-2 pt-1 border-t border-slate-200/50">
-            <span className="text-slate-500 font-medium shrink-0 flex items-center gap-1">
-              <User className="w-3 h-3 text-slate-400" />
+            <span className="text-slate-600 font-medium shrink-0 flex items-center gap-1">
+              <User className="w-3 h-3 text-slate-500" />
               <span>Responsable:</span>
             </span>
             <span className="font-bold text-slate-800 text-right truncate max-w-[150px]" title={formatDisplayTitle(hoverRes.responsable)}>
@@ -158,8 +158,8 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
 
           {/* Espacio */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-500 font-medium shrink-0 flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-slate-400" />
+            <span className="text-slate-600 font-medium shrink-0 flex items-center gap-1">
+              <MapPin className="w-3 h-3 text-slate-500" />
               <span>Espacio:</span>
             </span>
             <span className="font-semibold text-slate-700 text-right truncate max-w-[150px]">
@@ -170,8 +170,8 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
           {/* Contact Phone if present */}
           {hoverRes.telefonoContacto && (
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/50">
-              <span className="text-slate-500 font-medium shrink-0 flex items-center gap-1">
-                <Phone className="w-3 h-3 text-slate-400" />
+              <span className="text-slate-600 font-medium shrink-0 flex items-center gap-1">
+                <Phone className="w-3 h-3 text-slate-500" />
                 <span>Teléfono:</span>
               </span>
               <span className="font-mono text-[10.5px] font-semibold text-slate-700">
@@ -182,7 +182,7 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
         </div>
 
         {/* Footer instruction */}
-        <div className="mt-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 flex items-center justify-between">
+        <div className="mt-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
           <span>💡 Clic para ver detalles completos</span>
         </div>
       </div>

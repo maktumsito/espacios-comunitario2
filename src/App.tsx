@@ -140,7 +140,7 @@ import {
   initNotificationListeners,
   AppNotificationItem
 } from './services/notificationService';
-import { format, addDays, subDays } from 'date-fns';
+import { format, addDays, subDays, addMonths, subMonths, isSameDay } from 'date-fns';
 import {
   AuthUser,
   getStoredAuthUser,
@@ -1299,6 +1299,12 @@ export default function App() {
 
   const handlePrevDay = useCallback(() => setSelectedDailyDate(prev => subDays(prev, 1)), []);
   const handleNextDay = useCallback(() => setSelectedDailyDate(prev => addDays(prev, 1)), []);
+  const handlePrevMonth = useCallback(() => setSelectedDailyDate(prev => subMonths(prev, 1)), []);
+  const handleNextMonth = useCallback(() => setSelectedDailyDate(prev => addMonths(prev, 1)), []);
+  const handleAgendaSearchChange = useCallback(
+    (value: string) => setFilters(prev => ({ ...prev, search: value })),
+    [setFilters]
+  );
   const firstDueReplacement = dueReplacements[0] ?? null;
   const handleOpenUpcomingReplacement = useCallback(() => {
     if (!firstDueReplacement) return;
@@ -1354,7 +1360,7 @@ export default function App() {
     if (isRecurringSeriesReservation(original)) {
       return new Promise<boolean>(resolve => setPendingSeriesMove({ original, target, resolve }));
     }
-    return handleMoveReservation(original, target, 'single');
+    return handleMoveReservation(original, target, 'single', { suppressSuccessToast: true });
   }, [currentUser, pendingSeriesMove, handleMoveReservation, triggerSyncToast]);
 
   const handleCloseRatingModal = useCallback(() => {
@@ -1451,13 +1457,13 @@ export default function App() {
           id="offline-status-banner"
           role="status"
           aria-live="polite"
-          className="bg-amber-600 text-white px-4 py-2.5 text-xs font-medium flex items-center justify-center gap-2.5 shadow-xs sticky top-0 z-50 animate-fadeIn border-b border-amber-700/40"
+          className="bg-amber-700 text-white px-4 py-2.5 text-xs font-medium flex items-center justify-center gap-2.5 shadow-xs sticky top-0 z-50 animate-fadeIn motion-reduce:animate-none border-b border-amber-800/60"
         >
-          <div className="relative flex items-center justify-center w-6 h-6 rounded-full bg-amber-700/80 ring-1 ring-amber-300/40 shrink-0 text-amber-100 shadow-2xs animate-subtle-pulse">
-            <WifiOff className="w-3.5 h-3.5 stroke-[2.2]" />
+          <div className="relative flex items-center justify-center w-6 h-6 rounded-full bg-amber-800 ring-1 ring-amber-200/40 shrink-0 text-amber-50 shadow-2xs animate-subtle-pulse motion-reduce:animate-none">
+            <WifiOff className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
           </div>
           <span className="leading-snug text-center sm:text-left">
-            <strong className="font-semibold text-amber-100">Sin conexión a internet:</strong> Puedes consultar datos locales y conservar borradores. El guardado se confirmará al recuperar la conexión.
+            <strong className="font-semibold text-amber-50">Sin conexión a internet:</strong> Puedes consultar datos locales y conservar borradores. El guardado se confirmará al recuperar la conexión.
           </span>
         </div>
       )}
@@ -1467,13 +1473,13 @@ export default function App() {
           id="online-status-banner"
           role="status"
           aria-live="polite"
-          className="bg-emerald-600 text-white px-4 py-2.5 text-xs font-medium flex items-center justify-center gap-2.5 shadow-xs sticky top-0 z-50 animate-fadeIn border-b border-emerald-700/40"
+          className="bg-emerald-700 text-white px-4 py-2.5 text-xs font-medium flex items-center justify-center gap-2.5 shadow-xs sticky top-0 z-50 animate-fadeIn motion-reduce:animate-none border-b border-emerald-800/60"
         >
-          <div className="relative flex items-center justify-center w-6 h-6 rounded-full bg-emerald-700/80 ring-1 ring-emerald-300/40 shrink-0 text-emerald-100 shadow-2xs animate-subtle-pulse">
-            <Wifi className="w-3.5 h-3.5 stroke-[2.2]" />
+          <div className="relative flex items-center justify-center w-6 h-6 rounded-full bg-emerald-800 ring-1 ring-emerald-200/40 shrink-0 text-emerald-50 shadow-2xs animate-subtle-pulse motion-reduce:animate-none">
+            <Wifi className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
           </div>
           <span className="leading-snug text-center sm:text-left">
-            <strong className="font-semibold text-emerald-100">Conexión restablecida:</strong> Sincronización en la nube activa y actualizada.
+            <strong className="font-semibold text-emerald-50">Conexión restablecida:</strong> Sincronización en la nube activa y actualizada.
           </span>
         </div>
       )}
@@ -1523,16 +1529,16 @@ export default function App() {
           aria-live="assertive"
           className="mx-auto w-full max-w-[1680px] px-3 sm:px-6 pt-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-900 shadow-sm animate-fadeIn">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-950 shadow-sm animate-fadeIn motion-reduce:animate-none">
             <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" aria-hidden="true" />
               <span className="font-semibold leading-snug">{crudErrorAlert}</span>
             </div>
             <button
               type="button"
               onClick={clearCrudErrorAlert}
               aria-label="Cerrar alerta de error"
-              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors cursor-pointer shrink-0"
+              className="min-h-11 rounded-lg border border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 transition-colors motion-reduce:transition-none cursor-pointer shrink-0"
             >
               Cerrar
             </button>
@@ -1579,7 +1585,7 @@ export default function App() {
                     if (readError) retryRead();
                     if (blocksReadError) retryBlocksRead();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors motion-reduce:transition-none"
                 >
                   {isRetryingRead ? 'Reintentando...' : 'Reintentar'}
                 </button>
@@ -1588,7 +1594,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsReadErrorDismissed(true)}
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                  className="min-h-11 rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors motion-reduce:transition-none"
                 >
                   Ocultar
                 </button>
@@ -1630,12 +1636,18 @@ export default function App() {
           onToggleFilters={handleToggleFilters}
           onOpenAvailability={handleOpenAvailability}
           onOpenFilteredSchedule={handleOpenFilteredSchedule}
-          onPrevPeriod={activeNavView === 'calendar' ? undefined : handlePrevDay}
-          onNextPeriod={activeNavView === 'calendar' ? undefined : handleNextDay}
+          onPrevPeriod={activeNavView === 'calendar' ? handlePrevMonth : handlePrevDay}
+          onNextPeriod={activeNavView === 'calendar' ? handleNextMonth : handleNextDay}
           onGoToday={goToToday}
           onBackToMonth={activeNavView !== 'calendar' ? handleBackToMonth : undefined}
           upcomingReplacementsCount={dueReplacements.length}
           onOpenUpcomingReplacement={firstDueReplacement ? handleOpenUpcomingReplacement : undefined}
+          selectedDate={selectedDailyDate}
+          onDateChange={handleDailyDateChange}
+          searchValue={filters.search}
+          onSearchChange={handleAgendaSearchChange}
+          isTodayActive={isSameDay(selectedDailyDate, new Date())}
+          isHistoricalLoading={isHistoricalLoading}
         />}
         {isSpaceAvailabilityOpen && (
           <Suspense fallback={<ModalLoadingFallback onClose={() => setIsSpaceAvailabilityOpen(false)} />}>
@@ -1667,16 +1679,16 @@ export default function App() {
 
         {/* Subtle indicator banner when filters are active but panel is kept hidden */}
         {(isAgendaView(activeNavView) || activeNavView === 'analytics') && !isFilterBarOpen && (filters.fechaDesde && filters.fechaHasta && filters.fechaDesde > filters.fechaHasta) && (
-          <div role="alert" className="mb-3 rounded-lg bg-rose-50 border border-rose-300 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2 animate-fadeIn shadow-2xs text-rose-900 font-semibold">
+          <div role="alert" className="mb-3 rounded-lg bg-rose-50 border border-rose-300 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2 animate-fadeIn motion-reduce:animate-none shadow-2xs text-rose-950 font-semibold">
             <div className="flex items-center space-x-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" aria-hidden="true" />
               <span>La fecha de inicio es posterior a la fecha de término. Corrige las fechas para ver las reservas.</span>
             </div>
             <div className="flex items-center space-x-2">
               <button
                 type="button"
                 onClick={() => setIsFilterBarOpen(true)}
-                className="min-h-11 text-rose-700 hover:text-rose-900 font-semibold underline"
+                className="min-h-11 text-rose-800 hover:text-rose-950 font-semibold underline"
               >
                 Corregir en filtros
               </button>
@@ -1684,7 +1696,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setFilters(prev => ({ ...prev, fechaDesde: prev.fechaHasta, fechaHasta: prev.fechaDesde }))}
-                className="min-h-11 px-3 bg-rose-600 text-white rounded-lg text-sm font-semibold"
+                className="min-h-11 px-3 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-sm font-semibold transition-colors motion-reduce:transition-none"
               >
                 Invertir fechas
               </button>
@@ -1710,17 +1722,17 @@ export default function App() {
             id="app-active-draft-banner"
             onClickCapture={draftNotice.onInteract}
             onFocusCapture={draftNotice.onInteract}
-            className="mb-3 p-2.5 sm:p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 shadow-xs flex flex-wrap items-center justify-between gap-2 animate-fadeIn"
+            className="mb-3 p-2.5 sm:p-3 rounded-2xl bg-blue-50 border-2 border-blue-300 text-blue-950 shadow-xs flex flex-wrap items-center justify-between gap-2 animate-fadeIn motion-reduce:animate-none"
           >
             <div className="flex items-center space-x-2.5">
-              <div className="p-2 rounded-xl bg-amber-200 text-amber-900 shrink-0">
-                <RotateCcw className="w-4 h-4 text-amber-800" />
+              <div className="p-2 rounded-xl bg-blue-100 text-blue-800 shrink-0">
+                <RotateCcw className="w-4 h-4 text-blue-700" aria-hidden="true" />
               </div>
-              <div className="text-xs text-amber-950">
+              <div className="text-xs text-blue-950">
                 <span className="font-bold">
                   Borrador de reserva no guardado ({activeDraft.timeAgo}):
                 </span>
-                <span className="text-amber-900 ml-1">
+                <span className="text-blue-900 ml-1">
                   Tenías una reserva en progreso ({activeDraft.summaryLabel}). ¿Deseas reanudar tu edición?
                 </span>
               </div>
@@ -1758,9 +1770,9 @@ export default function App() {
                   }
                   openCreateModal();
                 }}
-                className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center space-x-1.5 cursor-pointer"
+                className="min-h-11 px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 text-white text-xs font-bold transition shadow-xs flex items-center space-x-1.5 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Continuar editando</span>
               </button>
               <button
@@ -1770,7 +1782,7 @@ export default function App() {
                   removeStoredDraft(activeDraft.key);
                   setActiveDraft(null);
                 }}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-amber-800 hover:text-amber-950 hover:bg-amber-100 transition cursor-pointer"
+                className="min-h-11 px-3 py-1.5 rounded-xl border border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white text-xs font-semibold text-blue-900 hover:text-blue-950 hover:bg-blue-100 transition motion-reduce:transition-none cursor-pointer"
               >
                 Descartar
               </button>
@@ -1779,15 +1791,15 @@ export default function App() {
         )}
 
         {activeDraft && !isReservationModalOpen && !draftNotice.visible && (
-          <button type="button" onClick={draftNotice.reveal} className="mb-3 text-xs font-semibold text-slate-600 underline">Recuperar borrador</button>
+          <button type="button" onClick={draftNotice.reveal} className="mb-3 min-h-11 text-xs font-semibold text-blue-800 underline">Recuperar borrador</button>
         )}
 
         {/* Banner de Solicitudes de Eliminación en Espera (Para Administradores y Coordinadores) */}
         {isCoordinatorOrAdmin(currentUser) && pendingReservations.length > 0 && currentView !== 'admin' && (
-          <div className="mb-3 p-2.5 sm:p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 shadow-xs flex flex-wrap items-center justify-between gap-2 animate-fadeIn">
+          <div className="mb-3 p-2.5 sm:p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 shadow-xs flex flex-wrap items-center justify-between gap-2 animate-fadeIn motion-reduce:animate-none">
             <div className="flex items-center space-x-2.5">
               <div className="p-2 rounded-xl bg-amber-200 text-amber-900 shrink-0">
-                <Clock className="w-4 h-4 text-amber-800" />
+                <Clock className="w-4 h-4 text-amber-800" aria-hidden="true" />
               </div>
               <div className="text-xs text-amber-950">
                 <span className="font-bold">
@@ -1803,10 +1815,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsPendingDeletionsModalOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center space-x-1.5 cursor-pointer"
+              className="min-h-11 px-3 py-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 text-white text-xs font-bold transition shadow-xs flex items-center space-x-1.5 cursor-pointer"
             >
               <span>Revisar Solicitudes</span>
-              <span className="bg-white text-amber-900 text-[10px] font-black px-1.5 py-0.2 rounded-full">
+              <span className="bg-white text-amber-950 text-[10px] font-black px-1.5 py-0.2 rounded-full">
                 {pendingReservations.length}
               </span>
             </button>
@@ -1841,6 +1853,7 @@ export default function App() {
                 allReservationDateIndex={allAgendaDateIndex}
                 agendaReadState={agendaReadState}
                 showTodayButton={false}
+                showNavigationControls={false}
                 spaces={spaces}
                 selectedDate={selectedDailyDate}
                 spaceBlocks={spaceBlocks}
@@ -1877,6 +1890,8 @@ export default function App() {
               conflictReservationIds={conflictReservationIds}
               agendaReadState={agendaReadState}
               isRevalidating={agendaDataPending}
+              showDateControls={false}
+              showSearchInput={false}
               globalFilters={filters}
               onFilterChange={setFilters}
               onClearGlobalFilters={handleClearGlobalFilters}
@@ -1913,6 +1928,10 @@ export default function App() {
               conflictReservationIds={conflictReservationIds}
               agendaReadState={agendaReadState}
               isRevalidating={agendaDataPending}
+              showHeaderDateControls={false}
+              showSearchInput={false}
+              hasExternalFilters={hasActiveFilters}
+              onClearExternalFilters={handleClearGlobalFilters}
               spaces={spaces}
               spaceBlocks={spaceBlocks}
               selectedDate={selectedDailyDate}
@@ -2564,28 +2583,29 @@ export default function App() {
       {backupToast?.show && !isReservationModalOpen && (
         <NotificationPortal><div
           id="auto-backup-toast"
-          className="fixed bottom-5 right-5 z-50 max-w-md bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-emerald-500/40 flex items-start space-x-3 animate-in fade-in slide-in-from-bottom-5"
+          className="fixed bottom-5 right-5 z-50 max-w-md bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-emerald-500/40 flex items-start space-x-3 animate-in fade-in slide-in-from-bottom-5 motion-reduce:animate-none"
         >
-          <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl border border-emerald-500/30 shrink-0">
-            <ShieldCheck className="w-5 h-5" />
+          <div className="p-2 bg-emerald-500/20 text-emerald-300 rounded-xl border border-emerald-500/30 shrink-0">
+            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="flex-1 min-w-0">
             <h4 className="text-xs font-bold text-emerald-300 flex items-center space-x-1.5">
               <span>{backupToast.title}</span>
             </h4>
-            <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+            <p className="text-[11px] text-slate-200 mt-1 leading-relaxed">
               {backupToast.message}
             </p>
             {backupToast.backupId && (
-              <div className="text-[10px] font-mono text-emerald-400/80 mt-1">
+              <div className="text-[10px] font-mono text-emerald-300 mt-1">
                 ID Respaldo: {backupToast.backupId}
               </div>
             )}
           </div>
           <button
+            type="button"
             aria-label="Cerrar aviso de copia de seguridad"
             onClick={() => setBackupToast(null)}
-            className="text-slate-400 hover:text-white p-1 rounded-lg transition cursor-pointer"
+            className="min-h-11 min-w-11 inline-flex items-center justify-center text-slate-300 hover:text-white p-1 rounded-lg transition motion-reduce:transition-none cursor-pointer"
           >
             &times;
           </button>

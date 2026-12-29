@@ -13,7 +13,7 @@ import { ConfirmationModal } from './common/ConfirmationModal';
 
 const date = (value?: string) => value ? new Date(value).toLocaleString('es-CL', { timeZone: 'America/Santiago' }) : 'Sin registro';
 const actionLabels: Record<string, string> = { backup_protected: 'Copia protegida', backup_unprotected: 'Protección retirada', backup_deleted: 'Copia eliminada' };
-const buttonClass = 'min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+const buttonClass = 'min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition motion-reduce:transition-none cursor-pointer';
 
 export function SystemMaintenanceView({
   currentUser,
@@ -100,30 +100,30 @@ export function SystemMaintenanceView({
     {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     {message && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
     {!diagnostics ? <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-sm">Comprobando conexión, respaldos y guardados pendientes…</p> :
-      <dl className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-y-0">
+      <dl className="soft-card grid grid-cols-1 divide-y divide-slate-200 rounded-2xl bg-white sm:grid-cols-2 sm:divide-y-0">
         {[
           ['Base de datos', remote ? `Verificada: ${date(remote.checkedAt)}` : diagnostics.remoteError],
           ['Última sincronización de la agenda', lastSyncTime ? date(new Date(lastSyncTime).toISOString()) : 'Todavía no confirmada'],
           ['Guardados pendientes en este navegador', diagnostics.pendingCount === null ? diagnostics.pendingError : String(diagnostics.pendingCount)],
           ['Almacenamiento local aproximado', `${diagnostics.storage.usedKb} KB; ${cleanable.length} cachés antiguas identificadas`],
-        ].map(([title, value]) => <div key={title} className="p-5"><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</dt><dd className="mt-2 text-sm text-slate-900">{value}</dd></div>)}
+        ].map(([title, value]) => <div key={title} className="p-5"><dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">{title}</dt><dd className="mt-2 text-sm text-slate-900">{value}</dd></div>)}
       </dl>}
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="soft-card rounded-2xl bg-white p-5">
       <h3 className="font-semibold text-slate-900">Limpieza segura del navegador</h3>
       <p className="mt-2 text-sm text-slate-600">Retira únicamente cachés antiguas identificadas. Se conservan la sesión, los borradores, las importaciones, la auditoría y los datos de recuperación.</p>
-      {cleanable.length > 0 && <ul className="my-3 text-xs text-slate-500">{cleanable.map(item => <li key={item.key}>{item.key}: {item.kb} KB</li>)}</ul>}
+      {cleanable.length > 0 && <ul className="my-3 text-xs text-slate-600">{cleanable.map(item => <li key={item.key}>{item.key}: {item.kb} KB</li>)}</ul>}
       <button className={`${buttonClass} mt-3`} disabled={!owner || busy || !remote || diagnostics?.pendingCount !== 0 || !cleanable.length} onClick={() => setConfirmClean(true)}>Revisar limpieza de caché</button>
       {diagnostics?.pendingCount !== 0 && <p className="mt-2 text-sm text-amber-800">La limpieza requiere comprobar y resolver los guardados pendientes.</p>}
-      {!owner && <p className="mt-2 text-xs text-slate-500">La limpieza y la conservación de respaldos están a cargo de Cristian Shute.</p>}
+      {!owner && <p className="mt-2 text-xs text-slate-600">La limpieza y la conservación de respaldos están a cargo de Cristian Shute.</p>}
     </section>
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="soft-card rounded-2xl bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-slate-900">Respaldos confirmados en el servidor</h3>
         {onOpenBackups && <button className={buttonClass} onClick={onOpenBackups}>Crear o recuperar un respaldo</button>}</div>
       <p className="mt-2 text-sm text-slate-600">La rotación conserva las cinco copias automáticas recientes. Las copias manuales y protegidas se conservan. Puedes verificar el contenido antes de necesitar una restauración.</p>
       {remote && !remote.backups.length && <p role="status" className="mt-4 text-sm text-amber-800">No hay copias confirmadas. Crea un respaldo antes de realizar cambios importantes.</p>}
       <div className="mt-4 divide-y divide-slate-200">{remote?.backups.map(backup => <div key={backup.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row">
         <div className="min-w-0"><p className="text-sm font-medium text-slate-800">{date(backup.timestamp)} · {backup.tipo === 'manual' ? 'Manual' : 'Automática'}</p>
-          <p className="mt-1 text-xs text-slate-500">{backup.totalReservas} reservas · {backup.protected ? 'Protegida' : backup.tipo === 'manual' ? 'Conservada por ser manual' : 'Sujeta a rotación'}</p></div>
+          <p className="mt-1 text-xs text-slate-600">{backup.totalReservas} reservas · {backup.protected ? 'Protegida' : backup.tipo === 'manual' ? 'Conservada por ser manual' : 'Sujeta a rotación'}</p></div>
         <div className="flex flex-wrap gap-2"><button className={buttonClass} disabled={busy} onClick={() => perform(async () => {
           const record = await fetchFullBackupRecord(backup.id); if (!record?.data) throw new Error('No se pudo obtener el contenido completo del respaldo.');
           await validateBackupRecord(record); return `Integridad verificada: ${backup.fecha}.`;
@@ -148,15 +148,15 @@ export function SystemMaintenanceView({
           </p>
         </div>
       )}
-      {remote?.limited && <p className="mt-2 text-xs text-slate-500">Se muestran las 50 copias más recientes.</p>}
+      {remote?.limited && <p className="mt-2 text-xs text-slate-600">Se muestran las 50 copias más recientes.</p>}
     </section>
-    <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+    <section className="soft-card rounded-2xl bg-white p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-semibold text-slate-900">Auditoría integral de calidad de datos</h3>
           <p className="mt-1 text-xs text-slate-600">Diagnóstico no destructivo diferenciado en errores confirmados, inconsistencias referenciales y advertencias de normalización.</p>
         </div>
-        <span className="text-xs font-mono text-slate-500">
+        <span className="text-xs font-mono text-slate-600">
           {isAuditing ? 'Analizando… · ' : ''}{auditReport.totalEntitiesScanned} entidades analizadas
         </span>
       </div>
@@ -190,12 +190,12 @@ export function SystemMaintenanceView({
       ))}
     </section>
     <DuplicateReview reservations={deferredReservations} onReview={onReviewReservation} />
-    <section className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="font-semibold text-slate-900">Índices de disponibilidad</h3>
+    <section className="soft-card rounded-2xl bg-white p-5"><h3 className="font-semibold text-slate-900">Índices de disponibilidad</h3>
       {remote && <p className="mt-2 text-sm text-slate-700">{remote.slotCleanup ? `${remote.slotCleanup.ok ? 'Última comprobación correcta' : 'Última comprobación fallida'}: ${date(remote.slotCleanup.checkedAt)} · ${remote.slotCleanup.purgedCount} índices vacíos retirados.` : 'Todavía no hay una comprobación registrada en esta instancia del servidor.'}</p>}
       <p className="mt-2 text-sm text-slate-600">El servidor comprueba periódicamente los índices antiguos y elimina únicamente los que están vacíos. Los índices ocupados y las reservas históricas se conservan. La reconstrucción requiere una intervención supervisada.</p></section>
-    <section className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="font-semibold text-slate-900">Últimas acciones de conservación</h3>
-      {remote && !remote.logs.length && <p className="mt-2 text-sm text-slate-500">Todavía no hay acciones registradas.</p>}
-      <ul className="mt-3 divide-y divide-slate-100 text-sm">{remote?.logs.map(log => <li key={log.id} className="py-2"><span className="font-medium">{actionLabels[log.action] || log.action}</span> · {date(log.timestamp)}<p className="break-all text-xs text-slate-500">{log.actor} · {log.backupId}</p></li>)}</ul></section>
+    <section className="soft-card rounded-2xl bg-white p-5"><h3 className="font-semibold text-slate-900">Últimas acciones de conservación</h3>
+      {remote && !remote.logs.length && <p className="mt-2 text-sm text-slate-600">Todavía no hay acciones registradas.</p>}
+      <ul className="mt-3 divide-y divide-slate-100 text-sm">{remote?.logs.map(log => <li key={log.id} className="py-2"><span className="font-medium">{actionLabels[log.action] || log.action}</span> · {date(log.timestamp)}<p className="break-all text-xs text-slate-600">{log.actor} · {log.backupId}</p></li>)}</ul></section>
     <ConfirmationModal isOpen={confirmClean} title="Limpiar cachés antiguas" message={`Se retirarán ${cleanable.length} cachés antiguas. Los guardados pendientes se comprobarán nuevamente antes de limpiar.`}
       confirmLabel="Limpiar cachés identificadas" onCancel={() => setConfirmClean(false)} isProcessing={busy} onConfirm={async () => {
         if (!owner) throw new Error('Solo Cristian Shute puede ejecutar la limpieza.');

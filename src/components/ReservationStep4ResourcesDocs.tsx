@@ -129,7 +129,7 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
   };
 
   return (
-    <div id="reservation-step-4-container" className="space-y-4">
+    <div id="reservation-step-4-container" className="scroll-mt-14 space-y-4">
       {cakes}
       {/* Step Header */}
       <ReservationSectionHeader title="4. Recursos y documentos" description="Agrega los equipos que necesitas. Si se requiere una carta, revísala aquí." icon={<Package className="h-4 w-4" />} />
@@ -156,11 +156,11 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
             type="button"
             onClick={() => setShowAiAssistant(!showAiAssistant)}
             aria-expanded={showAiAssistant}
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-indigo-900 font-semibold text-sm hover:text-indigo-950"
+            className="min-h-11 flex min-w-0 flex-1 flex-wrap items-center gap-2 text-indigo-950 font-semibold text-sm hover:text-indigo-950 cursor-pointer"
           >
-            <Bot className="w-4 h-4 text-indigo-600" />
+            <Bot className="w-4 h-4 text-indigo-700" aria-hidden="true" />
             <span>Asistente Inteligente de Recursos</span>
-            <span className="text-[10px] font-medium text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">
+            <span className="text-[10px] font-medium text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded-full">
               Sugerencias Automáticas
             </span>
           </button>
@@ -169,9 +169,9 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
             onClick={() => setShowAiAssistant(!showAiAssistant)}
             aria-label={showAiAssistant ? 'Ocultar sugerencias de recursos' : 'Mostrar sugerencias de recursos'}
             aria-expanded={showAiAssistant}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-indigo-600 hover:bg-indigo-100"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-indigo-700 hover:bg-indigo-100 cursor-pointer"
           >
-            {showAiAssistant ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            {showAiAssistant ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
 
@@ -191,17 +191,17 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
                   key={item.label}
                   type="button"
                   onClick={() => handleApplyAiSuggestions(item.kw)}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100/70 font-semibold text-[11px] transition shadow-2xs flex items-center space-x-1 cursor-pointer"
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-white border border-[var(--border-control)] text-indigo-800 hover:bg-indigo-100/70 font-semibold text-xs transition motion-reduce:transition-none shadow-2xs flex items-center space-x-1.5 cursor-pointer"
                 >
-                  <Sparkles className="w-3 h-3 text-indigo-500" />
+                  <Sparkles className="w-3 h-3 text-indigo-600" aria-hidden="true" />
                   <span>{item.label}</span>
                 </button>
               ))}
             </div>
 
             {appliedAiNotice && (
-              <div className="p-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-[11px] font-bold flex items-center space-x-1.5 animate-fadeIn">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <div className="p-2 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg text-[11px] font-bold flex items-center space-x-1.5 animate-fadeIn motion-reduce:animate-none">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                 <span>✓ Sugerencias de recursos incorporadas al selector de equipamiento</span>
               </div>
             )}
@@ -213,26 +213,26 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
       {!formData.montaje && <button type="button" onClick={() => setFormData(prev => {
         const tipo = suggestMontajeForActivity({ espacio: prev.espacio || '', tipoActividad: prev.tipoActividad || '' });
         return { ...prev, montaje: { tipo: tipo || 'despejado', instrucciones: tipo ? SETUP_INSTRUCTIONS[tipo] : '' } };
-      })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700">Configurar montaje de sala</button>}
+      })} className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white hover:bg-slate-50 px-3.5 text-sm font-semibold text-slate-800 cursor-pointer transition motion-reduce:transition-none">Configurar montaje de sala</button>}
       {formData.montaje && <section className="rounded-xl border border-slate-200 p-4 space-y-3">
-        <button type="button" onClick={() => setFormData(prev => ({ ...prev, montaje: undefined }))} className="min-h-11 text-xs font-semibold text-slate-600">Quitar configuración de montaje</button>
-        <label className="block text-xs font-semibold text-slate-700">Montaje de sala
-          <select className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" value={formData.montaje.tipo} onChange={event => {
+        <button type="button" onClick={() => setFormData(prev => ({ ...prev, montaje: undefined }))} className="min-h-11 text-xs font-semibold text-slate-700 hover:text-slate-950 underline cursor-pointer">Quitar configuración de montaje</button>
+        <label className="block text-xs font-semibold text-slate-800">Montaje de sala
+          <select className="mt-1 block min-h-11 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm text-slate-900" value={formData.montaje.tipo} onChange={event => {
             const tipo = event.target.value as RoomSetupType;
             setFormData(prev => ({ ...prev, montaje: { tipo, instrucciones: SETUP_INSTRUCTIONS[tipo] } }));
           }}>{Object.entries(SETUP_LABELS).map(([tipo, label]) => <option key={tipo} value={tipo}>{label}</option>)}</select>
         </label>
-        <Suspense fallback={<div className="h-24 max-w-48 animate-pulse rounded-lg border border-slate-200 bg-slate-50" />}>
+        <Suspense fallback={<div className="h-24 max-w-48 animate-pulse motion-reduce:animate-none rounded-lg border border-slate-200 bg-slate-50" />}>
           <RoomSetupPreview tipo={formData.montaje.tipo} />
         </Suspense>
-        <label className="block text-xs font-semibold text-slate-700">Instrucciones de montaje
-          <textarea rows={3} maxLength={2000} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={formData.montaje.instrucciones} onChange={event => setFormData(prev => ({ ...prev, montaje: { ...prev.montaje!, instrucciones: event.target.value } }))} />
+        <label className="block text-xs font-semibold text-slate-800">Instrucciones de montaje
+          <textarea rows={3} maxLength={2000} className="mt-1 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 py-2 text-sm text-slate-900" value={formData.montaje.instrucciones} onChange={event => setFormData(prev => ({ ...prev, montaje: { ...prev.montaje!, instrucciones: event.target.value } }))} />
         </label>
       </section>}
       <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center space-x-2">
-            <FileSignature className="w-4 h-4 text-amber-700" />
+            <FileSignature className="w-4 h-4 text-amber-800" aria-hidden="true" />
             <div>
               <h4 className="text-xs font-bold text-slate-900">Carta de Compromiso</h4>
               <p className="text-[11px] text-slate-600">
@@ -246,26 +246,26 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
             disabled={!requiresLetter}
             title={!requiresLetter ? 'Incluye la carta en esta reserva para previsualizarla' : 'Previsualizar carta'}
             onClick={() => setShowCommitmentLetterModal(true)}
-            className="disabled:opacity-50 disabled:cursor-not-allowed min-h-11 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl text-xs transition shadow-xs flex items-center space-x-1.5 cursor-pointer"
+            className="disabled:opacity-50 disabled:cursor-not-allowed min-h-11 px-3.5 py-2 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-xl text-xs transition motion-reduce:transition-none shadow-xs flex items-center space-x-1.5 cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Previsualizar Carta</span>
           </button>
         </div>
 
-        {!isCommitmentLetterEligible(formData.tipoActividad, formData.tipoPrestamo) && <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
+        {!isCommitmentLetterEligible(formData.tipoActividad, formData.tipoPrestamo) && <label className="flex min-h-11 items-center gap-2 text-sm text-slate-800 cursor-pointer">
           <input id="input-requiere-carta" type="checkbox" checked={Boolean(formData.requiereCartaCompromiso)} onChange={event => setFormData(prev => ({ ...prev, requiereCartaCompromiso: event.target.checked }))} className="h-4 w-4" />
           Incluir carta de compromiso en esta reserva
         </label>}
 
         <div className="flex items-center justify-between pt-2 border-t border-amber-200/70 text-xs">
-          <label className="flex items-center space-x-2 text-slate-700 cursor-pointer">
+          <label className="flex items-center space-x-2 text-slate-800 cursor-pointer">
             <input
               type="checkbox"
               checked={requiresLetter && descargarCartaAlCrear}
               disabled={!requiresLetter}
               onChange={(e) => setDescargarCartaAlCrear(e.target.checked)}
-              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+              className="w-4 h-4 text-blue-700 rounded border-slate-300 focus:ring-blue-600"
             />
             <span className="text-[11px] font-semibold text-slate-800">
               Descargar PDF de Carta Compromiso al confirmar reserva
@@ -294,7 +294,7 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
 
       {/* 4. Comentarios y Observaciones */}
       <div className="space-y-1.5">
-        <label htmlFor="input-reserva-comentarios" className="font-semibold text-slate-700 text-xs">
+        <label htmlFor="input-reserva-comentarios" className="font-semibold text-slate-800 text-xs">
           Observaciones Adicionales / Requerimientos Especiales
         </label>
         <textarea
@@ -303,7 +303,7 @@ export const ReservationStep4ResourcesDocs: React.FC<ReservationStep4ResourcesDo
           placeholder="Notas de montaje, requerimiento de llaves, disposición de mesas o recordatorios..."
           value={formData.comentarios || ''}
           onChange={(e) => setFormData((prev) => ({ ...prev, comentarios: e.target.value }))}
-          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs text-xs"
+          className="w-full px-3.5 py-2.5 bg-white border border-[var(--border-control)] rounded-xl text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs text-xs"
         />
       </div>
     </div>

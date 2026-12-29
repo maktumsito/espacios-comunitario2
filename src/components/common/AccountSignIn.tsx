@@ -70,16 +70,16 @@ export function AccountSignIn({ onSuccess, submitLabel, onPendingChange }: Accou
         setError('');
         if (account.username === username) passwordInput.current?.focus();
       }} />}
-    {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+    {error && <p role="alert" className="mb-4 rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm font-medium text-rose-900">{error}</p>}
     {passwordEnabled && selected && !accounts.loading && (
       <form key={selected.username} onSubmit={submitPassword} className="mb-4 space-y-3">
-        <label className="block text-sm font-medium">
+        <label className="block text-sm font-medium text-slate-800">
           Contraseña de {selected.name}
           <input ref={passwordInput} name="password" type="password" autoComplete="current-password"
-            required disabled={pendingMethod !== null} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5" />
+            required disabled={pendingMethod !== null} className="mt-1 w-full min-h-11 rounded-xl border border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white px-3 py-2.5 text-slate-900 placeholder:text-slate-600 transition motion-reduce:transition-none disabled:bg-slate-100 disabled:opacity-60" />
         </label>
         <button type="submit" disabled={pendingMethod !== null}
-          className="w-full rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50">
+          className="min-h-11 w-full rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-800 transition motion-reduce:transition-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
           {pendingMethod === 'password' ? 'Verificando…' : submitLabel}
         </button>
       </form>
@@ -87,7 +87,7 @@ export function AccountSignIn({ onSuccess, submitLabel, onPendingChange }: Accou
     <div className="border-t border-slate-200 pt-3">
       <button type="button" aria-expanded={emergencyOpen} disabled={pendingMethod !== null}
         onClick={() => { setEmergencyOpen(open => !open); setError(''); }}
-        className="min-h-11 text-sm font-medium text-slate-600 underline underline-offset-4">
+        className="min-h-11 text-sm font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 transition motion-reduce:transition-none cursor-pointer disabled:opacity-50">
         Acceso de emergencia
       </button>
       {emergencyOpen && <button type="button" disabled={pendingMethod !== null}
@@ -95,7 +95,7 @@ export function AccountSignIn({ onSuccess, submitLabel, onPendingChange }: Accou
           if (usesGoogleEmergencyRedirect()) window.location.assign('/api/auth/google/start');
           else void signIn('google', signInWithGoogleClient);
         }}
-        className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold disabled:opacity-50">
+        className="mt-1 min-h-11 block w-full rounded-xl border border-[var(--border-control)] bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 hover:border-[var(--border-control-hover)] transition motion-reduce:transition-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
         {pendingMethod === 'google' ? 'Conectando con Google…' : 'Ingresar con Google'}
       </button>}
     </div>

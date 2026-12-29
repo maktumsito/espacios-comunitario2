@@ -25,6 +25,7 @@ import {
   Wrench
 } from 'lucide-react';
 import { ConflictRecommendationPanel } from './ConflictRecommendationPanel';
+import { EmptyState } from './common/EmptyState';
 
 interface ConflictsViewProps {
   reservations: Reservation[];
@@ -90,7 +91,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
         {groups.length > 0 && (
           <nav aria-label="Ir a un tipo de conflicto" className="flex flex-wrap gap-2">
             {groups.map(group => (
-              <a key={group.id} href={'#' + group.id} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-blue-800 hover:bg-blue-50">
+              <a key={group.id} href={'#' + group.id} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm font-medium text-blue-800 hover:bg-blue-50 transition motion-reduce:transition-none">
                 {group.label} ({group.count})
               </a>
             ))}
@@ -100,7 +101,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
 
       {/* Maintenance Collision Section if any exist */}
       {maintenanceCollisions.length > 0 && (
-        <section id="conflict-maintenance" aria-labelledby="conflict-maintenance-heading" className="scroll-mt-24 bg-amber-50 border border-amber-300 rounded-2xl p-5 shadow-xs space-y-4">
+        <section id="conflict-maintenance" aria-labelledby="conflict-maintenance-heading" className="scroll-mt-24 soft-card bg-amber-50 border-amber-300 rounded-2xl p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center space-x-3">
               <div className="p-2.5 bg-amber-200 text-amber-900 rounded-xl">
@@ -109,11 +110,11 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
               <div>
                 <h2 id="conflict-maintenance-heading" className="text-base font-semibold text-amber-950 flex flex-wrap items-center gap-2">
                   <span>Reservas con bloqueos</span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-xs font-mono">
+                  <span className="px-2 py-0.5 rounded-full bg-amber-700 text-white text-xs font-mono">
                     {maintenanceCollisions.length}
                   </span>
                 </h2>
-                <p className="text-xs text-amber-800 mt-0.5">
+                <p className="text-xs text-amber-900 mt-0.5">
                   Las siguientes reservas activas coinciden con periodos en los que el espacio está cerrado por mantenimiento, reparaciones o actividades institucionales.
                 </p>
               </div>
@@ -129,23 +130,23 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                   key={`maint-${res.id || idx}-${mc.fecha}`}
                   className="bg-white border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span className="font-bold text-slate-900 text-xs">{formatDisplayTitle(res.tipoActividad || res.descripcion || 'Reserva')}</span>
                       <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">{formatDisplayTitle(mc.espacio)}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">{mc.block.motivo}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-semibold">{mc.block.motivo}</span>
                     </div>
-                    <div className="flex items-center gap-4 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
                       <span className="flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                        <Calendar className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                         {formatDateDDMMYYYY(mc.fecha)}
                       </span>
                       <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        <Clock className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                         {res.horaInicio} - {res.horaFin} (Bloqueo: {mc.overlap})
                       </span>
                       <span className="flex items-center gap-1">
-                        <User className="w-3.5 h-3.5 text-slate-400" />
+                        <User className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                         {formatDisplayTitle(res.responsable || 'Sin responsable')}
                       </span>
                     </div>
@@ -155,7 +156,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectReservation(res)}
-                      className="min-h-11 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition"
+                      className="min-h-11 px-3 py-1.5 bg-white hover:bg-slate-50 border border-[var(--border-control)] text-slate-700 rounded-lg text-xs font-semibold transition motion-reduce:transition-none cursor-pointer"
                     >
                       Ver
                     </button>
@@ -163,7 +164,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditReservation?.(res)}
-                        className="min-h-11 px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1"
+                        className="min-h-11 px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1 cursor-pointer"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                         <span>Reagendar</span>
@@ -178,7 +179,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
       )}
 
       {equipmentShortages.length > 0 && (
-        <section id="conflict-equipment" aria-labelledby="conflict-equipment-heading" className="scroll-mt-24 bg-rose-50 border border-rose-300 rounded-2xl p-5 space-y-3 shadow-xs">
+        <section id="conflict-equipment" aria-labelledby="conflict-equipment-heading" className="scroll-mt-24 soft-card bg-rose-50 border-rose-300 rounded-2xl p-5 space-y-3">
           <div className="flex items-center space-x-2.5 text-rose-900">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
             <h2 id="conflict-equipment-heading" className="text-base font-semibold">
@@ -207,7 +208,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectReservation(shortage.reservations[0])}
-                    className="min-h-11 px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition shrink-0"
+                    className="min-h-11 px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition motion-reduce:transition-none shrink-0 cursor-pointer"
                   >
                     Revisar reserva
                   </button>
@@ -219,15 +220,12 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
       )}
 
       {groups.length === 0 && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 space-y-3 shadow-xs">
-          <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center border border-emerald-200">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <h3 className="text-base font-bold text-slate-900">¡No hay conflictos en las reservas cargadas!</h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Puedes revisar posibles duplicados en la sección siguiente.
-          </p>
-        </div>
+        <EmptyState
+          variant="success"
+          icon={<CheckCircle2 className="w-6 h-6" />}
+          title="¡No hay conflictos en las reservas cargadas!"
+          description="Puedes revisar posibles duplicados en la sección siguiente."
+        />
       )}
       {conflicts.length > 0 && (
         <section id="conflict-overlaps" aria-labelledby="conflict-overlaps-heading" className="scroll-mt-24 space-y-4">
@@ -243,7 +241,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
             return (
               <div
                 key={`${conflict.reservaA.id}-${conflict.reservaB.id}-${idx}`}
-                className="bg-white border border-rose-200 hover:border-rose-300 rounded-2xl p-5 shadow-xs space-y-4 transition"
+                className="soft-card border-rose-200 hover:border-rose-300 rounded-2xl p-5 space-y-4 transition motion-reduce:transition-none"
               >
                 {/* Header tag */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-slate-200 gap-3">
@@ -257,7 +255,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                         <span className="font-extrabold text-sm text-slate-900">
                           {formatDisplayTitle(conflict.espacio)}
                         </span>
-                        <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+                        <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
                           {formatDateDDMMYYYY(conflict.fecha)}
                         </span>
                       </div>
@@ -265,7 +263,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                   </div>
 
                   <div className="inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-rose-100/90 text-rose-900 border border-rose-300 shadow-2xs">
-                    <Clock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <Clock className="w-3.5 h-3.5 text-rose-700 shrink-0" />
                     <span>Solapamiento: {conflict.solapamiento}</span>
                   </div>
                 </div>
@@ -282,9 +280,9 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                   };
                   return (
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 space-y-1.5">
-                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-600">
                         <span>08:00</span>
-                        <span className="font-sans font-semibold text-slate-600">Cruce horario en {formatDisplayTitle(conflict.espacio)}</span>
+                        <span className="font-sans font-semibold text-slate-700">Cruce horario en {formatDisplayTitle(conflict.espacio)}</span>
                         <span>22:00</span>
                       </div>
                       <div className="relative h-2 rounded-full bg-emerald-100 overflow-hidden">
@@ -304,11 +302,11 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-1.5 text-xs font-mono font-bold text-blue-800 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
-                          <Clock className="w-3.5 h-3.5 text-blue-600" />
+                          <Clock className="w-3.5 h-3.5 text-blue-700" />
                           <span>{conflict.reservaA.horaInicio} - {conflict.reservaA.horaFin}</span>
                         </div>
                         {isRecA && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center space-x-1">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 flex items-center space-x-1">
                             <RefreshCw className="w-2.5 h-2.5" />
                             <span>Serie Recurrente ({conflict.reservaA.totalEnSerie || '—'} clases)</span>
                           </span>
@@ -319,15 +317,15 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                         <h4 className="font-bold text-sm text-slate-900">
                           {formatDisplayTitle(conflict.reservaA.descripcion || conflict.reservaA.tipoActividad)}
                         </h4>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Tipo: <span className="font-medium text-slate-700">{formatDisplayTitle(conflict.reservaA.tipoActividad)}</span>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Tipo: <span className="font-medium text-slate-800">{formatDisplayTitle(conflict.reservaA.tipoActividad)}</span>
                         </p>
                       </div>
 
                       <div className="text-xs text-slate-600 flex items-center justify-between pt-2 border-t border-slate-200">
                         <span>Responsable: <strong className="text-slate-800">{formatDisplayTitle(conflict.reservaA.responsable)}</strong></span>
                         {conflict.reservaA.telefonoContacto && (
-                          <span className="text-[11px] text-slate-500 font-mono">{conflict.reservaA.telefonoContacto}</span>
+                          <span className="text-[11px] text-slate-600 font-mono">{conflict.reservaA.telefonoContacto}</span>
                         )}
                       </div>
                     </div>
@@ -336,10 +334,10 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditReservation ? onEditReservation(conflict.reservaA) : onSelectReservation(conflict.reservaA)}
-                        className={`w-full min-h-11 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition shadow-xs cursor-pointer ${
+                        className={`w-full min-h-11 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition motion-reduce:transition-none shadow-xs cursor-pointer ${
                           isRecA
-                            ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                            : 'bg-blue-600 hover:bg-blue-700 text-white'
+                            ? 'bg-indigo-700 hover:bg-indigo-800 text-white'
+                            : 'bg-blue-700 hover:bg-blue-800 text-white'
                         }`}
                       >
                         {isRecA ? <RefreshCw className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
@@ -353,11 +351,11 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-1.5 text-xs font-mono font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
-                          <Clock className="w-3.5 h-3.5 text-rose-600" />
+                          <Clock className="w-3.5 h-3.5 text-rose-700" />
                           <span>{conflict.reservaB.horaInicio} - {conflict.reservaB.horaFin}</span>
                         </div>
                         {isRecB && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center space-x-1">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 flex items-center space-x-1">
                             <RefreshCw className="w-2.5 h-2.5" />
                             <span>Serie Recurrente ({conflict.reservaB.totalEnSerie || '—'} clases)</span>
                           </span>
@@ -368,15 +366,15 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                         <h4 className="font-bold text-sm text-slate-900">
                           {formatDisplayTitle(conflict.reservaB.descripcion || conflict.reservaB.tipoActividad)}
                         </h4>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Tipo: <span className="font-medium text-slate-700">{formatDisplayTitle(conflict.reservaB.tipoActividad)}</span>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Tipo: <span className="font-medium text-slate-800">{formatDisplayTitle(conflict.reservaB.tipoActividad)}</span>
                         </p>
                       </div>
 
                       <div className="text-xs text-slate-600 flex items-center justify-between pt-2 border-t border-rose-200">
                         <span>Responsable: <strong className="text-slate-800">{formatDisplayTitle(conflict.reservaB.responsable)}</strong></span>
                         {conflict.reservaB.telefonoContacto && (
-                          <span className="text-[11px] text-slate-500 font-mono">{conflict.reservaB.telefonoContacto}</span>
+                          <span className="text-[11px] text-slate-600 font-mono">{conflict.reservaB.telefonoContacto}</span>
                         )}
                       </div>
                     </div>
@@ -385,10 +383,10 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditReservation ? onEditReservation(conflict.reservaB) : onSelectReservation(conflict.reservaB)}
-                        className={`w-full min-h-11 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition shadow-xs cursor-pointer ${
+                        className={`w-full min-h-11 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition motion-reduce:transition-none shadow-xs cursor-pointer ${
                           isRecB
-                            ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                            : 'bg-blue-600 hover:bg-blue-700 text-white'
+                            ? 'bg-indigo-700 hover:bg-indigo-800 text-white'
+                            : 'bg-blue-700 hover:bg-blue-800 text-white'
                         }`}
                       >
                         {isRecB ? <RefreshCw className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
@@ -405,13 +403,13 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => toggleSuggestions(conflictKey)}
-                      className="text-xs font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 min-h-11 px-3 py-1.5 rounded-xl border border-indigo-200 transition flex items-center space-x-1.5 cursor-pointer shadow-2xs"
+                      className="text-xs font-bold text-indigo-800 hover:text-indigo-950 bg-indigo-50 hover:bg-indigo-100 min-h-11 px-3 py-1.5 rounded-xl border border-indigo-300 transition motion-reduce:transition-none flex items-center space-x-1.5 cursor-pointer shadow-2xs"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-700" />
                       <span>{isExpanded ? 'Ocultar sugerencias' : 'Ver sugerencias para mover de horario o sala'}</span>
                       {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
-                    <span className="text-[11px] text-slate-500 font-medium">
+                    <span className="text-[11px] text-slate-600 font-medium">
                       Alternativas calculadas para Reserva B ({conflict.reservaB.horaInicio} - {conflict.reservaB.horaFin})
                     </span>
                   </div>

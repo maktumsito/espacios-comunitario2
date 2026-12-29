@@ -50,7 +50,7 @@ export function PeriodReview({ reservations, spaces, equipment, spaceBlocks, onR
   const released = useMemo(() => row?.estado === 'cancelada' && !hasActiveFilters ?
     buildPostCancellationSlotAlternatives(row, reservations, { spaces, spaceBlocks }) : undefined,
     [row, reservations, spaces, spaceBlocks, hasActiveFilters]);
-  const button = 'min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50';
+  const button = 'min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 transition motion-reduce:transition-none cursor-pointer';
   return <div className="space-y-3 text-sm text-slate-800">
     <div className="flex flex-wrap gap-3">
       <label>Período <select className={button} value={period} onChange={e => setPeriod(e.target.value as typeof period)}>

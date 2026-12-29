@@ -281,7 +281,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   }
 
   return (
-    <div id="wizard-step-section-2" className="space-y-4">
+    <div id="wizard-step-section-2" className="scroll-mt-14 space-y-4">
       <ReservationSectionHeader title="2. Fecha y espacio" description="Elige dónde y cuándo se realizará. Si se repite, indica las fechas." icon={<MapPin className="h-4 w-4" />} />
 
       {/* Topamiento Conflict Banner if detected with Instant 1-Click Resolution */}
@@ -370,7 +370,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                   handleUpdateDaySchedule(Number(day), 'espacio', espacio));
               }
             }}
-            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs font-bold"
+            className="w-full min-h-11 px-3.5 py-2.5 bg-white border border-[var(--border-control)] rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs font-bold cursor-pointer"
           >
             {formData.espacio && !availableSpaces.some((s) => s.name === formData.espacio) && (
               <option value={formData.espacio}>
@@ -415,12 +415,12 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
             disabled={isEditingRecurring && updateScope !== 'single'}
             value={formData.fecha || ''}
             onValueChange={(dateValue) => handlePrimaryDateChange(dateValue)}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-mono focus:outline-none focus:ring-2 shadow-xs ${
+            className={`w-full min-h-11 px-3.5 py-2.5 rounded-xl font-mono focus:outline-none focus:ring-2 shadow-xs ${
               isEditingRecurring && updateScope !== 'single'
-                ? 'bg-slate-100 text-slate-700 cursor-not-allowed border border-slate-300 font-bold'
+                ? 'bg-slate-100 text-slate-700 cursor-not-allowed border border-[var(--border-control)] font-bold'
                 : singleDateHolidayInfo
-                ? 'bg-white border-rose-300 ring-1 ring-rose-300 focus:ring-rose-500 text-slate-900'
-                : 'bg-white border-slate-200 focus:ring-blue-500 text-slate-900'
+                ? 'bg-white border-rose-500 ring-1 ring-rose-500 focus:ring-rose-500 text-slate-900'
+                : 'bg-white border-[var(--border-control)] focus:ring-blue-600 text-slate-900'
             }`}
           />
           {isEditingRecurring && updateScope !== 'single' ? (
@@ -435,12 +435,12 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">
-          <label htmlFor="input-reserva-inicio" className="font-semibold text-slate-700 flex items-center justify-between">
+          <label htmlFor="input-reserva-inicio" className="font-semibold text-slate-800 flex items-center justify-between">
             <span className="flex items-center space-x-1.5">
-              <Clock className="w-3.5 h-3.5 text-blue-500" />
+              <Clock className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
               <span>Hora Inicio *</span>
             </span>
-            <span className="text-[10px] font-normal text-slate-500">
+            <span className="text-[10px] font-normal text-slate-600">
               Estándar: 08:30
             </span>
           </label>
@@ -457,20 +457,20 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                 horaInicio: newStart
               }));
             }}
-            className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 font-mono focus:outline-none focus:ring-2 shadow-xs font-bold ${
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 font-mono focus:outline-none focus:ring-2 shadow-xs font-bold ${
               !timeValidation.isValid
-                ? 'border-rose-400 bg-rose-50/30 text-rose-950 focus:ring-rose-400'
-                : 'border-slate-200 focus:ring-blue-500'
+                ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
             }`}
           />
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[10px] text-slate-600">
             Carga predeterminada desde las 08:30. Si requiere un horario más temprano, ingréselo de manera manual.
           </p>
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">
-          <label htmlFor="input-reserva-fin" className="font-semibold text-slate-700 flex items-center space-x-1.5">
-            <Clock className="w-3.5 h-3.5 text-blue-500" />
+          <label htmlFor="input-reserva-fin" className="font-semibold text-slate-800 flex items-center space-x-1.5">
+            <Clock className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
             <span>Hora Término *</span>
           </label>
           <input
@@ -496,16 +496,16 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                 }
               }
             }}
-            className={`w-full px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 font-mono focus:outline-none focus:ring-2 shadow-xs font-bold ${
+            className={`w-full min-h-11 px-3.5 py-2.5 bg-white border rounded-xl text-slate-900 font-mono focus:outline-none focus:ring-2 shadow-xs font-bold ${
               !timeValidation.isValid
-                ? 'border-rose-400 bg-rose-50/30 text-rose-950 focus:ring-rose-400'
-                : 'border-slate-200 focus:ring-blue-500'
+                ? 'border-rose-500 bg-rose-50/30 text-rose-950 focus:ring-rose-500'
+                : 'border-[var(--border-control)] focus:ring-blue-600'
             }`}
           />
-          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-            <span className="text-[10px] text-slate-500 mr-0.5">Duración rápida:</span>
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[10px] text-slate-600 mr-0.5">Duración rápida:</span>
             {!!suggestedMinutes && formData.horaInicio && !formData.terminaDiaSiguiente && (
-              <button type="button" className="rounded-md border border-blue-200 px-2 py-1 text-xs text-blue-800"
+              <button type="button" className="min-h-11 rounded-md border border-[var(--border-control)] bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-100 cursor-pointer"
                 onClick={() => setFormData(prev => ({ ...prev, horaFin: computeSuggestedEndTime(prev.horaInicio!, suggestedMinutes) }))}>
                 Fin sugerido {computeSuggestedEndTime(formData.horaInicio, suggestedMinutes)}
               </button>
@@ -519,7 +519,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                   const nextEnd = formatMinutesToTime(Math.min(23 * 60 + 45, sMin + mins));
                   setFormData((prev) => ({ ...prev, horaFin: nextEnd }));
                 }}
-                className="rounded-md border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition cursor-pointer"
+                className="min-h-11 rounded-md border border-[var(--border-control)] bg-slate-50 hover:bg-blue-50 hover:border-blue-600 hover:text-blue-800 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition motion-reduce:transition-none cursor-pointer"
               >
                 +{mins === 90 ? '1.5h' : `${mins / 60}h`}
               </button>
@@ -531,9 +531,9 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
           <div
             id="time-validation-error-message"
             role="alert"
-            className="sm:col-span-4 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-center space-x-2.5 shadow-2xs animate-fadeIn font-semibold"
+            className="sm:col-span-4 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-center space-x-2.5 shadow-2xs animate-fadeIn motion-reduce:animate-none font-semibold"
           >
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
             <span>⚠️ {timeValidation.error || 'La hora de término debe ser posterior a la de inicio.'}</span>
           </div>
         )}
@@ -543,10 +543,10 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
           <div className="sm:col-span-4 rounded-xl border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+                <Building2 className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                 <span>Estado de salas para {formatDateDDMMYYYY(formData.fecha)} ({formData.horaInicio}–{formData.horaFin})</span>
               </span>
-              <span className="text-[11px] text-slate-500">Clic en una sala verde para elegirla</span>
+              <span className="text-[11px] text-slate-600">Clic en una sala verde para elegirla</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {roomAvailabilityStatuses.map(({ sp, isFree, roomStatus }) => {
@@ -562,19 +562,19 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                         if (useCustomSchedulesPerDay) Object.keys(daySchedules).forEach((day) => handleUpdateDaySchedule(Number(day), 'espacio', sp.name));
                       }
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-11 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${
                       isSelected
-                        ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                        ? 'border-blue-700 bg-blue-700 text-white shadow-xs'
                         : isFree
-                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100'
-                        : 'border-rose-200 bg-rose-50/60 text-rose-800 opacity-75 hover:opacity-100'
+                        ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950 hover:bg-emerald-100'
+                        : 'border-rose-500 bg-rose-50/60 text-rose-900 opacity-85 hover:opacity-100'
                     }`}
                     title={`${sp.name}${sp.capacity ? ` (Cap. ${sp.capacity})` : ''} · ${roomStatus}`}
                   >
-                    <span className={`h-2 w-2 rounded-full shrink-0 ${isSelected ? 'bg-white' : isFree ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${isSelected ? 'bg-white' : isFree ? 'bg-emerald-600' : 'bg-rose-600'}`} />
                     <span>{formatDisplayTitle(sp.name)}</span>
                     {sp.capacity && (
-                      <span className={`text-[10px] font-mono ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
+                      <span className={`text-[10px] font-mono ${isSelected ? 'text-blue-100' : 'text-slate-600'}`}>
                         ({sp.capacity})
                       </span>
                     )}
@@ -587,7 +587,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
 
         {/* Visual Real-Time Availability Timeline & Slot Advisor */}
         {availabilityReady && <div className="sm:col-span-4">
-          <Suspense fallback={<div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-slate-50" />}>
+          <Suspense fallback={<div className="h-24 animate-pulse motion-reduce:animate-none rounded-xl border border-slate-200 bg-slate-50" />}>
             <SpaceAvailabilityTimeline
               space={formData.espacio || availableSpaces[0]?.name || ''}
               date={formData.fecha || editingReservation?.fecha || ''}
@@ -612,7 +612,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         {loanScheduleCheck.requiresAuthorization && (
           <div
             id="banner-desbloqueo-horario"
-            className="sm:col-span-4 p-3.5 rounded-xl bg-amber-50/95 border border-amber-300 space-y-3 shadow-2xs animate-fadeIn"
+            className="sm:col-span-4 p-3.5 rounded-xl bg-amber-50/95 border border-amber-300 space-y-3 shadow-2xs animate-fadeIn motion-reduce:animate-none"
           >
             <div className="flex items-start space-x-2.5">
               <KeyRound className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -675,10 +675,10 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                         placeholder="Ingresa clave de autorización"
                         value={extendedAuthKey}
                         onChange={(e) => setExtendedAuthKey(e.target.value)}
-                        className={`px-3 py-1.5 text-xs font-mono bg-white border rounded-lg focus:outline-none focus:ring-2 w-44 shadow-2xs ${
+                        className={`min-h-11 px-3 py-1.5 text-xs font-mono bg-white border rounded-lg focus:outline-none focus:ring-2 w-44 shadow-2xs ${
                           isExtensionAuthorized
-                            ? 'border-emerald-500 ring-1 ring-emerald-500 text-emerald-950 font-bold'
-                            : 'border-amber-300 focus:ring-amber-500 text-slate-800'
+                            ? 'border-emerald-600 ring-1 ring-emerald-600 text-emerald-950 font-bold'
+                            : 'border-[var(--border-control)] focus:ring-amber-600 text-slate-900'
                         }`}
                       />
                       {isExtensionAuthorized ? (
@@ -709,7 +709,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                       <button
                         type="button"
                         onClick={() => setExtendedAuthKey('ccd2026')}
-                        className="text-[10.5px] text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-300 font-bold px-2.5 py-1 rounded-lg transition shadow-2xs cursor-pointer whitespace-nowrap"
+                        className="min-h-11 text-xs text-indigo-800 bg-white hover:bg-indigo-50 border border-[var(--border-control)] font-bold px-3 py-1.5 rounded-lg transition motion-reduce:transition-none shadow-2xs cursor-pointer whitespace-nowrap"
                       >
                         Autorizar con perfil {currentUser?.role || 'Admin'}
                       </button>
@@ -751,8 +751,8 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
             <div className="space-y-2 text-xs text-rose-800">
               <p>El segundo espacio está ocupado en el horario seleccionado.</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={handleFindNextSlotForSecondSpace} className="rounded-lg bg-rose-100 px-3 py-2 font-semibold hover:bg-rose-200 cursor-pointer">Buscar horario libre</button>
-                <button type="button" onClick={handleSwitchSecondSpaceToAvailable} className="rounded-lg bg-emerald-100 px-3 py-2 font-semibold text-emerald-800 hover:bg-emerald-200 cursor-pointer">Cambiar a sala disponible</button>
+                <button type="button" onClick={handleFindNextSlotForSecondSpace} className="min-h-11 rounded-lg border border-rose-500 bg-rose-100 px-3 py-2 font-semibold hover:bg-rose-200 cursor-pointer">Buscar horario libre</button>
+                <button type="button" onClick={handleSwitchSecondSpaceToAvailable} className="min-h-11 rounded-lg border border-emerald-600 bg-emerald-100 px-3 py-2 font-semibold text-emerald-900 hover:bg-emerald-200 cursor-pointer">Cambiar a sala disponible</button>
               </div>
             </div>
           )}
@@ -797,7 +797,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                 value={holidayOverrideKey}
                 onChange={(e) => setHolidayOverrideKey(e.target.value)}
                 aria-describedby="holiday-feedback-status"
-                className="px-3 py-1.5 bg-white border border-rose-300 rounded-xl text-xs font-mono font-bold tracking-wider text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500 w-44 shadow-2xs"
+                className="min-h-11 px-3 py-1.5 bg-white border border-[var(--border-control)] rounded-xl text-xs font-mono font-bold tracking-wider text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500 w-44 shadow-2xs"
               />
               {isHolidayAuthorized ? (
                 <span id="holiday-feedback-status" className="flex items-center space-x-1 text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-xl text-[11px] font-bold border border-emerald-300 shadow-2xs">
@@ -841,12 +841,12 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
               setGenerateFullSeries(true);
             }
           }}
-          className={`w-full px-3.5 py-2.5 border rounded-xl font-bold shadow-xs transition focus:outline-none focus:ring-2 ${
+          className={`w-full min-h-11 px-3.5 py-2.5 border rounded-xl font-bold shadow-xs transition motion-reduce:transition-none focus:outline-none focus:ring-2 cursor-pointer ${
             isEditingSingleOccurrence
-              ? 'bg-slate-100 border-slate-300 text-slate-700 cursor-not-allowed'
+              ? 'bg-slate-100 border-[var(--border-control)] text-slate-700 cursor-not-allowed'
               : bookingMode !== 'single'
-              ? 'bg-blue-50 border-blue-300 text-blue-900 focus:ring-blue-500'
-              : 'bg-white border-slate-200 text-slate-900 focus:ring-blue-500'
+              ? 'bg-blue-50 border-blue-600 text-blue-950 focus:ring-blue-600'
+              : 'bg-white border-[var(--border-control)] text-slate-900 focus:ring-blue-600'
           }`}
         >
           <option value="single">

@@ -39,10 +39,13 @@ export function CalendarDateInput({ value, onValueChange, min, max, className = 
     if (emitted.current !== iso) { emitted.current = iso; onValueChange(iso); }
     return !failure;
   };
+  const resolvedClassName = className.includes('border-slate-300')
+    ? className.replace(/\bborder-slate-300\b/g, 'border-[var(--border-control)] hover:border-[var(--border-control-hover)]')
+    : (/\bborder-(slate|gray|zinc|neutral|stone|blue|indigo|rose|red|amber|emerald|green|sky|transparent)\b/.test(className) ? className : `border-[var(--border-control)] hover:border-[var(--border-control-hover)] ${className}`);
   return <span className={`min-w-0 flex-col align-middle ${className.includes('w-full') ? 'flex w-full' : 'inline-flex'}`}>
     <span className="relative inline-flex min-w-0">
       <input size={10} {...props} id={id} ref={textRef} type="text" inputMode="numeric" placeholder="DD/MM/AAAA" autoComplete="off"
-        value={draft} disabled={disabled} readOnly={readOnly} className={className}
+        value={draft} disabled={disabled} readOnly={readOnly} className={`placeholder:text-slate-600 ${resolvedClassName}`}
         style={{ paddingRight: '2.5rem', minWidth: '9rem', ...props.style }}
         aria-invalid={!!error || invalid} aria-describedby={[describedBy, (feedback || error) && `${id}-date-feedback`].filter(Boolean).join(' ') || undefined}
         onChange={event => change(event.target.value)}
@@ -56,7 +59,7 @@ export function CalendarDateInput({ value, onValueChange, min, max, className = 
       <input ref={pickerRef} type="date" value={value} min={min} max={max} disabled={disabled || readOnly}
         tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 h-px w-px opacity-0"
         onChange={event => change(event.target.value)} />
-      <button type="button" disabled={disabled || readOnly} className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-slate-500 hover:text-blue-700 disabled:opacity-40"
+      <button type="button" disabled={disabled || readOnly} className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-slate-600 hover:text-blue-700 hover:bg-slate-100/80 transition motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-700"
         aria-label={`Abrir calendario${props['aria-label'] ? `: ${props['aria-label']}` : ''}`}
         onClick={() => {
           try { if (pickerRef.current?.showPicker) pickerRef.current.showPicker(); else pickerRef.current?.click(); }
