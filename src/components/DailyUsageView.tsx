@@ -83,6 +83,7 @@ interface DailyUsageViewProps {
   isRevalidating?: boolean;
   showDateControls?: boolean;
   showSearchInput?: boolean;
+  showLegendFooter?: boolean;
 }
 
 const EMPTY_BLOCKS: readonly SpaceBlock[] = [];
@@ -117,7 +118,8 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   agendaReadState = 'confirmed',
   isRevalidating = false,
   showDateControls = true,
-  showSearchInput = true
+  showSearchInput = true,
+  showLegendFooter = true
 }) => {
   const isAgendaConfirmed = agendaReadState === 'confirmed';
   const showRevalidatingStatus = isRevalidating || agendaReadState === 'updating' || agendaReadState === 'loading';
@@ -1213,8 +1215,9 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         </div>
       )}
 
-      {/* 1. UNIFIED COMPACT HEADER & COMPARISON TOOLBAR */}
-      <section aria-label="Comparar espacios" className="agenda-controls soft-toolbar relative z-30 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      {/* 1. UNIFIED SCHEDULE CARD: INTEGRATED SUB-HEADER + TIMETABLE GRID */}
+      <div className="soft-card">
+      <section aria-label="Comparar espacios" className="agenda-controls relative z-30 border-b border-slate-200 bg-slate-50/75 rounded-t-xl px-2.5 py-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         {/* Left Cluster: Date Navigator + Availability Quick Filters + Active Filter Pill */}
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {showDateControls ? (
@@ -1481,7 +1484,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="rounded-xl border border-blue-200/80 bg-blue-50/90 px-3 py-1.5 text-xs font-semibold text-blue-800 flex items-center justify-between gap-2"
+          className="border-b border-blue-200/80 bg-blue-50/90 px-3 py-1 text-xs font-semibold text-blue-800 flex items-center justify-between gap-2"
         >
           <span>Actualizando disponibilidad de la agenda…</span>
           {!isAgendaConfirmed && (
@@ -1491,7 +1494,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
           )}
         </div>
       )}
-      {activeSpaces.length === 0 && <p role="status" className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-600">No hay espacios visibles. Selecciona al menos uno o revisa el filtro de espacio de la agenda.</p>}
+      {activeSpaces.length === 0 && <p role="status" className="m-2 rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-600">No hay espacios visibles. Selecciona al menos uno o revisa el filtro de espacio de la agenda.</p>}
 
       {/* Active Global / Daily Filters Notification Bar */}
       {hasActiveGlobalFilters && (
@@ -1587,13 +1590,13 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
       )}
 
       {/* 2. MAIN HORIZONTAL/VERTICAL DAILY TIMETABLE GRID */}
-      <div className="soft-card overflow-hidden">
+      <div className="overflow-hidden rounded-b-xl">
         <div
           ref={scrollContainerRef}
           onScroll={() => {
             hoverPreviewRef.current?.clear();
           }}
-          className="overflow-x-auto overflow-y-auto min-h-[320px] h-[min(78dvh,calc(100dvh-14rem))] scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100"
+          className="overflow-x-auto overflow-y-auto min-h-[320px] h-[min(84dvh,calc(100dvh-10rem))] scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100"
         >
           <div className="relative" style={{ minWidth: `${gridMinWidth}px` }}>
             {/* STICKY HEADER ROW: "HORA" + All Space Columns */}
@@ -1825,36 +1828,39 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
           </div>
         </div>
 
-        {/* Bottom Legend & Quick Summary (Ultra-compact footer) */}
-        <div className="py-0.5 px-2.5 bg-[#f8fafc] border-t border-slate-200 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] text-slate-600 leading-tight">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-bold text-slate-700 text-[10px]">Categorías:</span>
-            <div className="flex items-center space-x-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#dbeafe] border border-[#bfdbfe]" />
-              <span className="text-[10px]">Taller Municipal</span>
+        {/* Bottom Legend & Quick Summary (shown when rendered standalone without unified AppFooter) */}
+        {showLegendFooter && (
+          <div className="py-1 px-2.5 bg-[#f8fafc] border-t border-slate-200 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-slate-600 leading-tight">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold text-slate-700">Categorías:</span>
+              <div className="flex items-center space-x-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#dbeafe] border border-[#bfdbfe]" />
+                <span>Taller Municipal</span>
+              </div>
+              <div className="flex items-center space-x-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#fef3c7] border border-[#fde047]" />
+                <span>Taller JJV</span>
+              </div>
+              <div className="flex items-center space-x-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#dcfce7] border border-[#bbf7d0]" />
+                <span>Taller CCD / Deportes</span>
+              </div>
+              <div className="flex items-center space-x-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#d1fae5] border border-[#a7f3d0]" />
+                <span>Préstamo / CAM</span>
+              </div>
+              <div className="flex items-center space-x-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#ffedd5] border border-[#fed7aa]" />
+                <span>Ensayo / Danza</span>
+              </div>
             </div>
-            <div className="flex items-center space-x-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#fef3c7] border border-[#fde047]" />
-              <span className="text-[10px]">Taller JJV</span>
-            </div>
-            <div className="flex items-center space-x-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#dcfce7] border border-[#bbf7d0]" />
-              <span className="text-[10px]">Taller CCD / Deportes</span>
-            </div>
-            <div className="flex items-center space-x-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#d1fae5] border border-[#a7f3d0]" />
-              <span className="text-[10px]">Préstamo / CAM</span>
-            </div>
-            <div className="flex items-center space-x-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#ffedd5] border border-[#fed7aa]" />
-              <span className="text-[10px]">Ensayo / Danza</span>
-            </div>
-          </div>
 
-          <div className="flex items-center space-x-2 text-slate-600 font-mono text-[10px]">
-            <span>Total: <strong>{dayReservations.length}</strong> {dayReservations.length === 1 ? 'actividad' : 'actividades'} en <strong>{activeSpaces.length}</strong> {activeSpaces.length === 1 ? 'espacio' : 'espacios'}</span>
+            <div className="flex items-center space-x-2 text-slate-600 font-mono tabular-nums">
+              <span>Total: <strong>{dayReservations.length}</strong> {dayReservations.length === 1 ? 'actividad' : 'actividades'} en <strong>{activeSpaces.length}</strong> {activeSpaces.length === 1 ? 'espacio' : 'espacios'}</span>
+            </div>
           </div>
-        </div>
+        )}
+      </div>
       </div>
 
       {/* Print PDF Schedule Modal - Lazy Loaded with Suspense */}

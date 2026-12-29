@@ -311,7 +311,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
     ? "Agenda"
     : navItems.find((item) => item.active)?.label || "Espacios";
   const iconButton =
-    "inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600";
+    "inline-flex min-h-11 min-w-11 lg:min-h-8 lg:min-w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-blue-600 whitespace-nowrap shrink-0";
 
   return (
     <>
@@ -381,8 +381,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         </div>
       </aside>
 
-      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-card)] bg-white/95 backdrop-blur-md text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
-        <div className="mx-auto flex h-15 w-full max-w-[1680px] items-center justify-between gap-2 px-3 sm:px-6">
+      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-card)] bg-white/95 backdrop-blur-md text-slate-900">
+        <div className="mx-auto flex h-13 lg:h-12 w-full max-w-none items-center justify-between gap-2 px-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             {onToggleSidebar && (
               <button
@@ -395,7 +395,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 aria-controls="desktop-sidebar"
                 className={`hidden lg:inline-flex ${iconButton}`}
               >
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg className="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <rect x="3" y="3" width="18" height="18" rx="2" />
                   <path d="M9 3v18" />
                   <path d={isSidebarHidden ? "m13 9 3 3-3 3" : "m16 9-3 3 3 3"} />
@@ -403,11 +403,11 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               </button>
             )}
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold tracking-tight text-slate-900 lg:text-base">
+              <p className="truncate text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap">
                 <span className="lg:hidden">CCD Diaguitas</span>
                 <span className="hidden lg:inline">{isSidebarHidden ? "CCD Diaguitas" : pageTitle}</span>
               </p>
-              <p className="hidden text-xs text-slate-600 sm:block lg:hidden">
+              <p className="hidden text-[11px] text-slate-500 sm:block lg:hidden leading-tight">
                 Espacios comunitarios
               </p>
             </div>
@@ -415,7 +415,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               <div
                 role="navigation"
                 aria-label="Navegación rápida de escritorio"
-                className="ml-3 hidden items-center gap-1 border-l border-slate-200/80 pl-3 lg:flex"
+                className="ml-2 hidden items-center gap-0.5 border-l border-slate-200/80 pl-2.5 lg:flex"
               >
                 {navItems.map(({ view, id, label, Icon, active, count }) => (
                   <button
@@ -426,12 +426,12 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                     onMouseEnter={() => prefetchTarget(view)}
                     onFocus={() => prefetchTarget(view)}
                     aria-current={active ? "page" : undefined}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all motion-reduce:transition-none ${active ? "bg-blue-50/90 text-blue-800 ring-1 ring-blue-300 shadow-2xs" : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"}`}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors motion-reduce:transition-none ${active ? "bg-blue-50 text-blue-800 ring-1 ring-blue-200" : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"}`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{label}</span>
                     {!!count && (
-                      <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-900">
                         {count}
                       </span>
                     )}
@@ -450,9 +450,9 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 title="Centro de notificaciones"
                 className={`${iconButton} relative`}
               >
-                <Bell className="h-5 w-5" />
+                <Bell className="h-4.5 w-4.5" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                  <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold tabular-nums text-white">
                     {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
                   </span>
                 )}
@@ -472,13 +472,13 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                   prefetchTarget("GlobalCommandPalette");
                 }}
                 aria-label="Buscar reservas o ejecutar comandos (Ctrl+K o Cmd+K)"
-                className={`${iconButton} sm:gap-2 sm:px-3`}
+                className={`${iconButton} sm:gap-1.5 sm:px-2.5`}
               >
-                <Search className="h-5 w-5" />
-                <span className="hidden text-sm xl:inline">
-                  Buscar reservas
+                <Search className="h-4 w-4" />
+                <span className="hidden text-xs font-medium xl:inline">
+                  Buscar
                 </span>
-                <kbd className="hidden rounded border border-[var(--border-control)] px-1 text-xs text-slate-600 xl:inline">
+                <kbd className="hidden rounded border border-slate-300 bg-slate-50 px-1 py-0.5 font-mono text-[10px] text-slate-600 xl:inline">
                   Ctrl K
                 </kbd>
               </button>
@@ -523,15 +523,15 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                   className={`${iconButton} gap-2 px-1 sm:px-2`}
                 >
                   <span
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white ${currentUser.avatarColor || "bg-blue-700"}`}
+                    className={`flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold text-white ${currentUser.avatarColor || "bg-blue-700"}`}
                   >
                     {currentUser.initials}
                   </span>
-                  <span className="hidden text-sm xl:inline">
+                  <span className="hidden text-xs font-semibold text-slate-800 xl:inline">
                     {currentUser.name}
                   </span>
                   {sessionMinutesLeft <= 5 && (
-                    <span className="text-xs text-amber-800">
+                    <span className="text-xs font-mono tabular-nums text-amber-800">
                       {sessionMinutesLeft} min
                     </span>
                   )}
@@ -619,7 +619,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 title="Pegar solicitud de WhatsApp/correo (IA)"
                 className={`${iconButton} sm:gap-1.5 sm:px-2.5 text-indigo-700 hover:bg-indigo-50`}
               >
-                <Sparkles className="h-4.5 w-4.5" />
+                <Sparkles className="h-4 w-4" />
                 <span className="hidden text-xs font-semibold xl:inline">Texto / IA</span>
               </button>
             )}
@@ -636,9 +636,9 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                   onPrefetchNewReservation?.();
                   prefetchTarget("ReservationModal");
                 }}
-                className="ml-2 hidden min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 transition-colors motion-reduce:transition-none lg:inline-flex"
+                className="ml-1 hidden h-8 items-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 motion-reduce:transition-none lg:inline-flex"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
                 Nueva reserva
               </button>
             )}

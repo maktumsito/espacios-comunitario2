@@ -545,6 +545,14 @@ export default function App() {
   const activeFiltersCount = Object.values(filters).filter(value => typeof value === 'string' ? value.trim() !== '' : Boolean(value)).length;
   const agendaReadState = getAgendaReadState(!agendaDataPending, visiblePeriodCounts.all > 0, dataReadError);
   const goToToday = useCallback(() => setSelectedDailyDate(parseDateToNoon(getChileLocalDateString())), []);
+  const visibleDailySpacesCount = useMemo(() => {
+    const baseSpaces = filters.espacio
+      ? enabledSpaces.filter(space => space.name.toLowerCase() === filters.espacio.toLowerCase())
+      : enabledSpaces;
+    if (comparisonSpaces === null) return baseSpaces.length;
+    const selectedSet = new Set(comparisonSpaces);
+    return baseSpaces.filter(space => selectedSet.has(space.name)).length;
+  }, [enabledSpaces, filters.espacio, comparisonSpaces]);
 
   const deferredSelectedDailyDate = useDeferredValue(selectedDailyDate);
 
@@ -1622,8 +1630,8 @@ export default function App() {
       <main id="main-content" tabIndex={-1} className={`flex-1 min-w-0 w-full mx-auto outline-none ${
         isAgendaView(activeNavView)
           ? (activeNavView === 'daily' || activeNavView === 'timeline'
-            ? 'max-w-none px-1.5 sm:px-2.5 pt-1 pb-1'
-            : `${isSidebarHidden ? 'max-w-none' : 'max-w-[1680px]'} px-3 sm:px-6 py-4`)
+            ? 'max-w-none px-1.5 sm:px-2.5 pt-1.5 pb-1'
+            : `${isSidebarHidden ? 'max-w-none' : 'max-w-[1680px]'} px-2.5 sm:px-4 py-2.5`)
           : 'max-w-[1680px] px-3 sm:px-4 md:px-6 py-4'
       }`}>
         {isAgendaView(activeNavView) && <AgendaToolbar
@@ -1892,6 +1900,7 @@ export default function App() {
               isRevalidating={agendaDataPending}
               showDateControls={false}
               showSearchInput={false}
+              showLegendFooter={false}
               globalFilters={filters}
               onFilterChange={setFilters}
               onClearGlobalFilters={handleClearGlobalFilters}
@@ -2142,12 +2151,20 @@ export default function App() {
         </>)}
       </main>
 
-      {/* Application Footer with 'Última actualización: [Fecha/Hora]' */}
+      {/* Unified Compact Footer (with Categories & Day Totals on Daily Schedule View) */}
       <AppFooter
         lastSyncTime={lastSyncTime}
         isSyncing={isFirebaseSyncing}
         isFirebaseConnected={isFirebaseConnected}
         totalReservations={reservations.length}
+        agendaSummary={
+          currentView === 'daily' || currentView === 'timeline'
+            ? {
+                activitiesCount: visiblePeriodCounts.filtered,
+                spacesCount: visibleDailySpacesCount,
+              }
+            : undefined
+        }
         onManualSync={async () => {
           if (!canWrite) {
             retryRead();
