@@ -1,7 +1,7 @@
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { VirtualCardGrid } from './common/VirtualCardGrid';
 import { EmptyState } from './common/EmptyState';
-import React, { useState, useMemo, useCallback, memo, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, memo, useEffect, useRef } from 'react';
 import { Reservation, SpaceInfo, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
@@ -20,7 +20,11 @@ import {
   ArrowRight,
   Sparkles,
   Hammer,
-  Pencil
+  Pencil,
+  Hourglass,
+  RefreshCw,
+  Ban,
+  Flag
 } from 'lucide-react';
 import {
   format,
@@ -108,7 +112,7 @@ const CalendarHeader = memo<CalendarHeaderProps>(({
               {format(currentDate, 'MMMM yyyy', { locale: es })}
             </h2>
             {showNavigationControls && isHistoricalLoading && (
-              <span className="text-xs bg-blue-50 text-blue-800 px-2.5 py-0.5 rounded-full font-semibold border border-blue-200 animate-pulse motion-reduce:animate-none">
+              <span className="text-xs text-blue-800 font-semibold">
                 Sincronizando mes histórico...
               </span>
             )}
@@ -177,80 +181,141 @@ const CalendarWeekDaysHeader = memo(() => {
 });
 CalendarWeekDaysHeader.displayName = 'CalendarWeekDaysHeader';
 
-interface CalendarEventTagProps {
+interface CalendarHoverPreviewState {
+  dateStr: string;
   reservation: Reservation;
-  visual: ReservationTypeVisual;
-  onSelectReservation: (reserva: Reservation) => void;
+  anchorRect: DOMRect;
 }
 
-/**
- * Individual compact activity pill inside a calendar grid cell with hover tooltip.
- */
-const CalendarEventTag = memo<CalendarEventTagProps>(({
-  reservation,
-  visual,
-  onSelectReservation
-}) => {
-  const [showTooltip, setShowTooltip] = useState(false);
-  const [tooltipPos, setTooltipPos] = useState<{ left: number; top: number; placeBelow: boolean } | null>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const isCancelled = reservation.estado === 'cancelada';
-  const displayTitle = formatDisplayTitle(reservation.descripcion || reservation.tipoActividad);
-
-  useLayoutEffect(() => {
-    if (!showTooltip) {
-      setTooltipPos(null);
-      return;
-    }
-    const rect = buttonRef.current?.getBoundingClientRect();
-    const tooltipWidth = 256;
-    const tooltipEstimatedHeight = 235;
-    const padding = 8;
-    const vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1024;
-    const vh = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 768;
-
-    if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0 && rect.left === 0)) {
-      setTooltipPos({ left: padding, top: padding, placeBelow: true });
-      return;
-    }
-
-    const left = Math.max(padding, Math.min(rect.left, vw - tooltipWidth - padding));
-    const canPlaceAbove = rect.top - tooltipEstimatedHeight - padding >= padding;
-    const placeBelow = !canPlaceAbove;
-    const top = placeBelow
-      ? Math.max(padding, Math.min(vh - tooltipEstimatedHeight - padding, rect.bottom + 8))
-      : Math.max(padding, rect.top - 8);
-
-    setTooltipPos({ left, top, placeBelow });
-  }, [showTooltip]);
-
+const CalendarHoverTooltip = memo<{
+  preview: CalendarHoverPreviewState | null;
+  onDismiss: () => void;
+}>(({ preview, onDismiss }) => {
   useEffect(() => {
-    if (!showTooltip) return;
+    if (!preview) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setShowTooltip(false);
-      }
+      if (event.key === 'Escape') onDismiss();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showTooltip]);
+  }, [preview, onDismiss]);
+
+  if (!preview) return null;
+  const { reservation, anchorRect: rect } = preview;
+  const isCancelled = reservation.estado === 'cancelada';
+  const displayTitle = formatDisplayTitle(reservation.descripcion || reservation.tipoActividad);
+  const tooltipWidth = 256;
+  const tooltipEstimatedHeight = 235;
+  const padding = 8;
+  const vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1024;
+  const vh = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 768;
+
+  const isZeroRect = rect.width === 0 && rect.height === 0 && rect.top === 0 && rect.left === 0;
+  const left = isZeroRect ? padding : Math.max(padding, Math.min(rect.left, vw - tooltipWidth - padding));
+  const canPlaceAbove = !isZeroRect && rect.top - tooltipEstimatedHeight - padding >= padding;
+  const placeBelow = isZeroRect || !canPlaceAbove;
+  const top = isZeroRect
+    ? padding
+    : placeBelow
+      ? Math.max(padding, Math.min(vh - tooltipEstimatedHeight - padding, rect.bottom + 8))
+      : Math.max(padding, rect.top - 8);
+
+  return (
+    <div
+      style={{
+        left: `${left}px`,
+        top: `${top}px`,
+        transform: placeBelow ? 'none' : 'translateY(-100%)',
+      }}
+      className="fixed z-50 pointer-events-none bg-slate-900 text-white rounded-xl p-3 shadow-2xl border border-slate-700 text-xs w-64 space-y-1.5"
+    >
+      {isCancelled && (
+        <div className="flex items-center gap-1.5 text-xs text-rose-200 font-bold bg-rose-950/80 px-2 py-1 rounded border border-rose-500/50">
+          <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Reserva Cancelada (Horario liberado)</span>
+        </div>
+      )}
+      {reservation.solicitudEliminacion && !isCancelled && (
+        <div className="flex items-center gap-1.5 text-xs text-amber-200 font-bold bg-amber-950/80 px-2 py-1 rounded border border-amber-500/50">
+          <Hourglass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Solicitud de eliminación pendiente</span>
+        </div>
+      )}
+      <div className="font-bold text-sm text-white leading-tight">
+        {displayTitle}
+      </div>
+      <div className="text-xs text-blue-200 font-mono tabular-nums flex items-center gap-1">
+        <Clock className="w-3 h-3 text-blue-300 shrink-0" aria-hidden="true" />
+        <span>{reservation.horaInicio} - {reservation.horaFin}</span>
+      </div>
+      <div className="text-xs text-slate-200 flex items-center gap-1">
+        <MapPin className="w-3 h-3 text-slate-300 shrink-0" aria-hidden="true" />
+        <span>{formatDisplayTitle(reservation.espacio)}</span>
+      </div>
+      {reservation.responsable && (
+        <div className="text-xs text-slate-200 flex items-center gap-1">
+          <User className="w-3 h-3 text-slate-300 shrink-0" aria-hidden="true" />
+          <span>{formatDisplayTitle(reservation.responsable)}</span>
+        </div>
+      )}
+      {reservation.tipoActividad && (
+        <div className="text-xs text-slate-300 pt-1 border-t border-slate-800">
+          Tipo: <span className="text-slate-100 font-semibold">{formatDisplayTitle(reservation.tipoActividad)}</span>
+        </div>
+      )}
+    </div>
+  );
+});
+CalendarHoverTooltip.displayName = 'CalendarHoverTooltip';
+
+interface CalendarEventTagProps {
+  dateStr: string;
+  reservation: Reservation;
+  visual: ReservationTypeVisual;
+  activeHoverPreview: CalendarHoverPreviewState | null;
+  onSelectReservation: (reserva: Reservation) => void;
+  onHoverChange: (preview: CalendarHoverPreviewState | null) => void;
+}
+
+/**
+ * Individual compact activity tag inside a calendar grid cell using the shared hover preview.
+ */
+const CalendarEventTag = memo<CalendarEventTagProps>(({
+  dateStr,
+  reservation,
+  visual,
+  activeHoverPreview,
+  onSelectReservation,
+  onHoverChange
+}) => {
+  const isCancelled = reservation.estado === 'cancelada';
+  const displayTitle = formatDisplayTitle(reservation.descripcion || reservation.tipoActividad);
 
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    onHoverChange(null);
     onSelectReservation(reservation);
-  }, [onSelectReservation, reservation]);
+  }, [onSelectReservation, onHoverChange, reservation]);
+
+  const handleShowPreview = useCallback((e: React.MouseEvent<HTMLButtonElement> | React.FocusEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onHoverChange({ dateStr, reservation, anchorRect: rect });
+  }, [dateStr, onHoverChange, reservation]);
+
+  const handleHidePreview = useCallback(() => {
+    onHoverChange(null);
+  }, [onHoverChange]);
 
   return (
     <button
-      ref={buttonRef}
       type="button"
       onClick={handleClick}
       data-reservation-id={reservation.id}
-      onMouseEnter={() => setShowTooltip(true)}
-      onMouseLeave={() => setShowTooltip(false)}
-      onFocus={() => setShowTooltip(true)}
-      onBlur={() => setShowTooltip(false)}
-      onContextMenu={() => setShowTooltip(false)}
+      onMouseEnter={handleShowPreview}
+      onMouseLeave={handleHidePreview}
+      onFocus={handleShowPreview}
+      onBlur={handleHidePreview}
+      onContextMenu={handleHidePreview}
       aria-label={`Actividad: ${displayTitle} a las ${reservation.horaInicio} en ${formatDisplayTitle(reservation.espacio)}`}
       className={`w-full text-left relative min-h-7 text-xs px-2 py-1 rounded-md truncate font-semibold flex items-center gap-1.5 transition-colors motion-reduce:transition-none hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-1 cursor-pointer border ${
         isCancelled ? 'opacity-55 line-through grayscale-[40%]' : ''
@@ -259,71 +324,24 @@ const CalendarEventTag = memo<CalendarEventTagProps>(({
         backgroundColor: isCancelled ? '#f1f5f9' : visual.background,
         borderColor: isCancelled ? '#cbd5e1' : visual.border,
         borderLeftColor: isCancelled ? '#94a3b8' : visual.accent,
-        borderLeftWidth: '3.5px',
+        borderLeftWidth: '2.5px',
         color: isCancelled ? '#475569' : '#0f172a'
       }}
     >
       <span className="font-mono tabular-nums text-xs font-bold text-slate-800 shrink-0">{reservation.horaInicio}</span>
       {reservation.solicitudEliminacion && !isCancelled && (
-        <span className="shrink-0 text-xs" title="Solicitud de eliminación en espera">⏳</span>
+        <Hourglass className="w-3 h-3 shrink-0 text-amber-700" aria-label="Solicitud de eliminación en espera" />
       )}
       {reservation.reemplazaReservaId && !isCancelled && (
-        <span className="shrink-0 text-xs" title="Reemplazo por el día">🔄</span>
+        <RefreshCw className="w-3 h-3 shrink-0 text-blue-700" aria-label="Reemplazo por el día" />
       )}
       <span className="truncate">{displayTitle}</span>
-      <span className="text-[10px] opacity-90 truncate shrink-0 max-w-[85px]">· {formatDisplayTitle(reservation.espacio)}</span>
-
-      {/* Floating Detailed Hover Tooltip */}
-      {showTooltip && (
-        <div
-          style={
-            tooltipPos
-              ? {
-                  left: `${tooltipPos.left}px`,
-                  top: `${tooltipPos.top}px`,
-                  transform: tooltipPos.placeBelow ? 'none' : 'translateY(-100%)',
-                }
-              : undefined
-          }
-          className="fixed z-50 pointer-events-none bg-slate-900 text-white rounded-xl p-3 shadow-2xl border border-slate-700 text-xs w-64 space-y-1.5"
-        >
-          {isCancelled && (
-            <div className="text-xs text-rose-200 font-bold bg-rose-950/80 px-2 py-1 rounded border border-rose-500/50">
-              🚫 Reserva Cancelada (Horario liberado para disponibilidad)
-            </div>
-          )}
-          {reservation.solicitudEliminacion && !isCancelled && (
-            <div className="text-xs text-amber-200 font-bold bg-amber-950/80 px-2 py-1 rounded border border-amber-500/50">
-              ⏳ Solicitud de eliminación en espera de autorización
-            </div>
-          )}
-          <div className="font-bold text-sm text-white leading-tight">
-            {displayTitle}
-          </div>
-          <div className="text-[11px] text-blue-200 font-mono flex items-center gap-1">
-            <Clock className="w-3 h-3 text-blue-300" />
-            <span>{reservation.horaInicio} - {reservation.horaFin}</span>
-          </div>
-          <div className="text-[11px] text-slate-200 flex items-center gap-1">
-            <MapPin className="w-3 h-3 text-slate-300" />
-            <span>{formatDisplayTitle(reservation.espacio)}</span>
-          </div>
-          {reservation.responsable && (
-            <div className="text-[11px] text-slate-200 flex items-center gap-1">
-              <User className="w-3 h-3 text-slate-300" />
-              <span>{formatDisplayTitle(reservation.responsable)}</span>
-            </div>
-          )}
-          {reservation.tipoActividad && (
-            <div className="text-xs text-slate-300 pt-1 border-t border-slate-800">
-              Tipo: <span className="text-slate-100 font-semibold">{formatDisplayTitle(reservation.tipoActividad)}</span>
-            </div>
-          )}
-        </div>
+      <span className="text-xs opacity-85 truncate shrink-0 max-w-[85px]">· {formatDisplayTitle(reservation.espacio)}</span>
+      {activeHoverPreview && (
+        <CalendarHoverTooltip preview={activeHoverPreview} onDismiss={handleHidePreview} />
       )}
     </button>
   );
-
 });
 CalendarEventTag.displayName = 'CalendarEventTag';
 
@@ -336,9 +354,11 @@ interface CalendarDayCellProps {
   isCurrentMonth: boolean;
   isDayToday: boolean;
   holidayInfo: ChileanHoliday | null;
+  activeHoverPreview: CalendarHoverPreviewState | null;
   onSelectDay: (day: Date, shouldScroll?: boolean) => void;
   onNavigateToDay?: (day: Date) => void;
   onSelectReservation: (reserva: Reservation) => void;
+  onHoverChange: (preview: CalendarHoverPreviewState | null) => void;
   getSpaceColor: (spaceName: string) => string;
 }
 
@@ -354,9 +374,11 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
   isCurrentMonth,
   isDayToday,
   holidayInfo,
+  activeHoverPreview,
   onSelectDay,
   onNavigateToDay,
   onSelectReservation,
+  onHoverChange,
 }) => {
   const { getReservationTypeVisual } = useReservationVisuals();
   const handleCellClick = useCallback(() => {
@@ -436,16 +458,17 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
           </button>
           {holidayInfo && (
             <span
-              className="text-xs font-bold text-rose-700 bg-rose-100/90 px-1 py-0.2 rounded leading-tight truncate max-w-[65px]"
+              className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 bg-rose-100/90 px-1.5 py-0.5 rounded leading-tight truncate max-w-[78px]"
               title={`Feriado en Chile: ${holidayInfo.name}`}
             >
-              🇨🇱 {holidayInfo.name.split(' ')[0]}
+              <Flag className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{holidayInfo.name.split(' ')[0]}</span>
             </span>
           )}
         </div>
 
         {dayReservations.length > 0 && (
-          <span className="hidden sm:inline text-xs px-1 py-0.2 rounded font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+          <span className="hidden sm:inline text-xs font-mono tabular-nums px-1.5 py-0.5 rounded font-semibold bg-slate-100 text-slate-700 border border-slate-200">
             {dayReservations.length} {dayReservations.length === 1 ? 'act.' : 'acts.'}
           </span>
         )}
@@ -460,7 +483,7 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
         {dayBlocks.slice(0, 1).map((block) => (
           <div
             key={block.id}
-            className="text-xs px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-300 border-l-[3.5px] border-l-amber-500 font-semibold flex items-center space-x-1 truncate"
+            className="text-xs px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-300 border-l-[2.5px] border-l-amber-500 font-semibold flex items-center space-x-1 truncate"
             title={`Bloqueado por ${block.motivo}: ${block.espacio} (${block.todoElDia ? 'Todo el día' : `${block.horaInicio} - ${block.horaFin}`})`}
           >
             <Hammer className="w-2.5 h-2.5 shrink-0 text-amber-700" />
@@ -470,9 +493,12 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
         {dayReservations.slice(0, Math.max(0, 2 - dayBlocks.slice(0, 1).length)).map((res) => (
           <CalendarEventTag
             key={res.id}
+            dateStr={dateStr}
             reservation={res}
             visual={getReservationTypeVisual(res)}
+            activeHoverPreview={activeHoverPreview?.reservation.id === res.id ? activeHoverPreview : null}
             onSelectReservation={onSelectReservation}
+            onHoverChange={onHoverChange}
           />
         ))}
         {dayReservations.length > Math.max(0, 2 - dayBlocks.slice(0, 1).length) && (
@@ -1002,6 +1028,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
     onVisibleMonthChange?.(now);
   }, [onVisibleMonthChange]);
 
+  const [hoverPreview, setHoverPreview] = useState<CalendarHoverPreviewState | null>(null);
   const agendaRef = useRef<HTMLDivElement>(null);
   const handleSelectDay = useCallback((day: Date, shouldScroll = true) => {
     setSelectedDay(day);
@@ -1046,9 +1073,11 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
               isCurrentMonth={dayData.isCurrentMonth}
               isDayToday={dayData.dateStr === todayStr}
               holidayInfo={dayData.holidayInfo}
+              activeHoverPreview={hoverPreview?.dateStr === dayData.dateStr ? hoverPreview : null}
               onSelectDay={handleSelectDay}
               onNavigateToDay={onNavigateToDay}
               onSelectReservation={onSelectReservation}
+              onHoverChange={setHoverPreview}
               getSpaceColor={getSpaceColor}
             />
           ))}

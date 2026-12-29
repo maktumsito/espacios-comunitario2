@@ -25,6 +25,8 @@ import { selectDispatchReservations, importantReminderDates } from './src/utils/
 import { sanitizeAttachmentFilename } from './src/utils/attachmentSecurity';
 import { SecurityAuditLogger, extractClientIp } from './server/securityAudit';
 import { requireAuthHeaderBeforeLargeBody, requireSameOriginForBrowserWrites, securityHeadersMiddleware } from './server/securityHeaders';
+import { SlidingWindowRateLimiter } from './server/rateLimiter';
+import firebaseAppletConfig from './firebase-applet-config.json';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -59,6 +61,8 @@ const localTestMode = process.env.VITE_LOCAL_TEST_MODE === 'true';
 // The container startup probe also probes port 3000. Therefore, the server must listen on 3000.
 const PORT = 3000;
 const TIMEZONE = 'America/Santiago';
+const DEFAULT_ADMIN_EMAIL = (process.env.BOOTSTRAP_ADMIN_EMAIL || 'cristianshute@gmail.com').trim().toLowerCase();
+const DEFAULT_SENDER_EMAIL = (process.env.GMAIL_SENDER_EMAIL || process.env.SMTP_USER || process.env.GMAIL_USER || DEFAULT_ADMIN_EMAIL).trim();
 
 
 
@@ -84,7 +88,7 @@ const gmailConnection = new GmailConnection({
   clientSecret: process.env.GMAIL_OAUTH_CLIENT_SECRET,
   redirectUri: process.env.GMAIL_OAUTH_REDIRECT_URI || (process.env.APP_URL?.startsWith('http') ? process.env.APP_URL.replace(/\/$/, '') + '/api/email/gmail/callback' : undefined),
   encryptionSecret: process.env.GMAIL_TOKEN_ENCRYPTION_KEY,
-  sender: 'cristianshute@gmail.com',
+  sender: DEFAULT_SENDER_EMAIL,
   securityAudit,
   store: {
     async read() {
@@ -207,6 +211,48 @@ interface EmailSendResult {
   safeToRetry?: boolean;
 }
 
+type SmtpTransport = ReturnType<typeof nodemailer.createTransport>;
+let pooledSmtpTransport: { key: string; transport: SmtpTransport } | null = null;
+
+function getPooledSmtpTransport(smtpUser: string, smtpPass: string): SmtpTransport {
+  const key = `${smtpUser}:${crypto.createHash('sha256').update(smtpPass).digest('hex').slice(0, 12)}`;
+  if (pooledSmtpTransport && pooledSmtpTransport.key === key) {
+    return pooledSmtpTransport.transport;
+  }
+  if (pooledSmtpTransport) {
+    try { pooledSmtpTransport.transport.close(); } catch { /* ignore */ }
+  }
+  const transport = nodemailer.createTransport({
+    service: 'gmail',
+    pool: true,
+    maxConnections: 3,
+    maxMessages: 100,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass
+    }
+  });
+  pooledSmtpTransport = { key, transport };
+  return transport;
+}
+
+async function parseJsonSafely(response: Response): Promise<any> {
+  const contentType = response.headers.get('content-type') || '';
+  const rawText = await response.text();
+  if (!rawText) return {};
+  if (!contentType.toLowerCase().includes('json')) {
+    return { error: { message: `Respuesta inesperada del proveedor (${response.status}).` } };
+  }
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    return { error: { message: `Respuesta JSON inválida del proveedor (${response.status}).` } };
+  }
+}
+
 async function sendEmailServer(options: EmailSendOptions): Promise<EmailSendResult> {
   const { to, subject, bodyText, html, purpose = 'general', attachments = [] } = options;
   if (localTestMode) return { success: true, mode: 'logged', messageId: `local-simulated-${crypto.randomUUID()}`, timestamp: new Date().toISOString(), attachmentsCount: attachments.length };
@@ -219,7 +265,7 @@ async function sendEmailServer(options: EmailSendOptions): Promise<EmailSendResu
     let accessToken = options.gmailAccessToken || (serverDbEnabled ? await gmailConnection.getAccessToken() : null);
     if (accessToken) {
       const raw = buildRfc2822Email({
-        from: 'cristianshute@gmail.com', to: Array.isArray(to) ? to : [to], subject,
+        from: DEFAULT_SENDER_EMAIL, to: Array.isArray(to) ? to : [to], subject,
         htmlBody: html || bodyText, textBody: bodyText,
         attachments: attachments.map(attachment => ({ filename: attachment.filename, contentType: attachment.contentType || 'application/pdf', contentBase64: attachment.content }))
       });
@@ -238,9 +284,9 @@ async function sendEmailServer(options: EmailSendOptions): Promise<EmailSendResu
       }
       if (options.gmailOnly && [401, 403, 429].includes(response.status))
         return { success: false, mode: 'gmail_api', safeToRetry: true, timestamp: nowIso };
-      const data = await response.json();
+      const data = await parseJsonSafely(response);
       if (response.status === 401) return { success: false, mode: 'gmail_api', reauthorize: true, error: 'La autorización de Gmail venció. Vuelve a conectar con Google.', timestamp: nowIso };
-      if (!response.ok) throw new Error(data.error?.message || 'Gmail no pudo enviar el correo.');
+      if (!response.ok) throw new Error(data?.error?.message || `Gmail no pudo enviar el correo (HTTP ${response.status}).`);
       await logDispatchToFirestore({ purpose, recipients, subject, mode: 'gmail_api', success: true, messageId: data.id, attachmentsCount: attachments.length, timestamp: nowIso });
       return { success: true, mode: 'gmail_api', messageId: data.id, attachmentsCount: attachments.length, timestamp: nowIso };
     }
@@ -249,24 +295,15 @@ async function sendEmailServer(options: EmailSendOptions): Promise<EmailSendResu
   }
   if (options.gmailOnly) return { success: false, mode: 'unconfigured', safeToRetry: true, timestamp: nowIso };
 
-  // 1. Automatic Gmail SMTP config
-  const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER || 'cristianshute@gmail.com';
+  // 1. Automatic Gmail SMTP config (pooled transport)
+  const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER || DEFAULT_SENDER_EMAIL;
   const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || process.env.GMAIL_PASSWORD;
   const isGmail = (process.env.SMTP_HOST === 'smtp.gmail.com') || (!process.env.SMTP_HOST && smtpUser.endsWith('@gmail.com'));
   const smtpFrom = process.env.SMTP_FROM || `Gestión de Espacios Diaguitas <${smtpUser}>`;
 
   if (smtpPass && smtpUser && isGmail) {
     try {
-      const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        connectionTimeout: 15_000,
-        greetingTimeout: 15_000,
-        socketTimeout: 30_000,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass
-        }
-      });
+      const transporter = getPooledSmtpTransport(smtpUser, smtpPass);
 
       const mailAttachments = attachments.map(att => ({
         filename: att.filename,
@@ -466,7 +503,7 @@ async function executeDispatchProfile(config: any, profileId: string, force = fa
     // 8. Build Email Subject & Body
     const recipients: string[] = Array.isArray(config?.defaultRecipients) && config.defaultRecipients.length > 0
       ? config.defaultRecipients
-      : ['cristianshute@gmail.com'];
+      : [DEFAULT_SENDER_EMAIL];
 
     const formattedDatesList = activityDates.map(formatDateDDMMYYYY).join(', ');
     const filterDescription = filterMode === 'solo_importantes'
@@ -594,8 +631,9 @@ async function executeScheduledDispatchInternal(force = false) {
       () => execute(config, 'default'),
       ...config.profiles.map((profile: any) => () => execute(profile, profile.id))
     ]);
-  } catch {
-    return { success: false, message: 'No se pudieron cargar las configuraciones de Gmail.' };
+  } catch (err: any) {
+    console.error('[Server Scheduler] Error loading Gmail dispatch configuration:', err?.message || err);
+    return { success: false, message: 'No se pudieron cargar las configuraciones de Gmail.', error: err?.message || String(err) };
   }
 }
 
@@ -796,32 +834,91 @@ async function startServer() {
     });
   });
 
-  // Rate limiting map for email dispatch to prevent open relay abuse
-  const emailRateLimit = new Map<string, { count: number; resetAt: number }>();
-
-  // Periodically clean up expired rate limit entries to prevent unbounded memory growth
-  const rateLimitCleanup = setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of emailRateLimit.entries()) {
-      if (entry.resetAt < now) {
-        emailRateLimit.delete(key);
-      }
-    }
-  }, 5 * 60 * 1000);
-  rateLimitCleanup.unref();
-
+  // Bounded sliding-window rate limiter for email dispatch to prevent open relay abuse
+  const emailRateLimiter = new SlidingWindowRateLimiter(5000);
   function checkEmailRateLimit(ipOrUser: string): boolean {
+    return emailRateLimiter.check(`email:${ipOrUser}`, 10, 60_000).allowed;
+  }
+
+  // Short-TTL bounded cache for verified Client-SDK Firestore user profiles (prevents privilege escalation)
+  const verifiedClientUserCache = new Map<string, { profile: any | null; expiresAt: number }>();
+  const CLIENT_USER_CACHE_TTL_MS = 30_000;
+
+  function decodeFirestoreField(field: any): any {
+    if (!field || typeof field !== 'object') return undefined;
+    if ('stringValue' in field) return field.stringValue;
+    if ('booleanValue' in field) return Boolean(field.booleanValue);
+    if ('integerValue' in field) return Number(field.integerValue);
+    if ('doubleValue' in field) return Number(field.doubleValue);
+    if ('nullValue' in field) return null;
+    return undefined;
+  }
+
+  async function lookupClientSdkUserProfile(email: string, idToken: string): Promise<any | null> {
     const now = Date.now();
-    const entry = emailRateLimit.get(ipOrUser);
-    if (!entry || entry.resetAt < now) {
-      emailRateLimit.set(ipOrUser, { count: 1, resetAt: now + 60_000 });
-      return true;
+    const cached = verifiedClientUserCache.get(email);
+    if (cached && cached.expiresAt > now) {
+      return cached.profile;
     }
-    if (entry.count >= 10) {
-      return false;
+
+    const projectId = firebaseAppletConfig.projectId;
+    const databaseId = firebaseAppletConfig.firestoreDatabaseId || '(default)';
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'usuarios_sistema' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'email' },
+                op: 'EQUAL',
+                value: { stringValue: email },
+              },
+            },
+            limit: 1,
+          },
+        }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) return null;
+      const rows = await response.json();
+      const docFields = Array.isArray(rows) ? rows.find((r: any) => r?.document?.fields)?.document?.fields : null;
+      if (!docFields) {
+        if (verifiedClientUserCache.size >= 500) {
+          verifiedClientUserCache.delete(verifiedClientUserCache.keys().next().value!);
+        }
+        verifiedClientUserCache.set(email, { profile: null, expiresAt: now + 15_000 });
+        return null;
+      }
+      const role = String(decodeFirestoreField(docFields.role) || 'Visualizador');
+      const isActive = decodeFirestoreField(docFields.estado) !== 'Inactivo';
+      if (!isActive) return null;
+      const isAdmin = role === 'Administrador' || Boolean(decodeFirestoreField(docFields.isMasterAdmin));
+      const profile = {
+        u: String(decodeFirestoreField(docFields.username) || email),
+        username: String(decodeFirestoreField(docFields.username) || email),
+        email,
+        name: String(decodeFirestoreField(docFields.name) || email),
+        role,
+        isMasterAdmin: Boolean(decodeFirestoreField(docFields.isMasterAdmin)),
+        canCreateReservations: isAdmin || Boolean(decodeFirestoreField(docFields.canCreateReservations)),
+        canEditReservations: isAdmin || Boolean(decodeFirestoreField(docFields.canEditReservations)),
+        canDeleteReservations: isAdmin || Boolean(decodeFirestoreField(docFields.canDeleteReservations)),
+      };
+      if (verifiedClientUserCache.size >= 500) {
+        verifiedClientUserCache.delete(verifiedClientUserCache.keys().next().value!);
+      }
+      verifiedClientUserCache.set(email, { profile, expiresAt: now + CLIENT_USER_CACHE_TTL_MS });
+      return profile;
+    } catch {
+      return null;
     }
-    entry.count += 1;
-    return true;
   }
 
   const requireFirebaseTokenAuth: express.RequestHandler = async (req, res, next) => {
@@ -842,18 +939,27 @@ async function startServer() {
         return;
       }
       const email = identity.email.trim().toLowerCase();
-      const isBootstrap = email === 'cristianshute@gmail.com';
-      (req as any).user = {
-        u: email,
-        username: email,
-        email,
-        name: identity.name || email,
-        role: isBootstrap ? 'Administrador' : 'Coordinador',
-        isMasterAdmin: isBootstrap,
-        canCreateReservations: true,
-        canEditReservations: true,
-        canDeleteReservations: isBootstrap,
-      };
+      if (email === DEFAULT_ADMIN_EMAIL) {
+        (req as any).user = {
+          u: email,
+          username: email,
+          email,
+          name: identity.name || email,
+          role: 'Administrador',
+          isMasterAdmin: true,
+          canCreateReservations: true,
+          canEditReservations: true,
+          canDeleteReservations: true,
+        };
+        next();
+        return;
+      }
+      const registeredProfile = await lookupClientSdkUserProfile(email, token);
+      if (!registeredProfile) {
+        res.status(403).json({ success: false, error: 'Tu cuenta de Google no está autorizada en el sistema.' });
+        return;
+      }
+      (req as any).user = registeredProfile;
       next();
     } catch {
       res.status(401).json({ success: false, error: 'Tu sesión de Google venció. Inicia sesión nuevamente.' });
@@ -1245,7 +1351,10 @@ async function startServer() {
     if (schedulerInterval) clearInterval(schedulerInterval);
     if (cakeDispatchInterval) clearInterval(cakeDispatchInterval);
     if (slotCleanupInterval) clearInterval(slotCleanupInterval);
-    clearInterval(rateLimitCleanup);
+    if (pooledSmtpTransport) {
+      try { pooledSmtpTransport.transport.close(); } catch { /* ignore */ }
+      pooledSmtpTransport = null;
+    }
     stopDataApi?.();
     liveAccountStore.close();
     dispatchConfiguration?.close();

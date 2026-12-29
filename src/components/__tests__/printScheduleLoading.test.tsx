@@ -6,7 +6,10 @@ import { loadPdfLibraries } from '../../utils/loadPdfLibraries';
 import { showPrintBlob } from '../../utils/printWindow';
 
 vi.mock('../../utils/loadPdfLibraries', () => ({ loadPdfLibraries: vi.fn() }));
-vi.mock('../../utils/printWindow', () => ({ showPrintBlob: vi.fn() }));
+vi.mock('../../utils/printWindow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/printWindow')>()),
+  showPrintBlob: vi.fn(),
+}));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe('Print actions', () => {

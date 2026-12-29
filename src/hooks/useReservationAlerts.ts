@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../firebase/config';
-import { collection, documentId, orderBy, query, where, type DocumentData, type Query } from '../firebase/gateway';
+import { collection, documentId, limit, orderBy, query, where, type DocumentData, type Query } from '../firebase/gateway';
 import { sharedOnSnapshot } from '../firebase/sharedSnapshot';
 import { isReservationExplicitlyDeleted, normalizeReservationFromFirestore } from '../services/reservationService';
 import type { Reservation } from '../types';
@@ -51,7 +51,10 @@ export function useReservationAlerts(
   const [today, setToday] = useState(getChileLocalDateString);
   useEffect(() => {
     if (!username) return;
-    const refresh = () => setToday(getChileLocalDateString());
+    const refresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      setToday(getChileLocalDateString());
+    };
     refresh();
     const interval = window.setInterval(refresh, 60_000);
     window.addEventListener('focus', refresh);
@@ -80,16 +83,16 @@ export function useReservationAlerts(
     scoped && username ? collection(getDb(), 'reservas') : null,
   [scoped, username]);
   const importantQueries = useMemo(() => collectionRef && !coversToday
-    ? [query(collectionRef, where('fecha', '==', today), where('importante', '==', 'Sí'))] : NO_QUERIES,
+    ? [query(collectionRef, where('fecha', '==', today), where('importante', '==', 'Sí'), limit(200))] : NO_QUERIES,
   [collectionRef, today, coversToday]);
   const replacementQueries = useMemo(() => {
     if (!collectionRef || coversReplacementWindow) return NO_QUERIES;
     return [query(collectionRef,
       where('fecha', '>=', today), where('fecha', '<=', replacementEnd),
-      where('reemplazaReservaId', '>', ''), orderBy('fecha'), orderBy('reemplazaReservaId'))];
+      where('reemplazaReservaId', '>', ''), orderBy('fecha'), orderBy('reemplazaReservaId'), limit(200))];
   }, [collectionRef, today, replacementEnd, coversReplacementWindow]);
   const pendingQueries = useMemo(() => collectionRef && canReviewDeletions
-    ? [query(collectionRef, where('solicitudEliminacion.fechaSolicitud', '>', ''))] : NO_QUERIES,
+    ? [query(collectionRef, where('solicitudEliminacion.fechaSolicitud', '>', ''), limit(200))] : NO_QUERIES,
   [collectionRef, canReviewDeletions]);
 
   const importantRows = useConfirmedRows(importantQueries);

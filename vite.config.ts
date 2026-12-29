@@ -33,6 +33,9 @@ export default defineConfig(() => {
             if (normalizedId.includes('node_modules/jspdf') || normalizedId.includes('node_modules/jspdf-autotable')) {
               return 'vendor-pdf';
             }
+            if (normalizedId.includes('node_modules/read-excel-file')) {
+              return 'vendor-excel';
+            }
             if (normalizedId.includes('node_modules/sonner')) return 'vendor-feedback';
             if (normalizedId.includes('node_modules/lucide-react')) {
               return 'vendor-lucide';
@@ -51,6 +54,21 @@ export default defineConfig(() => {
             }
             if (normalizedId.includes('src/components/GlobalCommandPalette')) {
               return 'chunk-command-palette';
+            }
+            if (normalizedId.includes('src/components/GmailDispatchModal')) {
+              return 'chunk-gmail-dispatch';
+            }
+            if (normalizedId.includes('src/components/ImportExportModal')) {
+              return 'chunk-import-export';
+            }
+            if (normalizedId.includes('src/components/PrintScheduleModal')) {
+              return 'chunk-print-schedule';
+            }
+            if (normalizedId.includes('src/components/ConflictResolutionModal')) {
+              return 'chunk-conflicts';
+            }
+            if (normalizedId.includes('src/components/AdminRecurringView')) {
+              return 'chunk-admin-recurring';
             }
             if (normalizedId.includes('src/components/AdminView')) {
               return 'chunk-admin';

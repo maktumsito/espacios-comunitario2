@@ -20,7 +20,7 @@ import {
   type FilteredScheduleSummary,
 } from './filteredScheduleExport';
 import { loadPdfLibraries } from './loadPdfLibraries';
-import { showPrintBlob } from './printWindow';
+import { printBlobInHiddenIframe } from './printWindow';
 import {
   addCalendarDaysIsoPure,
   computeAnalyticsSummary,
@@ -618,10 +618,7 @@ export async function exportReportPdf(
 
   if (mode === 'print') {
     const pdfBlob = doc.output('blob');
-    const viewer = window.open('', '_blank', 'noopener,noreferrer');
-    if (viewer) {
-      viewer.opener = null;
-      showPrintBlob(viewer, pdfBlob);
+    if (printBlobInHiddenIframe(pdfBlob, filename)) {
       return;
     }
   }

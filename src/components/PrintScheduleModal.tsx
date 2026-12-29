@@ -1,7 +1,7 @@
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { formatDisplayTitle } from '../utils/reservationVisuals';
 import { ModalOverlay } from './common/ModalOverlay';
-import { showPrintBlob } from '../utils/printWindow';
+import { printBlobInHiddenIframe, sanitizePrintElementHtml, showPrintBlob } from '../utils/printWindow';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Reservation, SpaceInfo } from '../types';
 import { SPACES_LIST, normalizeSpaceName } from '../data/spacesData';
@@ -407,9 +407,9 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
 <body>
   <div class="print-toolbar no-print">
     <span>Planilla Oficial - Centro Comunitario Diaguitas (${escapeHtml(selectedDateStr)})</span>
-    <button onclick="window.print()">🖨️ Imprimir / Guardar como PDF</button>
+    <span>Use Ctrl+P / Cmd+P para imprimir o guardar como PDF</span>
   </div>
-  ${reportElem.innerHTML}
+  ${sanitizePrintElementHtml(reportElem)}
 </body>
 </html>`;
   };
@@ -677,24 +677,22 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
     }
   };
 
-  // 3. Open in Clean New Tab (Guaranteed to work in any browser)
+  // 3. Open in Clean Print View (Works inside iframes even when popups are blocked)
   const handleOpenNewTabPrint = () => {
     try {
       const htmlContent = buildStandaloneHtml();
       const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-      const newWin = window.open('about:blank', '_blank');
-      if (!newWin) {
-        setFeedbackMessage('Por favor permite ventanas emergentes (popups) para abrir la planilla en una nueva pestaña.');
-        setTimeout(() => setFeedbackMessage(null), 5000);
+      const printed = printBlobInHiddenIframe(blob, `Planilla_Diaria_${selectedDateStr}.html`);
+      if (printed) {
+        setFeedbackMessage('Planilla preparada para imprimir sin ventanas emergentes.');
+        setTimeout(() => setFeedbackMessage(null), 3500);
       } else {
-        newWin.opener = null;
-        showPrintBlob(newWin, blob);
-        setFeedbackMessage('Planilla abierta en una nueva pestaña.');
-        setTimeout(() => setFeedbackMessage(null), 3000);
+        setFeedbackMessage('No se pudo abrir la vista de impresión. Use Descargar HTML o PDF.');
+        setTimeout(() => setFeedbackMessage(null), 4000);
       }
     } catch (err) {
-      console.error('Error opening new tab:', err);
-      setFeedbackMessage('Error al abrir la planilla en nueva pestaña.');
+      console.error('Error preparing standalone print:', err);
+      setFeedbackMessage('Error al preparar la planilla para impresión.');
       setTimeout(() => setFeedbackMessage(null), 4000);
     }
   };

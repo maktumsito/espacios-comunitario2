@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
-import { getSpaceVisualAsset } from '../../data/spaceVisuals';
+import { getSpaceVisualAsset, type CustomSpacePhotoOverride } from '../../data/spaceVisuals';
+import { useReservationVisuals } from '../../contexts/ReservationVisualsContext';
 
 interface InteractiveSpaceImageProps {
   spaceName: string;
   category?: string;
   color?: string;
+  /** Optional explicit override for live previews before saving (null previews default image). */
+  customPhotoOverride?: CustomSpacePhotoOverride | null;
   className?: string;
   imgClassName?: string;
   eager?: boolean;
@@ -20,6 +23,7 @@ export const InteractiveSpaceImage: React.FC<InteractiveSpaceImageProps> = ({
   spaceName,
   category,
   color,
+  customPhotoOverride,
   className = '',
   imgClassName = '',
   eager = false,
@@ -27,7 +31,9 @@ export const InteractiveSpaceImage: React.FC<InteractiveSpaceImageProps> = ({
   scrim = 'bottom',
   children,
 }) => {
-  const asset = getSpaceVisualAsset(spaceName, category, color);
+  const { getSpaceCustomPhoto } = useReservationVisuals();
+  const effectiveOverride = customPhotoOverride !== undefined ? customPhotoOverride : getSpaceCustomPhoto(spaceName);
+  const asset = getSpaceVisualAsset(spaceName, category, color, effectiveOverride);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 

@@ -47,16 +47,17 @@ it('preserves typed contact data and offers no silent replacement for a conflict
 it('requires review and confirmation and commits only checked fields with the reviewed version', async () => {
   const before = make('sample', {espacio:'sala2', version:7, serieRecurrente:'serie'});
   const after = {...before, espacio:'SALA 2', serieRecurrente:undefined};
-  const confirm = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValue(true);
   const save = vi.mocked(saveReservation);
   save.mockResolvedValue({confirmedIds:[before.id], pendingIds:[], operationId:'op', reservations:[before], deletedIds:[]});
   render(<NormalizationReview source={{items:[{before,after,changedFields:['espacio']}],skippedInvalidIds:[]}} enabled />);
   fireEvent.click(screen.getByText(/Preparar vista previa/));
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText(/Aplicar selección/));
-  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText(/Aplicar selección/));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar aplicación' }));
   await waitFor(() => expect(screen.getByText(/1 confirmadas/)).toBeTruthy());
   expect(save).toHaveBeenCalledWith({...before, espacio:'SALA 2'},expect.objectContaining({
     expectedVersions:{sample:7},intent:'update',requireAtomic:true,

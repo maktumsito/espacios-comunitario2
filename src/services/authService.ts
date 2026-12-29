@@ -589,7 +589,7 @@ export function subscribeToUsers(
 
   try {
     const db = getDb();
-    const colRef = collection(db, USERS_COLLECTION);
+    const colRef = query(collection(db, USERS_COLLECTION), limit(200));
 
     // 2. [REVALIDATE] Silently update from Firestore
     const unsubscribe = onSnapshot(

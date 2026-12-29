@@ -507,11 +507,20 @@ export default function App() {
   } = useFilteredReservations(historicalAgenda.reservations, { filters: reservationFilters, setFilters: setReservationFilters });
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const enabledSpaces = useMemo(() => getEnabledSpaces(spaces), [spaces]);
-  const agendaReservations = useMemo(() => filterEnabledSpaceReservations(filteredReservations, spaces), [filteredReservations, spaces]);
-  const allAgendaReservations = useMemo(() => filterEnabledSpaceReservations(historicalAgenda.reservations, spaces), [historicalAgenda.reservations, spaces]);
+  const allSpacesEnabled = enabledSpaces.length === spaces.length;
+  const allAgendaReservations = useMemo(
+    () => (allSpacesEnabled ? historicalAgenda.reservations : filterEnabledSpaceReservations(historicalAgenda.reservations, spaces)),
+    [allSpacesEnabled, historicalAgenda.reservations, spaces]
+  );
+  const agendaReservations = useMemo(
+    () => (!hasActiveFilters ? allAgendaReservations : filterEnabledSpaceReservations(filteredReservations, spaces)),
+    [hasActiveFilters, allAgendaReservations, filteredReservations, spaces]
+  );
   const rawDateIndex = useReservationDateIndex(historicalAgenda.reservations);
-  const agendaDateIndex = useReservationDateIndex(agendaReservations);
-  const allAgendaDateIndex = useReservationDateIndex(allAgendaReservations);
+  const computedAllAgendaDateIndex = useReservationDateIndex(allSpacesEnabled ? [] : allAgendaReservations);
+  const allAgendaDateIndex = allSpacesEnabled ? rawDateIndex : computedAllAgendaDateIndex;
+  const computedAgendaDateIndex = useReservationDateIndex(hasActiveFilters ? agendaReservations : []);
+  const agendaDateIndex = hasActiveFilters ? computedAgendaDateIndex : allAgendaDateIndex;
   useEffect(() => {
     if (filters.espacio && !hasEnabledSpace(filters.espacio, spaces)) setFilters(previous => ({ ...previous, espacio: '' }));
   }, [filters.espacio, spaces, setFilters]);
@@ -795,11 +804,14 @@ export default function App() {
 
     const executeScheduledBackupCheck = async () => {
       if (!isCoordinatorOrAdmin(currentUser) || !isFirebaseConnected || !isReadScopeReady) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      // Avoid 5 parallel full-collection scans from browsers when operating directly via Client SDK.
+      const { usesDataApi } = await import('./firebase/gateway');
+      if (!usesDataApi()) return;
       try {
         const { checkAndRunScheduledBackup } = await import('./services/backupService');
         const check = await checkAndRunScheduledBackup();
         if (isMounted && check.triggered && check.backup) {
-          console.log(`[Copia Automática 15 Días] Ejecutada con éxito: ${check.backup.id} (${check.backup.totalReservas} reservas)`);
           setBackupToast({
             show: true,
             title: 'Copia de Seguridad Automática Realizada',
@@ -815,9 +827,9 @@ export default function App() {
     const backupTimer = isCoordinatorOrAdmin(currentUser) && isFirebaseConnected && isReadScopeReady
       ? setTimeout(() => void executeScheduledBackupCheck(), 15_000) : undefined;
 
-    // Check periodically every 4 hours while the app is active
+    // Check periodically every 4 hours while the app is active and visible
     const intervalId = setInterval(() => {
-      executeScheduledBackupCheck();
+      void executeScheduledBackupCheck();
     }, 4 * 60 * 60 * 1000);
 
     return () => {
@@ -1457,7 +1469,7 @@ export default function App() {
   }
 
   return (
-    <ReservationVisualsProvider activityTypes={activityTypes} reservations={reservations}>
+    <ReservationVisualsProvider activityTypes={activityTypes} reservations={reservations} spaces={spaces}>
     <div className={`app-shell min-h-[100dvh] bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-blue-600 selection:text-white pb-20 lg:pb-0 ${isSidebarHidden ? '' : 'lg:pl-56'}`}>
       {/* Network Status Banner (Hallazgo 8) */}
       {!isOnline && (
@@ -1976,6 +1988,15 @@ export default function App() {
               reservations={reservations}
               spaces={spaces}
               spaceBlocks={spaceBlocks}
+              onSaveSpace={async (updatedSpace) => {
+                await handleSaveSpace(updatedSpace);
+                triggerSyncToast(
+                  updatedSpace.imageUrl
+                    ? `Fotografía de ${updatedSpace.name} actualizada.`
+                    : `Fotografía predeterminada restaurada para ${updatedSpace.name}.`,
+                  'success'
+                );
+              }}
               onSelectSpace={(spaceName) => {
                 setFilters(previous => ({ ...previous, espacio: spaceName }));
                 navigateToView(isMobileDevice() ? 'mobile' : 'daily');

@@ -16,6 +16,7 @@ vi.mock('../../firebase/gateway', async importOriginal => ({
   documentId: () => '__name__',
   where: (...args: Constraint) => args,
   orderBy: (field: string) => [field, 'orderBy', 'asc'],
+  limit: (count: number) => ['limit', 'limit', count],
   query: (_collection: string, ...constraints: Constraint[]) => constraints,
 }));
 vi.mock('../../firebase/sharedSnapshot', () => ({ sharedOnSnapshot: mocks.listen }));

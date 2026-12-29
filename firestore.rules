@@ -338,11 +338,22 @@ service cloud.firestore {
         && isOptStr(data, 'updatedBy', 100);
     }
 
+    function isPublicCatalogConfig(configId) {
+      return configId in [
+        'espacios', 'tipos_prestamo', 'tipos_actividad', 'equipamiento',
+        'feriados', 'horarios_funcionamiento', 'politicas_uso', 'configuracion_general'
+      ];
+    }
+
     function isValidConfigDoc(data) {
       return data.keys().size() >= 1
         && data.keys().size() <= 40
+        && isOptStr(data, 'id', 128)
         && isOptStr(data, 'updatedAt', 50)
-        && isOptStr(data, 'updatedBy', 150);
+        && isOptStr(data, 'updatedBy', 150)
+        && isOptStr(data, 'encrypted', 32000)
+        && isOptMapOrList(data, 'data')
+        && isOptList(data, 'items', 500);
     }
 
     function isValidAuditLog(data, logId) {
@@ -586,9 +597,12 @@ service cloud.firestore {
       allow delete: if isValidId(calificacionId) && isAdmin();
     }
 
-    // System catalogs and configuration
+    // System catalogs and configuration (strict isolation of private OAuth/email docs)
     match /configuracion_sistema/{configId} {
-      allow get, list: if isRegisteredUser();
+      allow get: if isValidId(configId)
+        && (isAdmin() || (isRegisteredUser() && isPublicCatalogConfig(configId)));
+      allow list: if isAdmin()
+        || (isRegisteredUser() && isPublicCatalogConfig(configId));
       allow create, update: if isValidId(configId)
         && isAdmin()
         && isValidConfigDoc(request.resource.data);
@@ -600,6 +614,7 @@ service cloud.firestore {
       allow get, list: if isRegisteredUser();
       allow create: if isValidId(logId)
         && isRegisteredUser()
+        && !isReadOnlyRole()
         && isValidAuditLog(request.resource.data, logId);
       allow update: if isValidId(logId)
         && isAdmin()
@@ -617,6 +632,7 @@ service cloud.firestore {
         allow create: if isValidId(logId)
           && isValidId(partId)
           && isRegisteredUser()
+          && !isReadOnlyRole()
           && isValidAuditLogPart(request.resource.data);
         allow update, delete: if false;
       }
@@ -641,11 +657,12 @@ service cloud.firestore {
                 && resource.data.ownerEmail == verifiedEmail()));
     }
 
-    // Distributed notification broadcasts
+    // Distributed notification broadcasts (restricted to active write-capable staff)
     match /fcm_notificaciones/{notificationId} {
       allow get, list: if isRegisteredUser();
       allow create: if isValidId(notificationId)
         && isRegisteredUser()
+        && !isReadOnlyRole()
         && isValidFcmNotificacion(request.resource.data, notificationId);
       allow update, delete: if isValidId(notificationId) && isAdmin();
     }

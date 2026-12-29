@@ -9,12 +9,13 @@ import { getConstituentSpaces } from '../utils/conflictDetector';
 import { useReservationDateIndex } from '../utils/reservationIndex';
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import type { AuthUser } from '../services/authService';
-import { userCanEditReservations } from '../services/authService';
+import { isCoordinatorOrAdmin, userCanEditReservations } from '../services/authService';
 import { Reservation, SpaceBlock, SpaceInfo } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { EmptyState } from './common/EmptyState';
 import { InteractiveSpaceImage } from './common/InteractiveSpaceImage';
+import { SpacePhotoModal } from './common/SpacePhotoModal';
 import {
   Building2,
   Users,
@@ -35,7 +36,8 @@ import {
   Sun,
   SlidersHorizontal,
   Clock,
-  Search
+  Search,
+  Camera
 } from 'lucide-react';
 import { getChileLocalDateString, getChileNowMinutes } from '../utils/dateUtils';
 import { doSpacesConflict, isReservationActiveForAvailability, timeToMinutes } from '../utils/conflictDetector';
@@ -54,6 +56,7 @@ interface SpaceDashboardProps {
   onSelectSpace: (spaceName: string) => void;
   onNewReservationForSpace: (spaceName: string, dateStr?: string, startTime?: string, endTime?: string) => void;
   onSelectReservation: (reserva: Reservation) => void;
+  onSaveSpace?: (space: SpaceInfo) => Promise<void>;
 }
 
 export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
@@ -64,7 +67,8 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
   spaceBlocks = [],
   onSelectSpace,
   onNewReservationForSpace,
-  onSelectReservation
+  onSelectReservation,
+  onSaveSpace
 }) => {
   const todayStr = getChileLocalDateString();
   const [selectedDateStr, setSelectedDateStr] = useState<string>(todayStr);
@@ -73,7 +77,9 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
   const [onlyAvailable, setOnlyAvailable] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [isPlannerOpen, setIsPlannerOpen] = useState(false);
+  const [editingPhotoSpace, setEditingPhotoSpace] = useState<SpaceInfo | null>(null);
   const canPlanDistribution = Boolean(currentUser && onDistributionCommitted && userCanEditReservations(currentUser));
+  const canEditSpacePhotos = Boolean(onSaveSpace && isCoordinatorOrAdmin(currentUser));
 
   const enabledSpaces = useMemo(() => getEnabledSpaces(spaces), [spaces]);
   const categories = useMemo(
@@ -334,15 +340,28 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
                 className="h-32 w-full border-b border-slate-200/70"
                 scrim="bottom"
               >
-                <button
-                  type="button"
-                  onClick={() => onNewReservationForSpace(space.name, selectedDateStr, summary.slots[0]?.startTime, summary.slots[0]?.endTime)}
-                  title="Nueva Reserva en este espacio"
-                  aria-label={`Nueva Reserva en ${space.name}`}
-                  className="absolute top-2.5 right-2.5 z-10 min-h-11 min-w-11 flex items-center justify-center rounded-lg bg-white/92 backdrop-blur-xs hover:bg-white border border-white/60 text-slate-800 hover:text-blue-700 shadow-sm transition-colors motion-reduce:transition-none cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+                <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+                  {canEditSpacePhotos && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingPhotoSpace(space)}
+                      title={`Cambiar fotografía de ${space.name}`}
+                      aria-label={`Cambiar fotografía de ${space.name}`}
+                      className="min-h-11 min-w-11 flex items-center justify-center rounded-lg bg-slate-950/60 backdrop-blur-xs hover:bg-slate-950/80 border border-white/30 text-white shadow-sm transition-colors motion-reduce:transition-none cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNewReservationForSpace(space.name, selectedDateStr, summary.slots[0]?.startTime, summary.slots[0]?.endTime)}
+                    title="Nueva Reserva en este espacio"
+                    aria-label={`Nueva Reserva en ${space.name}`}
+                    className="min-h-11 min-w-11 flex items-center justify-center rounded-lg bg-white/92 backdrop-blur-xs hover:bg-white border border-white/60 text-slate-800 hover:text-blue-700 shadow-sm transition-colors motion-reduce:transition-none cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
 
                 <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 px-3.5 pb-2.5 pt-6">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -510,6 +529,14 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
             </div>
           ))}
         </div>
+      )}
+
+      {editingPhotoSpace && onSaveSpace && (
+        <SpacePhotoModal
+          space={editingPhotoSpace}
+          onClose={() => setEditingPhotoSpace(null)}
+          onSave={onSaveSpace}
+        />
       )}
     </div>
   );

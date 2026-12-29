@@ -24,6 +24,7 @@ import {
 } from '../services/equipmentService';
 import { ConfirmationModal } from './common/ConfirmationModal';
 import { EmptyState } from './common/EmptyState';
+import { SpacePhotoField } from './common/SpacePhotoModal';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { defaultNewUserPermissions } from '../utils/userPermissions';
 import { normalizeSpace } from '../utils/conflictDetector';
@@ -2779,6 +2780,28 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 Espacio activo: mostrar en agenda y permitir nuevas reservas
               </label>
               <AdminColorPicker label="Color Identificador" color={spaceForm.color} onChange={(color) => setSpaceForm({ ...spaceForm, color })} />
+
+              {/* Fotografía del espacio */}
+              <div className="pt-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Fotografía del Espacio
+                </label>
+                <SpacePhotoField
+                  spaceName={spaceForm.name || 'NUEVO ESPACIO'}
+                  category={spaceForm.category}
+                  color={spaceForm.color}
+                  imageUrl={spaceForm.imageUrl}
+                  imagePosition={spaceForm.imagePosition}
+                  disabled={adminSaving}
+                  onChange={(next) =>
+                    setSpaceForm({
+                      ...spaceForm,
+                      imageUrl: next.imageUrl,
+                      imagePosition: next.imagePosition,
+                    })
+                  }
+                />
+              </div>
 
               {/* Descripción */}
               <div>

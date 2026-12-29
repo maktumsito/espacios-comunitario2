@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ getStored: vi.fn(), setStored: vi.fn(), persis
 vi.mock('../../firebase/config', () => ({ getDb: () => ({}) }));
 vi.mock('../../firebase/sharedSnapshot', () => ({ sharedOnSnapshot: (_q: any, callback: any) => { mocks.onSnapshot = callback; return () => {}; } }));
 vi.mock('firebase/firestore', () => ({ doc: (_db: any, collection: string, id: string) => `${collection}/${id}`,
-  getDocs: mocks.getDocs, startAfter: (cursor: any) => cursor,
+  getDocs: mocks.getDocs, startAfter: (cursor: any) => cursor, documentId: () => '__name__', where: vi.fn(),
   getDocFromServer: async (path: string) => {
     const id = path.split('/').at(-1)!;
     return { id, exists: () => mocks.rows.has(id), data: () => mocks.rows.get(id) };

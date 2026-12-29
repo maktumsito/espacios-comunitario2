@@ -313,28 +313,38 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   }, [reservationIndex, deferredDateStr]);
 
 
-  // Fixed simulated current time for demo matching screenshot (15:06) or real local time
-  const [currentTimeMinutes, setCurrentTimeMinutes] = useState<number>(() => {
+  // Real local time indicator (only displayed when viewing today's date)
+  const [currentTimeMinutes, setCurrentTimeMinutes] = useState<number | null>(() => {
+    if (!isToday) return null;
     const n = new Date();
     return n.getHours() * 60 + n.getMinutes();
   });
 
   useEffect(() => {
     if (!isToday) {
-      setCurrentTimeMinutes(15 * 60 + 6);
+      setCurrentTimeMinutes(null);
       return;
     }
     const updateNow = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const n = new Date();
       setCurrentTimeMinutes(n.getHours() * 60 + n.getMinutes());
     };
     updateNow();
     const interval = setInterval(updateNow, 60000);
-    return () => clearInterval(interval);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') updateNow();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [isToday]);
 
   // Current time formatted
   const currentTimeFormatted = useMemo(() => {
+    if (currentTimeMinutes === null) return '';
     const h = Math.floor(currentTimeMinutes / 60);
     const m = currentTimeMinutes % 60;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -342,7 +352,11 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
 
   // Current time top position
   const currentTimeTop = useMemo(() => {
-    if (currentTimeMinutes < START_MINUTES || currentTimeMinutes > START_MINUTES + TOTAL_MINUTES) {
+    if (
+      currentTimeMinutes === null ||
+      currentTimeMinutes < START_MINUTES ||
+      currentTimeMinutes > START_MINUTES + TOTAL_MINUTES
+    ) {
       return null;
     }
     return ((currentTimeMinutes - START_MINUTES) / 60) * HOUR_HEIGHT;

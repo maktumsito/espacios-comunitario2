@@ -33,7 +33,9 @@ it('formats reservation detail text without modifying identifiers or email addre
   expect(screen.getByRole('heading', { name: 'Taller De Danza Árabe' })).toBeTruthy();
   expect(screen.getByText('María De Los Ángeles')).toBeTruthy();
   expect(screen.getByText('Préstamo Vecinal')).toBeTruthy();
-  expect(screen.getByText('Sala 2').className).not.toContain('uppercase');
+  const spaceLabels = screen.getAllByText('Sala 2');
+  expect(spaceLabels.length).toBeGreaterThan(0);
+  expect(spaceLabels.every(el => !el.className.includes('uppercase'))).toBe(true);
   expect(reservation.id).toBe('reservation_TEST');
   expect(reservation.emailContacto).toBe('vecino.prueba@ejemplo.cl');
 });

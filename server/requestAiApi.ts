@@ -16,9 +16,12 @@ const inputSchema = z.strictObject({
   equipment: z.array(z.strictObject({ id: z.string().min(1).max(300), name: z.string().min(1).max(300) })).max(200),
 });
 
+let cachedRequestAiGenerationSchema: Record<string, unknown> | null = null;
+
 // Keep the decoding grammar small; full bounds and date/time validation remain in Zod.
 // Large bounded arrays and nullable anyOf branches can exceed Gemini's grammar limits.
 export function requestAiGenerationSchema(): Record<string, unknown> {
+  if (cachedRequestAiGenerationSchema) return cachedRequestAiGenerationSchema;
   const simplify = (schema: any): any => {
     if (schema.anyOf?.length === 2 && schema.anyOf.some((part: any) => part.type === 'null')) {
       const value = simplify(schema.anyOf.find((part: any) => part.type !== 'null'));
@@ -32,7 +35,9 @@ export function requestAiGenerationSchema(): Record<string, unknown> {
     if (schema.items) result.items = simplify(schema.items);
     return result;
   };
-  return simplify(z.toJSONSchema(requestAiSchema, { unrepresentable: 'any' }));
+  const built: Record<string, unknown> = simplify(z.toJSONSchema(requestAiSchema, { unrepresentable: 'any' }));
+  cachedRequestAiGenerationSchema = built;
+  return built;
 }
 
 export function registerRequestAiApi(app: Express, sessions: AppSessions, options: {

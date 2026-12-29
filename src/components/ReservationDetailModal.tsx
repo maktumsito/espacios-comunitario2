@@ -35,7 +35,6 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   buildGoogleCalendarUrl,
   buildReservationReceiptText,
-  buildWhatsAppReceiptUrl,
   downloadReservationIcs
 } from '../utils/reservationReceipt';
 import { showToast } from '../services/toastNotificationService';
@@ -993,12 +992,31 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
               type="button"
               onClick={() => {
                 const text = buildReservationReceiptText(reservation);
+                const fallbackCopy = () => {
+                  try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    const ok = document.execCommand('copy');
+                    ta.remove();
+                    if (ok) {
+                      showToast.success('Comprobante copiado para enviar por WhatsApp o correo.');
+                    } else {
+                      showToast.info('No se pudo acceder al portapapeles en este navegador.');
+                    }
+                  } catch {
+                    showToast.info('No se pudo acceder al portapapeles en este navegador.');
+                  }
+                };
                 if (navigator.clipboard?.writeText) {
                   navigator.clipboard.writeText(text)
                     .then(() => showToast.success('Comprobante copiado para enviar por WhatsApp o correo.'))
-                    .catch(() => window.open(buildWhatsAppReceiptUrl(reservation), '_blank', 'noopener,noreferrer'));
+                    .catch(fallbackCopy);
                 } else {
-                  window.open(buildWhatsAppReceiptUrl(reservation), '_blank', 'noopener,noreferrer');
+                  fallbackCopy();
                 }
               }}
               className="min-h-11 flex items-center space-x-1.5 text-xs text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 font-bold px-3 py-2 rounded-xl transition motion-reduce:transition-none shadow-xs cursor-pointer"

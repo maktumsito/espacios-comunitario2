@@ -7,6 +7,7 @@ vi.mock('firebase/firestore', () => ({
   doc: (_db: unknown, collection: string, id: string) => ({ type: 'document', path: `${collection}/${id}` }),
   query: (ref: any, ...constraints: any[]) => ({ ...ref, type: 'query', constraints }),
   where: (field: unknown, op: unknown, value: unknown) => ({ field, op, value }), documentId: () => '__name__',
+  limit: (value: number) => ({ limit: value }),
   queryEqual: (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b), refEqual: (a: any, b: any) => a.path === b.path,
   onSnapshot: sdk.listen, getDocs: sdk.read,
 }));
@@ -27,8 +28,8 @@ it('subscribes only to the three catalogue documents and releases the shared lis
 it('retains spanning blocks by querying their end date, while administration can still load history', () => {
   const stopRange = subscribeToSpaceBlocks(vi.fn(), undefined, '2026-10-06');
   const stopAll = subscribeToSpaceBlocks(vi.fn());
-  expect(sdk.listen.mock.calls[0][0]).toMatchObject({ constraints: [{ field: 'fechaFin', op: '>=', value: '2026-10-06' }] });
-  expect(sdk.listen.mock.calls[1][0]).toEqual({ type: 'collection', path: 'bloqueos_espacios' });
+  expect(sdk.listen.mock.calls[0][0]).toMatchObject({ constraints: [{ field: 'fechaFin', op: '>=', value: '2026-10-06' }, { limit: 500 }] });
+  expect(sdk.listen.mock.calls[1][0]).toMatchObject({ type: 'query', path: 'bloqueos_espacios', constraints: [{ limit: 500 }] });
   stopRange(); stopAll();
 });
 

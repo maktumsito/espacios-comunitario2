@@ -52,15 +52,22 @@ export function sharedOnSnapshot(ref: Reference, next: (snapshot: any) => void, 
       // The SDK accepts both document references and queries through this overload at runtime.
       current.unsubscribe = onSnapshot(ref as Query<DocumentData>, { includeMetadataChanges: true }, (snapshot: Snapshot) => {
         current.failure = undefined;
-        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+        const isConfirmedServer = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+        if (isConfirmedServer) {
           const first = !current.confirmed;
-          const fingerprint = 'docs' in snapshot ? undefined : JSON.stringify(snapshot.data());
-          const count = 'docs' in snapshot
-            ? (first ? Math.max(1, snapshot.size) : snapshot.docChanges().length)
-            : (first || fingerprint !== current.documentFingerprint ? 1 : 0);
+          let count: number;
+          if ('docs' in snapshot) {
+            count = first ? Math.max(1, snapshot.size) : snapshot.docChanges().length;
+          } else {
+            const fingerprint = JSON.stringify(snapshot.data());
+            count = first || fingerprint !== current.documentFingerprint ? 1 : 0;
+            current.documentFingerprint = fingerprint;
+          }
           recordFirestoreRead(ref.type === 'document' ? ref.parent.path : 'consultas_en_vivo', count);
-          current.documentFingerprint = fingerprint;
           current.confirmed = true;
+        } else if (current.confirmed && snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && current.last) {
+          // Avoid fanning out duplicate cache-only metadata callbacks once a confirmed server snapshot is active.
+          return;
         }
         current.last = snapshot;
         for (const listener of [...current.subscribers]) listener.next(snapshot);

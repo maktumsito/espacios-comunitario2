@@ -15,10 +15,13 @@ export const PRODUCTION_CSP = [
   "worker-src 'self'",
 ].join('; ');
 
-export function securityHeadersMiddleware(options: { isProduction?: boolean } = {}): RequestHandler {
+export function securityHeadersMiddleware(options: { isProduction?: boolean; allowIframeEmbed?: boolean } = {}): RequestHandler {
+  const allowEmbed = Boolean(options.allowIframeEmbed || process.env.ALLOW_IFRAME_EMBED === 'true');
   return (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    if (options.isProduction && !allowEmbed) {
+      res.setHeader('X-Frame-Options', 'DENY');
+    }
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     // Required so Firebase Auth / Google OAuth popups can communicate back cleanly.
@@ -27,7 +30,10 @@ export function securityHeadersMiddleware(options: { isProduction?: boolean } = 
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     if (options.isProduction) {
-      res.setHeader('Content-Security-Policy', PRODUCTION_CSP);
+      const csp = allowEmbed
+        ? PRODUCTION_CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self' https://*.google.com https://*.googleusercontent.com")
+        : PRODUCTION_CSP;
+      res.setHeader('Content-Security-Policy', csp);
     }
     next();
   };

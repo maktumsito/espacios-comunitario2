@@ -8,7 +8,7 @@ import {
 import { getChileanHolidayInfo } from './holidayUtils';
 import { formatDisplayTitle } from './reservationVisuals';
 import { loadPdfLibraries } from './loadPdfLibraries';
-import { showPrintBlob } from './printWindow';
+import { printBlobInHiddenIframe } from './printWindow';
 import { computeFilteredScheduleMetrics } from './reservationMetrics';
 
 export const MAX_FILTERED_SCHEDULE_RANGE_DAYS = 366;
@@ -831,10 +831,7 @@ export async function exportFilteredSchedulePdf(
   const filename = buildFilteredScheduleFilename(criteria, 'pdf');
   if (mode === 'print') {
     const pdfBlob = doc.output('blob');
-    const viewer = window.open('', '_blank', 'noopener,noreferrer');
-    if (viewer) {
-      viewer.opener = null;
-      showPrintBlob(viewer, pdfBlob);
+    if (printBlobInHiddenIframe(pdfBlob, filename)) {
       return;
     }
   }

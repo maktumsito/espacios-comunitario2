@@ -119,18 +119,25 @@ const NavbarComponent: React.FC<NavbarProps> = ({
 
   useEffect(() => {
     if (!currentUser) return;
-    const update = () =>
+    const update = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setSessionMinutesLeft(
         Math.max(0, Math.ceil(getSessionRemainingMs() / 60000)),
       );
+    };
     update();
     const timer = setInterval(update, 15000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') update();
+    };
     window.addEventListener('auth-session-changed', update);
     window.addEventListener('storage', update);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       clearInterval(timer);
       window.removeEventListener('auth-session-changed', update);
       window.removeEventListener('storage', update);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [currentUser]);
 

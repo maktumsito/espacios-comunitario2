@@ -742,7 +742,8 @@ export function subscribeToReservations(
     const activeQuery = query(
       reservasCol,
       where('fecha', '>=', activeWindowStartDate),
-      orderBy('fecha', 'asc')
+      orderBy('fecha', 'asc'),
+      limit(2000)
     );
 
     const unsubscribe = onSnapshot(
@@ -848,7 +849,8 @@ export function subscribeToReservationsByDateRange(
       reservasCol,
       where('fecha', '>=', startDate),
       where('fecha', '<=', endDate),
-      orderBy('fecha', 'asc')
+      orderBy('fecha', 'asc'),
+      limit(2000)
     );
 
     const unsubscribe = onSnapshot(

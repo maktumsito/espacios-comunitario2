@@ -4,7 +4,9 @@ import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
 import {
   collection,
   doc,
+  documentId,
   query,
+  where,
   orderBy,
   limit,
   startAfter,
@@ -52,7 +54,15 @@ export async function loadMoreAuditLogs(): Promise<AuditChangeLogEntry[]> {
   if (!auditHasMore || !auditPageCursor) return [];
   if (auditPageLoading) return auditPageLoading;
   auditPageLoading = (async () => {
-    const snapshot = await getDocs(query(collection(getDb(), AUDIT_COLLECTION_NAME), orderBy('timestamp', 'desc'), startAfter(auditPageCursor), limit(AUDIT_PAGE_SIZE)));
+    const snapshot = await getDocs(
+      query(
+        collection(getDb(), AUDIT_COLLECTION_NAME),
+        orderBy('timestamp', 'desc'),
+        orderBy(documentId(), 'desc'),
+        startAfter(auditPageCursor),
+        limit(AUDIT_PAGE_SIZE)
+      )
+    );
     auditHasMore = snapshot.size === AUDIT_PAGE_SIZE;
     if (snapshot.docs.length) auditPageCursor = snapshot.docs[snapshot.docs.length - 1];
     const page = snapshot.docs.map(docSnap => ({ ...(docSnap.data() as AuditChangeLogEntry), id: docSnap.id }));
@@ -339,7 +349,7 @@ export function subscribeToAuditLogs(
     const db = getDb();
     const auditCol = collection(db, AUDIT_COLLECTION_NAME);
     // Load the newest page first; the modal can fetch older pages as needed.
-    const q = query(auditCol, orderBy('timestamp', 'desc'), limit(AUDIT_PAGE_SIZE));
+    const q = query(auditCol, orderBy('timestamp', 'desc'), orderBy(documentId(), 'desc'), limit(AUDIT_PAGE_SIZE));
 
     const unsubscribe = onSnapshot(
       q,
@@ -403,11 +413,17 @@ export async function restoreAuditChange(
     const ids = [...new Set(rows.map(r => r.id))];
     const db = getDb();
     const current = new Map<string, Reservation>();
-    for (let start = 0; start < ids.length; start += 20) {
-      const snapshots = await Promise.all(ids.slice(start, start + 20).map(id => getDocFromServer(doc(db, 'reservas', id))));
-      snapshots.forEach(snapshot => {
-        if (snapshot.exists()) current.set(snapshot.id, { ...snapshot.data(), id: snapshot.id } as Reservation);
-      });
+    if (ids.length === 1) {
+      const snapshot = await getDocFromServer(doc(db, 'reservas', ids[0]));
+      if (snapshot.exists()) current.set(snapshot.id, { ...snapshot.data(), id: snapshot.id } as Reservation);
+    } else if (ids.length > 1) {
+      for (let start = 0; start < ids.length; start += 30) {
+        const chunk = ids.slice(start, start + 30);
+        const batchSnap = await getDocs(query(collection(db, 'reservas'), where(documentId(), 'in', chunk)));
+        batchSnap.docs.forEach(snapshot => {
+          current.set(snapshot.id, { ...snapshot.data(), id: snapshot.id } as Reservation);
+        });
+      }
     }
     const plan = buildAuditRestorePlan(entry, current);
     const nowIso = new Date().toISOString();

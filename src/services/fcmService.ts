@@ -52,9 +52,9 @@ const FCM_REGISTRATION_KEY = 'fcm_confirmed_registration_v1';
 const REGISTRATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const pendingRegistrations = new Map<string, Promise<void>>();
 
-export const FCM_VAPID_KEY =
-  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_FIREBASE_VAPID_KEY) ||
-  'BN_p4K8Qv1P2k7X9yW3mR5nZ4J6tL8qY9xO2vC1bN4mK8jL7pQ0rS3tU5vW7xY9z';
+export const FCM_VAPID_KEY: string =
+  (typeof import.meta !== 'undefined' && String((import.meta as any).env?.VITE_FIREBASE_VAPID_KEY || '').trim()) ||
+  '';
 
 const isBrowser = typeof window !== 'undefined' && typeof localStorage !== 'undefined';
 
@@ -183,12 +183,12 @@ export async function initializeFCM(
     // 4. Obtain FCM Token
     let token: string | null = null;
     try {
-      token = await getToken(messagingInstance, {
-        vapidKey: FCM_VAPID_KEY,
-        serviceWorkerRegistration: swReg || undefined
-      });
+      const tokenOptions = FCM_VAPID_KEY
+        ? { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: swReg || undefined }
+        : { serviceWorkerRegistration: swReg || undefined };
+      token = await getToken(messagingInstance, tokenOptions);
     } catch (tokenErr) {
-      console.warn('[FCM] getToken via VAPID key returned notice, retrying standard:', tokenErr);
+      console.warn('[FCM] getToken returned notice, retrying standard:', tokenErr);
       try {
         token = await getToken(messagingInstance, {
           serviceWorkerRegistration: swReg || undefined
@@ -233,7 +233,6 @@ export async function initializeFCM(
     // 7. Listen to foreground FCM messages
     if (messagingInstance) {
       onMessage(messagingInstance, (payload) => {
-        console.log('[FCM] Foreground notification received:', payload);
         const customData = (payload.data || {}) as Record<string, string>;
         const notifPayload: FcmNotificationPayload = {
           id: customData.id || `FCM_${Date.now()}`,
@@ -270,17 +269,16 @@ export async function refreshFcmToken(): Promise<string | null> {
   try {
     const { getToken } = await import('firebase/messaging');
     const swReg = await registerFcmServiceWorker();
-    const newToken = await getToken(messagingInstance, {
-      vapidKey: FCM_VAPID_KEY,
-      serviceWorkerRegistration: swReg || undefined
-    });
+    const refreshOptions = FCM_VAPID_KEY
+      ? { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: swReg || undefined }
+      : { serviceWorkerRegistration: swReg || undefined };
+    const newToken = await getToken(messagingInstance, refreshOptions);
     if (newToken) {
       if (isBrowser) {
         localStorage.setItem(LOCAL_FCM_TOKEN_KEY, newToken);
         localStorage.setItem(FCM_LAST_REFRESH_KEY, Date.now().toString());
       }
       await saveDeviceTokenToFirestore(newToken);
-      console.log('[FCM] Token refreshed successfully');
       return newToken;
     }
   } catch (err) {

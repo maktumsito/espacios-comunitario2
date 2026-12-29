@@ -1,4 +1,5 @@
 import { getSpaceColor, normalizeSpaceName } from './spacesData';
+import { isSafeObjectPosition, isSafeSpacePhotoUrl } from '../utils/spacePhotoProcessor';
 import auditorioImg from '../assets/images/space_auditorio_1798565273724.jpg';
 import gimnasioImg from '../assets/images/space_gimnasio_deportes_1798565274591.jpg';
 import espejosImg from '../assets/images/space_espejos_danza_1798565273789.jpg';
@@ -121,20 +122,47 @@ const CATEGORY_IMAGE_MAP: Record<string, { src: string; alt: string; objectPosit
   },
 };
 
+export interface CustomSpacePhotoOverride {
+  imageUrl?: string;
+  imagePosition?: string;
+}
+
 /**
- * Resolves a local architectural photograph and framing for any community space,
- * supporting composite space names (e.g. "SALA 2 + SALA 3") and custom admin spaces.
+ * Resolves an architectural photograph and framing for any community space,
+ * honoring a validated custom photo override when configured by an administrator,
+ * and supporting composite space names (e.g. "SALA 2 + SALA 3") and custom spaces.
  */
-export function getSpaceVisualAsset(spaceName?: string, category?: string, color?: string): SpaceVisualAsset {
+export function getSpaceVisualAsset(
+  spaceName?: string,
+  category?: string,
+  color?: string,
+  customOverride?: CustomSpacePhotoOverride | null
+): SpaceVisualAsset {
   const primaryPart = (spaceName || '').split(/[+,/]/)[0]?.trim();
   const normalized = primaryPart ? normalizeSpaceName(primaryPart) : '';
   const directMatch = normalized ? SPACE_IMAGE_MAP[normalized] : undefined;
   const categoryMatch = category ? CATEGORY_IMAGE_MAP[category] : undefined;
-  const resolved = directMatch ?? categoryMatch ?? {
+  const fallback = directMatch ?? categoryMatch ?? {
     src: LOGIN_ATRIUM_IMAGE,
     alt: spaceName ? `Vista del espacio ${spaceName}` : 'Centro Comunitario CCD Diaguitas',
     objectPosition: '50% 50%',
   };
+
+  const hasCustomPhoto = Boolean(customOverride?.imageUrl && isSafeSpacePhotoUrl(customOverride.imageUrl));
+  const resolved = hasCustomPhoto
+    ? {
+        src: customOverride!.imageUrl!.trim(),
+        alt: spaceName ? `Fotografía del espacio ${spaceName}` : fallback.alt,
+        objectPosition: isSafeObjectPosition(customOverride?.imagePosition)
+          ? customOverride!.imagePosition!.trim()
+          : '50% 50%',
+      }
+    : {
+        ...fallback,
+        objectPosition: isSafeObjectPosition(customOverride?.imagePosition)
+          ? customOverride!.imagePosition!.trim()
+          : fallback.objectPosition,
+      };
 
   return {
     ...resolved,

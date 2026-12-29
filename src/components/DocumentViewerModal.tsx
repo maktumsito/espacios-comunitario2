@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { CommitmentLetterAttachment } from '../types';
 import { dataUrlToSafeBlob, isSafeAttachmentDataUrl, sanitizeAttachmentFilename } from '../utils/attachmentSecurity';
-import { showPrintBlob } from '../utils/printWindow';
+import { printBlobInHiddenIframe } from '../utils/printWindow';
 
 interface DocumentViewerModalProps {
   isOpen: boolean;
@@ -79,11 +79,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   const handlePrint = () => {
     if (!safeBlob) return;
-    const printWin = window.open('about:blank', '_blank');
-    if (printWin) {
-      printWin.opener = null;
-      showPrintBlob(printWin, safeBlob);
-    }
+    printBlobInHiddenIframe(safeBlob, sanitizeAttachmentFilename(attachment.name || 'Carta_Compromiso_Firmada.pdf'));
   };
 
   const headerElement = (

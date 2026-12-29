@@ -36,17 +36,24 @@ export function NormalizationReview({ source, enabled }: { source: ControlledNor
   const [job, setJob] = useState<Job>();
   const [state, setState] = useState<BatchState>();
   const [message, setMessage] = useState('');
+  const [pendingConfirmPlan, setPendingConfirmPlan] = useState<Job | null>(null);
   const controller = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => () => controller.current?.abort(), []);
   const button = 'min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold disabled:opacity-50';
   function reset() {
-    setPreview(undefined); setJob(undefined); setState(undefined); setChosen(new Set()); setMessage('');
+    setPreview(undefined); setJob(undefined); setState(undefined); setChosen(new Set()); setMessage(''); setPendingConfirmPlan(null);
   }
-  async function apply() {
+  function requestApply() {
     if (!preview || controller.current || !enabled || !usesDataApi()) return;
     const plan = job ?? createBatchJobPlan({ ...preview, items: preview.items.filter(i => chosen.has(i.id)) });
-    if (!plan.items.length || !window.confirm('¿Aplicar los cambios revisados a ' + plan.items.length + ' reservas? Los guardados confirmados no se deshacen al detener el lote.')) return;
+    if (!plan.items.length) return;
+    setPendingConfirmPlan(plan);
+  }
+  async function executeConfirmedApply() {
+    const plan = pendingConfirmPlan;
+    if (!plan || controller.current || !enabled || !usesDataApi()) return;
+    setPendingConfirmPlan(null);
     const current = new AbortController();
     controller.current = current;
     setBusy(true); setJob(plan); setMessage('');
@@ -69,26 +76,41 @@ export function NormalizationReview({ source, enabled }: { source: ControlledNor
     try { setPreview(prepareNormalizationJob(source)); }
     catch { setMessage('Revisa los identificadores repetidos antes de preparar el lote.'); }
   }}>{message || 'Preparar vista previa de normalización'}</button> : null;
-  return <section className="space-y-3 rounded-xl border p-3 text-sm">
+  return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
     <p>Selecciona los cambios que deseas aplicar. Se omiten las reservas inactivas, sin versión o con cambios fuera del alcance.</p>
     <div className="max-h-72 overflow-y-auto">{preview.items.map(({ id, row, before, changedFields }) =>
-      <label key={id} className="block border-t py-2 break-words">
-        <input type="checkbox" disabled={!!job} checked={chosen.has(id)} onChange={e => {
+      <label key={id} className="block border-t border-slate-100 py-2 break-words">
+        <input type="checkbox" disabled={!!job || !!pendingConfirmPlan} checked={chosen.has(id)} onChange={e => {
           const next = new Set(chosen);
           if (e.target.checked) next.add(id); else next.delete(id);
           setChosen(next);
         }} /> {row.fecha} · {row.horaInicio} · {row.espacio}
         {fields.filter(key => changedFields.includes(key)).map(key =>
-          <span className="block" key={key}>{key} · {before[key]} → {row[key]}</span>)}
+          <span className="block text-slate-600" key={key}>{key} · {before[key]} → {row[key]}</span>)}
       </label>)}</div>
     {!preview.items.length && <p>No hay cambios aptos para aplicar.</p>}
     {state && <p role="status">Bloque {state.currentChunk} de {state.totalChunks} · {state.succeededIds.length} confirmadas · {state.failedItems.length} rechazadas</p>}
     {state?.failedItems.map(f => <p key={f.id}>{f.id} · {f.reason}</p>)}
-    {message && <p role="alert">{message}</p>}
+    {message && <p role="alert" className="text-rose-700 font-medium">{message}</p>}
+    {pendingConfirmPlan && !busy && (
+      <div role="alertdialog" aria-label="Confirmar normalización de reservas" className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2.5">
+        <p className="text-amber-950 font-medium">
+          ¿Aplicar los cambios revisados a {pendingConfirmPlan.items.length} reservas? Los guardados confirmados no se deshacen al detener el lote.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="min-h-11 rounded-lg bg-blue-700 px-3.5 text-sm font-semibold text-white hover:bg-blue-800" onClick={executeConfirmedApply}>
+            Confirmar aplicación
+          </button>
+          <button type="button" className={button} onClick={() => setPendingConfirmPlan(null)}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    )}
     {busy ? <button className={button} type="button" onClick={() => controller.current?.abort()}>Detener lote</button> :
       <div className="flex flex-wrap gap-2">
-        {state?.status !== 'completed' && <button className={button} type="button" disabled={!enabled || !chosen.size}
-          onClick={apply}>{job ? 'Reanudar pendientes' : 'Aplicar selección'} ({chosen.size - (state?.succeededIds.length ?? 0)})</button>}
+        {state?.status !== 'completed' && !pendingConfirmPlan && <button className={button} type="button" disabled={!enabled || !chosen.size}
+          onClick={requestApply}>{job ? 'Reanudar pendientes' : 'Aplicar selección'} ({chosen.size - (state?.succeededIds.length ?? 0)})</button>}
         <button className={button} type="button" onClick={reset}>Cerrar vista previa</button>
       </div>}
   </section>;

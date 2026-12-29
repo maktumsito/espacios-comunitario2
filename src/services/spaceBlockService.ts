@@ -6,6 +6,7 @@ import {
   deleteDoc,
   query,
   where,
+  limit,
   writeBatch,
   Unsubscribe
 } from '../firebase/gateway';
@@ -72,8 +73,8 @@ export function subscribeToSpaceBlocks(
   }
 
   const collRef = startDate
-    ? query(collection(db, COLLECTION_NAME), where('fechaFin', '>=', startDate))
-    : collection(db, COLLECTION_NAME);
+    ? query(collection(db, COLLECTION_NAME), where('fechaFin', '>=', startDate), limit(500))
+    : query(collection(db, COLLECTION_NAME), limit(500));
   return onSnapshot(
     collRef,
     (snapshot) => {

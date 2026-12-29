@@ -7,6 +7,9 @@ import { collection, doc, setDoc, writeBatch, query, where, documentId } from '.
 import { getDb } from '../firebase/config';
 import { normalizeSpace } from '../utils/conflictDetector';
 import { mergeSpaceOrder } from '../utils/spaceAvailability';
+import { isSafeObjectPosition, isSafeSpacePhotoUrl } from '../utils/spacePhotoProcessor';
+
+const MAX_SPACES_DOC_BYTES = 850_000;
 
 export { DEFAULT_ACTIVITY_ITEMS } from '../data/activityTypes';
 
@@ -178,6 +181,8 @@ export function hasSpaceMaterialChange(prev: SpaceInfo | undefined, next: SpaceI
     (prev.iconName || '') !== (next.iconName || '') ||
     (prev.color || '') !== (next.color || '') ||
     (prev.description || '') !== (next.description || '') ||
+    (prev.imageUrl || '') !== (next.imageUrl || '') ||
+    (prev.imagePosition || '') !== (next.imagePosition || '') ||
     (prev.activo !== false) !== (next.activo !== false)
   );
 }
@@ -212,12 +217,31 @@ export async function saveSpaceItem(space: SpaceInfo, baseSpaces?: SpaceInfo[]):
   if (index >= 0 && !hasSpaceMaterialChange(current[index], space)) {
     return current;
   }
+  const sanitizedSpace: SpaceInfo = { ...space, isCustom: true };
+  if (sanitizedSpace.imageUrl) {
+    if (!isSafeSpacePhotoUrl(sanitizedSpace.imageUrl)) {
+      throw new Error('La fotografía del espacio no es válida o excede el tamaño permitido.');
+    }
+  } else {
+    delete sanitizedSpace.imageUrl;
+  }
+  if (sanitizedSpace.imagePosition) {
+    if (!isSafeObjectPosition(sanitizedSpace.imagePosition)) {
+      delete sanitizedSpace.imagePosition;
+    }
+  } else {
+    delete sanitizedSpace.imagePosition;
+  }
   let updated: SpaceInfo[];
   if (index >= 0) {
     updated = [...current];
-    updated[index] = { ...space, isCustom: true };
+    updated[index] = sanitizedSpace;
   } else {
-    updated = [...current, { ...space, isCustom: true }];
+    updated = [...current, sanitizedSpace];
+  }
+  const serializedSize = new TextEncoder().encode(JSON.stringify(updated)).length;
+  if (serializedSize > MAX_SPACES_DOC_BYTES) {
+    throw new Error('El conjunto de fotografías de espacios superó el límite de almacenamiento. Restaura alguna foto o sube una imagen más liviana.');
   }
   await saveConfigDocToFirestore('espacios', updated);
   cachedSpaces = updated;

@@ -165,7 +165,7 @@ it('uses a renewal from another tab without preferring a stale per-tab token or 
   const expire = vi.fn(); renderHook(() => useSessionExpiry(true, expire));
   act(() => vi.advanceTimersByTime(30 * 60_000));
   sessionStorage.setItem('espacios_auth_token_v2', 'stale.token');
-  const credential = JSON.parse(localStorage.getItem(SESSION_CREDENTIAL_STORAGE_KEY)!);
+  const credential = JSON.parse(sessionStorage.getItem(SESSION_CREDENTIAL_STORAGE_KEY)!);
   localStorage.setItem(SESSION_CREDENTIAL_STORAGE_KEY, JSON.stringify({ ...credential, token: 'renewed.token' }));
   localStorage.setItem(AUTH_SESSION_EXPIRY_KEY, String(Date.now() + SESSION_DURATION_MS));
   localStorage.setItem(AUTH_SESSION_TOKEN_EXPIRY_KEY, String(Date.now() + SESSION_DURATION_MS));

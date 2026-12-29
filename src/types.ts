@@ -257,6 +257,8 @@ export interface SpaceInfo {
   iconName: string;
   color: string;
   description: string;
+  imageUrl?: string;
+  imagePosition?: string;
   isCustom?: boolean;
 }
 

@@ -1,8 +1,20 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import type { ActivityTypeItem, Reservation } from '../types';
+import type { ActivityTypeItem, Reservation, SpaceInfo } from '../types';
 import { createReservationVisualRegistry } from '../utils/reservationVisuals';
+import { normalizeSpaceName } from '../data/spacesData';
+import type { CustomSpacePhotoOverride } from '../data/spaceVisuals';
 
-const ReservationVisualsContext = createContext(createReservationVisualRegistry());
+type VisualRegistry = ReturnType<typeof createReservationVisualRegistry>;
+
+export interface ReservationVisualsContextValue extends VisualRegistry {
+  getSpaceCustomPhoto: (spaceName?: string) => CustomSpacePhotoOverride | undefined;
+}
+
+const defaultRegistry = createReservationVisualRegistry();
+const ReservationVisualsContext = createContext<ReservationVisualsContextValue>({
+  ...defaultRegistry,
+  getSpaceCustomPhoto: () => undefined,
+});
 const extraTypesKeyCache = new WeakMap<readonly Reservation[], string>();
 
 function getExtraTypesKey(reservations: readonly Reservation[]): string {
@@ -19,13 +31,37 @@ function getExtraTypesKey(reservations: readonly Reservation[]): string {
   return key;
 }
 
-export function ReservationVisualsProvider({ activityTypes, reservations, children }: {
+export function ReservationVisualsProvider({ activityTypes, reservations, spaces = [], children }: {
   activityTypes: readonly ActivityTypeItem[];
   reservations: readonly Reservation[];
+  spaces?: readonly SpaceInfo[];
   children: React.ReactNode;
 }) {
   // Stabilize context value: O(1) WeakMap fast-path for repeated renders with same reservations reference
   const extraTypesKey = useMemo(() => getExtraTypesKey(reservations), [reservations]);
+
+  const spacePhotosKey = useMemo(
+    () => spaces.map((s) => `${s.id}|${s.name}|${s.imageUrl || ''}|${s.imagePosition || ''}`).join('\u0000'),
+    [spaces]
+  );
+
+  const spacePhotoMap = useMemo(() => {
+    const map = new Map<string, CustomSpacePhotoOverride>();
+    for (let i = 0; i < spaces.length; i++) {
+      const sp = spaces[i];
+      if (!sp.imageUrl && !sp.imagePosition) continue;
+      const override: CustomSpacePhotoOverride = {
+        imageUrl: sp.imageUrl,
+        imagePosition: sp.imagePosition,
+      };
+      const normalized = normalizeSpaceName(sp.name);
+      map.set(normalized, override);
+      if (sp.id) {
+        map.set(normalizeSpaceName(sp.id), override);
+      }
+    }
+    return map;
+  }, [spacePhotosKey]);
 
   const registry = useMemo(
     () => createReservationVisualRegistry(
@@ -34,7 +70,21 @@ export function ReservationVisualsProvider({ activityTypes, reservations, childr
     ),
     [activityTypes, extraTypesKey]
   );
-  return <ReservationVisualsContext.Provider value={registry}>{children}</ReservationVisualsContext.Provider>;
+
+  const value = useMemo<ReservationVisualsContextValue>(
+    () => ({
+      ...registry,
+      getSpaceCustomPhoto: (spaceName?: string) => {
+        if (!spaceName || spacePhotoMap.size === 0) return undefined;
+        const primary = spaceName.split(/[+,/]/)[0]?.trim();
+        if (!primary) return undefined;
+        return spacePhotoMap.get(normalizeSpaceName(primary));
+      },
+    }),
+    [registry, spacePhotoMap]
+  );
+
+  return <ReservationVisualsContext.Provider value={value}>{children}</ReservationVisualsContext.Provider>;
 }
 
 export const useReservationVisuals = () => useContext(ReservationVisualsContext);

@@ -59,47 +59,43 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         /dynamically imported module|failed to fetch|chunk/i.test(this.state.error.message);
 
       return (
-        <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-          <div className="max-w-lg w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-400 mx-auto flex items-center justify-center shadow-inner">
-              <AlertTriangle className="w-8 h-8" />
+        <div className="min-h-screen bg-[#F4F6FA] text-slate-900 flex items-center justify-center p-4">
+          <div className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 mx-auto flex items-center justify-center">
+              <AlertTriangle className="w-7 h-7" aria-hidden="true" />
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white">
+              <h2 className="text-xl font-bold tracking-tight text-slate-900">
                 {isChunkError
-                  ? 'Actualización detectada en el sistema'
-                  : this.props.fallbackTitle || 'Ocurrió un problema al cargar esta sección.'}
+                  ? 'Actualización disponible en el sistema'
+                  : this.props.fallbackTitle || 'Ocurrió un problema al cargar esta vista.'}
               </h2>
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-slate-600 leading-relaxed">
                 {isChunkError
-                  ? 'Se ha desplegado una nueva versión de los componentes o hubo un cambio en la conexión. Haz clic en "Recargar sistema" para sincronizar la versión más reciente.'
-                  : 'Se detectó una excepción en la vista. Puedes intentar recargar el componente o reiniciar la aplicación para recuperar el estado normal.'}
+                  ? 'Se publicó una versión más reciente o cambió temporalmente la conexión. Recarga la página para continuar con normalidad.'
+                  : 'Algo interrumpió esta sección. Puedes reintentar ahora mismo o recargar el sistema sin perder tu agenda guardada.'}
               </p>
             </div>
-
-            {this.state.error && (
-              <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl text-left font-mono text-xs text-rose-300 max-h-32 overflow-y-auto break-all">
-                {this.state.error.toString()}
-              </div>
-            )}
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <button
                 id="btn-error-boundary-retry"
+                type="button"
                 onClick={this.handleReset}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold flex items-center justify-center space-x-2 transition cursor-pointer shadow-md"
+                className="w-full sm:w-auto min-h-11 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center justify-center space-x-2 transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>{isChunkError ? 'Recargar y Sincronizar' : 'Intentar nuevamente'}</span>
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>{isChunkError ? 'Recargar y continuar' : 'Intentar nuevamente'}</span>
               </button>
 
               <button
                 id="btn-error-boundary-reload"
+                type="button"
                 onClick={this.handleReload}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold flex items-center justify-center space-x-2 transition cursor-pointer"
+                className="w-full sm:w-auto min-h-11 px-5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-semibold flex items-center justify-center space-x-2 transition-colors cursor-pointer"
               >
-                <RefreshCw className="w-4 h-4" />
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 <span>Recargar sistema</span>
               </button>
             </div>
