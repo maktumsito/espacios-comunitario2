@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Building2, Lock } from 'lucide-react';
 import type { AuthUser } from '../services/authService';
 import { AccountSignIn } from './common/AccountSignIn';
+import { LOGIN_ATRIUM_IMAGE } from '../data/spaceVisuals';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: AuthUser) => void;
@@ -14,22 +15,72 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   sessionExpired = false,
   sessionChanged = false,
 }) => {
+  const backdropRef = useRef<HTMLImageElement>(null);
+  const [backdropFailed, setBackdropFailed] = useState(false);
+
+  const handleMouseMove = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const img = backdropRef.current;
+    if (!img || backdropFailed || typeof window === 'undefined') return;
+    if (
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !window.matchMedia('(pointer: fine)').matches
+    ) {
+      return;
+    }
+
+    const { width, height, left, top } = event.currentTarget.getBoundingClientRect();
+    if (!width || !height) return;
+    const normX = ((event.clientX - left) / width - 0.5) * 2;
+    const normY = ((event.clientY - top) / height - 0.5) * 2;
+    const offsetX = Math.max(-12, Math.min(12, -normX * 10));
+    const offsetY = Math.max(-10, Math.min(10, -normY * 8));
+    img.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) scale(1.05)`;
+  }, [backdropFailed]);
+
+  const handleMouseLeave = useCallback(() => {
+    const img = backdropRef.current;
+    if (!img) return;
+    img.style.transform = 'translate3d(0px, 0px, 0) scale(1.04)';
+  }, []);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 flex flex-col justify-center items-center p-4 sm:p-6 text-slate-100 selection:bg-blue-600 selection:text-white">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600 shadow-xl shadow-blue-500/25 mb-4 ring-4 ring-blue-500/20">
+    <div
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      className="relative min-h-screen overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 flex flex-col justify-center items-center p-4 sm:p-6 text-slate-100 selection:bg-blue-600 selection:text-white"
+    >
+      {/* Full-bleed architectural backdrop with subtle cursor depth */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {!backdropFailed && (
+          <img
+            ref={backdropRef}
+            src={LOGIN_ATRIUM_IMAGE}
+            alt=""
+            loading="eager"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setBackdropFailed(true)}
+            className="h-full w-full object-cover object-center scale-[1.04] transition-transform duration-300 ease-out will-change-transform motion-reduce:transform-none motion-reduce:transition-none"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-br from-slate-950/82 via-slate-900/68 to-indigo-950/82" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_22%,rgba(37,99,235,0.22),transparent_62%)]" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-md">
+        <div className="text-center mb-7">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600/95 backdrop-blur-sm shadow-xl shadow-blue-950/40 mb-4 ring-1 ring-white/30">
             <Building2 className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl drop-shadow-sm">
             Gestión de Espacios
           </h1>
-          <p className="text-sm text-slate-300 mt-1">
+          <p className="text-sm text-slate-200 mt-1 drop-shadow-sm">
             Sistema de Reserva de Salas, Talleres y Cronogramas
           </p>
         </div>
 
-        <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-6 sm:p-8 text-slate-800">
+        <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl shadow-slate-950/45 border border-white/40 ring-1 ring-white/25 p-6 sm:p-8 text-slate-800">
           {(sessionExpired || sessionChanged) && (
             <p
               role="status"
@@ -56,11 +107,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <AccountSignIn onSuccess={onLoginSuccess} submitLabel="Ingresar" />
         </div>
 
-        <div className="mt-6 text-center text-xs text-slate-300 space-y-1">
+        <div className="mt-6 text-center text-xs text-slate-200/90 space-y-1 drop-shadow-sm">
           <p>© {new Date().getFullYear()} Sistema Comunitario de Gestión de Espacios</p>
           <a
             href="/privacidad.html"
-            className="inline-flex min-h-11 items-center px-2 underline underline-offset-2 text-slate-200 hover:text-white rounded-md transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+            className="inline-flex min-h-11 items-center px-2 underline underline-offset-2 text-slate-100 hover:text-white rounded-md transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
           >
             Política de privacidad
           </a>

@@ -14,6 +14,7 @@ import { Reservation, SpaceBlock, SpaceInfo } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { CalendarDateInput } from './common/CalendarDateInput';
 import { EmptyState } from './common/EmptyState';
+import { InteractiveSpaceImage } from './common/InteractiveSpaceImage';
 import {
   Building2,
   Users,
@@ -323,46 +324,60 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
           {enrichedSpaces.map(({ space, historyCount, dayEvents, summary, live }) => (
             <div
               key={space.id}
-              className="soft-card hover:border-slate-300 hover:shadow-md rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-3.5 transition motion-reduce:transition-none group"
+              className="soft-card fx-depth-card overflow-hidden hover:border-slate-300 rounded-xl flex flex-col justify-between group"
             >
-              {/* Space Top Info */}
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center space-x-3 min-w-0">
+              {/* Architectural Photo Header with Zoom, Specular Sheen & High-Contrast Scrim */}
+              <InteractiveSpaceImage
+                spaceName={space.name}
+                category={space.category}
+                color={space.color}
+                className="h-32 w-full border-b border-slate-200/70"
+                scrim="bottom"
+              >
+                <button
+                  type="button"
+                  onClick={() => onNewReservationForSpace(space.name, selectedDateStr, summary.slots[0]?.startTime, summary.slots[0]?.endTime)}
+                  title="Nueva Reserva en este espacio"
+                  aria-label={`Nueva Reserva en ${space.name}`}
+                  className="absolute top-2.5 right-2.5 z-10 min-h-11 min-w-11 flex items-center justify-center rounded-lg bg-white/92 backdrop-blur-xs hover:bg-white border border-white/60 text-slate-800 hover:text-blue-700 shadow-sm transition-colors motion-reduce:transition-none cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+
+                <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 px-3.5 pb-2.5 pt-6">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-white shadow-sm ring-1 ring-white/25 shrink-0"
                       style={{ backgroundColor: space.color }}
                     >
                       {getIcon(space.iconName)}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="font-bold text-base text-slate-900 group-hover:text-blue-700 transition motion-reduce:transition-none truncate">
+                      <h3 className="font-bold text-base text-white leading-tight truncate drop-shadow-xs">
                         {space.name}
                       </h3>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-600 font-medium">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-100/95 font-medium truncate">
                         <span>{space.category}</span>
                         {space.capacity && (
-                          <span className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
-                            <Users className="w-3 h-3 text-slate-600" />
-                            {space.capacity} pers.
-                          </span>
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <Users className="w-3 h-3 text-slate-200" aria-hidden="true" />
+                              {space.capacity} pers.
+                            </span>
+                          </>
                         )}
                       </div>
                     </div>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onNewReservationForSpace(space.name, selectedDateStr, summary.slots[0]?.startTime, summary.slots[0]?.endTime)}
-                    title="Nueva Reserva en este espacio"
-                    aria-label={`Nueva Reserva en ${space.name}`}
-                    className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-slate-50 hover:bg-blue-50 border border-[var(--border-control)] text-slate-700 hover:text-blue-700 transition motion-reduce:transition-none shrink-0 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
                 </div>
+              </InteractiveSpaceImage>
 
-                {/* Live Status Pill */}
+              {/* Card Body */}
+              <div className="p-4 flex flex-col flex-1 justify-between space-y-3">
+              {/* Space Top Info */}
+              <div className="space-y-2.5">
+                {/* Live Status */}
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   {isViewingToday ? (
                     <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
@@ -491,6 +506,7 @@ export const SpaceDashboard: React.FC<SpaceDashboardProps> = ({
                 <span>Ver en agenda diaria</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
+              </div>
             </div>
           ))}
         </div>

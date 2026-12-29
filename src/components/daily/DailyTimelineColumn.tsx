@@ -453,8 +453,8 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             onContextMenu={() => {
               onHideHover(res.id);
             }}
-            className={`timeline-booking absolute rounded-md ${paddingClass} ${styling.bg} border ${styling.border} ${styling.shadow} cursor-grab active:cursor-grabbing hover:z-30 hover:ring-2 hover:ring-blue-400/80 transition-[box-shadow,border-color,opacity] motion-reduce:transition-none flex flex-col justify-between overflow-hidden select-none z-10 group/card focus:ring-2 focus:ring-blue-500 focus:outline-none focus-within:z-40 ${
-              isBeingDragged ? 'opacity-30 scale-95 ring-2 ring-blue-500' : ''
+            className={`timeline-booking absolute rounded-md ${paddingClass} ${styling.bg} border ${styling.border} ${styling.shadow} cursor-grab active:cursor-grabbing hover:z-30 hover:ring-2 hover:ring-blue-400/80 transition-[box-shadow,border-color,opacity,transform] motion-reduce:transition-none flex flex-col justify-between overflow-hidden select-none z-10 group/card focus:ring-2 focus:ring-blue-500 focus:outline-none focus-within:z-40 ${
+              isBeingDragged ? 'opacity-30 scale-95 ring-2 ring-blue-500' : 'fx-booking-lift'
             } ${isOverlapping ? 'ring-1 ring-rose-400/50' : ''} ${isRecentlyMoved ? 'ring-2 ring-emerald-500 ring-offset-1' : ''}`}
             title={`${isConflict || isOverlapping ? '⚠️ ¡TOPAMIENTO / RESERVAS PARALELAS!\n' : ''}${res.horaInicio} - ${res.horaFin}\nActividad: ${displayTitle}${hasDistinctSubcategory ? `\nTipo: ${displayTipo}` : ''}\nResponsable: ${displayResponsable}${res.telefonoContacto ? `\nTel: ${res.telefonoContacto}` : ''}\n\n👉 ¡Arrastra esta tarjeta a cualquier espacio u horario para moverla!\n(Haz clic para ver detalles)`}
           >

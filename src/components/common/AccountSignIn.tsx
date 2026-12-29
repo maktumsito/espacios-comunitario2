@@ -79,7 +79,7 @@ export function AccountSignIn({ onSuccess, submitLabel, onPendingChange }: Accou
             required disabled={pendingMethod !== null} className="mt-1 w-full min-h-11 rounded-xl border border-[var(--border-control)] hover:border-[var(--border-control-hover)] bg-white px-3 py-2.5 text-slate-900 placeholder:text-slate-600 transition motion-reduce:transition-none disabled:bg-slate-100 disabled:opacity-60" />
         </label>
         <button type="submit" disabled={pendingMethod !== null}
-          className="min-h-11 w-full rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-800 transition motion-reduce:transition-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+          className="fx-sheen min-h-11 w-full rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-800 shadow-sm hover:shadow-md transition motion-reduce:transition-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
           {pendingMethod === 'password' ? 'Verificando…' : submitLabel}
         </button>
       </form>

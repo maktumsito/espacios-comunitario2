@@ -3,6 +3,7 @@ import { AlertTriangle, Clock, Flame, MapPin, Phone, User } from 'lucide-react';
 import type { Reservation } from '../../types';
 import { useReservationVisuals } from '../../contexts/ReservationVisualsContext';
 import { formatDisplayTitle } from '../../utils/reservationVisuals';
+import { InteractiveSpaceImage } from '../common/InteractiveSpaceImage';
 
 export interface HoveredCardInfo {
   res: Reservation;
@@ -18,7 +19,7 @@ export interface DailyHoverPreviewHandle {
 
 function getHoverPopupStyle(rect: DOMRect): React.CSSProperties {
   const popupWidth = 280;
-  const popupEstimatedHeight = 240;
+  const popupEstimatedHeight = 315;
   const padding = 12;
 
   let left = rect.right + 10;
@@ -90,14 +91,31 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
     return (
       <div
         style={getHoverPopupStyle(hoveredCardInfo.rect)}
-        className="bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-slate-300 p-3 text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all motion-reduce:animate-none motion-reduce:transition-none select-none ring-1 ring-black/10"
+        className="bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-slate-300 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all motion-reduce:animate-none motion-reduce:transition-none select-none ring-1 ring-black/10"
       >
-        {/* Top color stripe */}
-        <div
-          className="h-1.5 -mx-3 -mt-3 mb-2.5 rounded-t-xl"
-          style={{ backgroundColor: hoverVisual.accent }}
-        />
+        {/* Top category accent bar + compact room photograph */}
+        <div className="relative">
+          <div
+            className="h-1 w-full"
+            style={{ backgroundColor: hoverVisual.accent }}
+          />
+          <InteractiveSpaceImage
+            spaceName={hoverRes.espacio}
+            eager
+            sheen={false}
+            scrim="subtle"
+            className="h-20 w-full border-b border-slate-200/80"
+          >
+            <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-white truncate drop-shadow-sm">
+                <MapPin className="w-3 h-3 text-white/90 shrink-0" />
+                <span className="truncate">{formatDisplayTitle(hoverRes.espacio)}</span>
+              </span>
+            </div>
+          </InteractiveSpaceImage>
+        </div>
 
+        <div className="p-3">
         {/* Header: Time, Space & Status */}
         <div className="flex items-center justify-between gap-1.5 mb-2 pb-1.5 border-b border-slate-100">
           <div className="flex items-center space-x-1.5 font-mono text-xs font-bold text-slate-900 tabular-nums">
@@ -184,6 +202,7 @@ export const DailyHoverPreview = React.forwardRef<DailyHoverPreviewHandle, Daily
         {/* Footer instruction */}
         <div className="mt-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
           <span>💡 Clic para ver detalles completos</span>
+        </div>
         </div>
       </div>
     );

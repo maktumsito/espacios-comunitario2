@@ -334,6 +334,15 @@ textarea:focus-visible,
     animation: none !important;
     transform: none !important;
   }
+  .fx-depth-card:hover,
+  .fx-depth-card:hover .fx-image-zoom-target,
+  .fx-image-surface:hover .fx-image-zoom-target,
+  .fx-booking-lift:hover {
+    transform: none !important;
+  }
+  .fx-sheen::after {
+    display: none !important;
+  }
 }
 /* Dense desktop toolbars keep comfortable hit areas on touch screens. */
 @container (max-width: 140px) {
@@ -365,4 +374,68 @@ textarea:focus-visible,
 }
 @media print {
   .app-shell { padding-left: 0 !important; padding-bottom: 0 !important; }
+}
+
+/* Interactive image depth, zoom, and specular sheen effects (compositor-only GPU properties) */
+.fx-depth-card {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+.fx-depth-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 12px 26px -8px rgba(15, 23, 42, 0.14),
+    0 4px 10px -4px rgba(29, 78, 216, 0.09);
+}
+
+.fx-image-zoom-target {
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), opacity 250ms ease;
+  will-change: transform;
+}
+.fx-depth-card:hover .fx-image-zoom-target,
+.fx-image-surface:hover .fx-image-zoom-target {
+  transform: scale(1.06);
+}
+
+.fx-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.fx-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.28) 48%,
+    rgba(255, 255, 255, 0.08) 56%,
+    transparent 70%
+  );
+  transform: translateX(-130%) skewX(-12deg);
+  opacity: 0;
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
+  z-index: 5;
+}
+.fx-depth-card:hover .fx-sheen::after,
+.fx-sheen:hover::after {
+  transform: translateX(130%) skewX(-12deg);
+  opacity: 1;
+}
+
+.fx-booking-lift {
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms ease,
+    opacity 160ms ease;
+}
+.fx-booking-lift:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 6px 14px -4px rgba(15, 23, 42, 0.16),
+    0 2px 5px -2px rgba(29, 78, 216, 0.12);
 }

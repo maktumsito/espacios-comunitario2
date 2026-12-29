@@ -54,6 +54,7 @@ import {
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { ConfirmationModal } from './common/ConfirmationModal';
 import { BaseModal } from './common/BaseModal';
+import { InteractiveSpaceImage } from './common/InteractiveSpaceImage';
 import { canReplaceOccurrence } from '../utils/reservationReplacement';
 import { normalizeLifecycleState } from '../utils/businessRulesEngine';
 
@@ -480,6 +481,32 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
         }
         bodyClassName="p-5 sm:p-6 space-y-5 overflow-y-auto max-h-[calc(90vh-100px)]"
       >
+        {/* Compact panoramic space photo banner */}
+        <InteractiveSpaceImage
+          spaceName={reservation.espacio}
+          color={spaceColor}
+          eager
+          sheen
+          scrim="bottom"
+          className="h-24 w-full rounded-xl border border-slate-200/80 shadow-xs"
+        >
+          <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white truncate drop-shadow-sm">
+                {formatDisplayTitle(reservation.espacio)}
+              </p>
+              <p className="text-xs text-slate-200 font-mono tabular-nums drop-shadow-sm">
+                {formatDateDDMMYYYY(reservation.fecha)} · {reservation.horaInicio}–{reservation.horaFin}
+              </p>
+            </div>
+            <span
+              className="h-2.5 w-2.5 rounded-full shrink-0 ring-2 ring-white/80"
+              style={{ backgroundColor: spaceColor }}
+              aria-hidden="true"
+            />
+          </div>
+        </InteractiveSpaceImage>
+
         {actionError && (
           <div
             role="alert"
