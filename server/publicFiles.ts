@@ -24,7 +24,7 @@ export function registerPublicFiles(app: Express, distPath: string) {
 
   // Only literal frontend filenames may reach the static handler rooted at dist.
   // This directory also contains the Node executable and its source map.
-  const publicFiles = new Set(fs.readdirSync(distPath).filter(name =>
+  const publicFiles = new Set((fs.existsSync(distPath) ? fs.readdirSync(distPath) : []).filter(name =>
     /\.(html|png|ico|svg|woff2|txt|webmanifest)$/i.test(name) ||
     ['sw.js', 'sw-cleanup.js', 'firebase-messaging-sw.js', 'build-info.json', 'manifest.json'].includes(name)
   ).map(name => '/' + name));
