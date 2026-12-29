@@ -906,7 +906,14 @@ export default function App() {
 
   const { today: alertsToday, importantReservations, replacementReservations, pendingReservations, pendingReservationsReady } = useReservationAlerts(
     reservations,
-    { username: currentUser?.username, scoped: canWrite && Boolean(reservationReadScope), canReviewDeletions: isCoordinatorOrAdmin(currentUser) },
+    {
+      username: currentUser?.username,
+      scoped: canWrite && Boolean(reservationReadScope),
+      canReviewDeletions: isCoordinatorOrAdmin(currentUser),
+      coveredRange: reservationReadScope
+        ? { start: reservationReadScope.startDate, end: reservationReadScope.endDate }
+        : { start: activeWindowStartDate, end: null },
+    },
   );
   const todayImportantSignature = useMemo(() => {
     if (!currentUser || importantReservations.length === 0) return '';

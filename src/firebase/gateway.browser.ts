@@ -124,6 +124,8 @@ export async function dataRequest(
       '/api/maintenance/status',
       '/api/reservations/planning-snapshot',
       '/api/reservations/cake-stock',
+      '/api/backups/snapshot',
+      '/api/reservations/attachment/download',
     ].includes(path)
   ) {
     announceDataChange();

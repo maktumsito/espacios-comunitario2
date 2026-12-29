@@ -127,6 +127,18 @@
       "collectionGroup": "schedule_slots",
       "fieldPath": "bookings",
       "indexes": []
+    },
+    {
+      "collectionGroup": "fcm_notificaciones",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "security_audit_logs",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }

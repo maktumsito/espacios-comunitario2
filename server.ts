@@ -860,7 +860,7 @@ async function startServer() {
     }
   };
 
-  let stopDataApi: (() => void) | undefined;
+  let stopDataApi: ReturnType<typeof registerDataApi> | undefined;
   if (serverDbEnabled) {
     const findGoogleUsername = async (verifiedEmail: string) => {
       const email = verifiedEmail.trim().toLowerCase();
@@ -882,7 +882,10 @@ async function startServer() {
     stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
     registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
     registerRequestAiApi(app, appSessions);
-    registerBackupApi(app, getServerDatabase(), appSessions, securityAudit);
+    registerBackupApi(app, getServerDatabase(), appSessions, securityAudit, {
+      getHotViewDocs: stopDataApi?.getHotViewDocs,
+      readConfirmedAccounts: () => liveAccountStore.readAllConfirmedAccounts(),
+    });
     registerBackupMaintenanceApi(app, getServerDatabase(), appSessions, () => purgeExpiredSlotsServer.status());
   } else {
     registerRequestAiApi(app, { requireAuth: requireFirebaseTokenAuth } as any);

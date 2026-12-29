@@ -244,6 +244,13 @@ export function resolveReservationAttachment(next: Reservation, existing?: Reser
   const attachment = next.cartaCompromisoAdjunta;
   if (!attachment || attachment.dataUrl) return attachment;
   const stored = existing?.cartaCompromisoAdjunta;
+  if (attachment.storagePath) {
+    return { ...attachment, dataUrl: '' };
+  }
+  if (stored?.storagePath && stored.name === attachment.name && stored.uploadedAt === attachment.uploadedAt
+    && (existing?.version || 0) === (next.version || 0)) {
+    return { ...stored, dataUrl: '' };
+  }
   if (!stored?.dataUrl || stored.name !== attachment.name || stored.uploadedAt !== attachment.uploadedAt
     || (existing?.version || 0) !== (next.version || 0)) {
     throw new ReservationInputError('La carta adjunta cambió o no está disponible. Consulta la reserva y vuelve a adjuntar el archivo.');

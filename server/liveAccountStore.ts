@@ -113,6 +113,12 @@ export class LiveAccountStore {
     return this.options.fallbackListDirectory();
   }
 
+  /** Returns all confirmed accounts from memory, or null if the live snapshot is unavailable. */
+  readAllConfirmedAccounts(): UserAccount[] | null {
+    if (!this.confirmed || this.closed) return null;
+    return [...this.byId.values()];
+  }
+
   close(): void {
     this.closed = true;
     this.generation++;

@@ -87,6 +87,7 @@ export const CommitmentLetterAttachmentSchema = z.object({
   type: z.enum(ALLOWED_ATTACHMENT_MIME_TYPES),
   size: z.number().int().min(0).max(5 * 1024 * 1024),
   dataUrl: z.string().refine(v => v === '' || isSafeAttachmentDataUrl(v), 'El archivo adjunto debe ser PDF, JPG, PNG o WEBP válido.'),
+  storagePath: z.string().regex(/^commitment_letters\/[\w.-]+\/[\w.-]+$/).max(300).optional(),
   uploadedAt: z.string().max(64),
   uploadedBy: z.string().max(200).optional(),
   notes: z.string().max(1000).optional(),

@@ -198,7 +198,8 @@ export class SecurityAuditLogger {
 
     if (this.db) {
       try {
-        await this.db.doc(`security_audit_logs/${entry.id}`).set(entry);
+        const expiresAt = new Date(now + 180 * 24 * 60 * 60 * 1000);
+        await this.db.doc(`security_audit_logs/${entry.id}`).set({ ...entry, expiresAt });
       } catch (err) {
         console.warn('[SecurityAudit] Could not persist security audit entry:', (err as Error)?.message || err);
       }

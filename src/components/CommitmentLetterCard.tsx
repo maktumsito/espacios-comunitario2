@@ -18,6 +18,7 @@ import { Reservation, CommitmentLetterAttachment } from '../types';
 import { downloadCommitmentLetterPdf, CommitmentScheduleSlot } from '../utils/commitmentLetterPdf';
 import { compressImageToDataUrl, readFileToDataUrl, formatBytes } from '../utils/fileUtils';
 import { fetchReservationById } from '../services/reservationService';
+import { dataRequest, usesDataApi } from '../firebase/gateway';
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
   dataUrlToSafeBlob,
@@ -73,7 +74,11 @@ export const CommitmentLetterCard: React.FC<CommitmentLetterCardProps> = ({
     setUploadError(null);
     try {
       const full = attachment.dataUrl ? attachment : loadedAttachment ||
-        (reservation.id ? (await fetchReservationById(reservation.id))?.cartaCompromisoAdjunta : null);
+        (reservation.id
+          ? (usesDataApi()
+              ? (await dataRequest('/api/reservations/attachment/download', { reservationId: reservation.id }))?.attachment
+              : (await fetchReservationById(reservation.id))?.cartaCompromisoAdjunta)
+          : null);
       if (request !== attachmentRequest.current) return;
       if (!full?.dataUrl || full.name !== attachment.name || full.uploadedAt !== attachment.uploadedAt)
         throw new Error('La carta cambió o no está disponible. Actualiza la reserva y vuelve a intentar.');

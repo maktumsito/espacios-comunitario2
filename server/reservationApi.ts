@@ -34,6 +34,11 @@ import {
 } from "../src/utils/conflictDetector";
 import { isChileanHoliday, verifyHolidayOverrideKey } from "../src/utils/holidayUtils";
 import { prepareEquipmentAllocation } from './equipmentAllocation';
+import {
+  downloadCommitmentLetterAsDataUrl,
+  isAttachmentStorageEnabled,
+  offloadCommitmentLetter,
+} from './attachmentStorage';
 import { adjustCakeStock, cakeOperationNeedsAtomic, prepareCakeAllocation, readCakeStock } from './reservationCakes';
 import { registerDistributionPlanningApi, validateDistributionDate } from './distributionPlanning';
 import { SPACES_LIST } from '../src/data/spacesData';
@@ -202,7 +207,7 @@ export async function commitTrusted(
     });
   }
   const authorizedHolidayDates = new Map<string, string>();
-  const trustedRows = remaining.map((r) => {
+  const trustedRows = await Promise.all(remaining.map(async (r) => {
     const holidayKey = r.claveAutorizacionFeriado || r.claveAutorizacion || '';
     const requiresHolidayAuthorization = isChileanHoliday(r.fecha) &&
       isReservationActiveForAvailability(r, new Set());
@@ -222,8 +227,18 @@ export async function commitTrusted(
     delete trusted.claveAutorizacion;
     delete trusted.claveAutorizacionFeriado;
     if (!requiresHolidayAuthorization) delete trusted.feriadoAutorizado;
+    if (
+      isAttachmentStorageEnabled() &&
+      trusted.cartaCompromisoAdjunta?.dataUrl &&
+      !trusted.cartaCompromisoAdjunta.storagePath
+    ) {
+      trusted.cartaCompromisoAdjunta = await offloadCommitmentLetter(
+        trusted.id,
+        trusted.cartaCompromisoAdjunta,
+      );
+    }
     return trusted;
-  });
+  }));
   const atomic = Boolean(options.requireAtomic || trustedRows.length + deletions.length <= 1 ||
     await cakeOperationNeedsAtomic(db, trustedRows, deletions));
   const result = await writeReservations(db as any, trustedRows, clean, {
@@ -557,6 +572,47 @@ export function registerReservationApi(
   securityAudit?: SecurityAuditLogger,
 ) {
   registerDistributionPlanningApi(app, db, sessions);
+  app.post(
+    "/api/reservations/attachment/download",
+    sessions.requireAuth,
+    async (req, res) => {
+      try {
+        const reservationId = req.body?.reservationId;
+        if (typeof reservationId !== "string" || !/^[\w-]{1,128}$/.test(reservationId)) {
+          throw new ApiFailure(400, "Identificador de reserva no válido.");
+        }
+        const snap = await db.doc(`reservas/${reservationId}`).get();
+        if (!snap.exists) {
+          throw new ApiFailure(404, "No se encontró la reserva.");
+        }
+        const attachment = snap.get("cartaCompromisoAdjunta");
+        if (!attachment || typeof attachment !== "object") {
+          throw new ApiFailure(404, "La reserva no tiene carta de compromiso adjunta.");
+        }
+        if (typeof attachment.storagePath === "string" && attachment.storagePath) {
+          const dataUrl = await downloadCommitmentLetterAsDataUrl(
+            attachment.storagePath,
+            attachment.type || "application/pdf",
+          );
+          res.set("Cache-Control", "no-store").json({
+            success: true,
+            attachment: { ...attachment, dataUrl },
+          });
+          return;
+        }
+        if (typeof attachment.dataUrl === "string" && attachment.dataUrl) {
+          res.set("Cache-Control", "no-store").json({
+            success: true,
+            attachment,
+          });
+          return;
+        }
+        throw new ApiFailure(404, "El archivo adjunto no está disponible.");
+      } catch (error) {
+        apiError(res, error);
+      }
+    },
+  );
   app.post(
     "/api/reservations/group",
     sessions.requireAuth,

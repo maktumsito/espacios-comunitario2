@@ -18,7 +18,7 @@ import { extractClientIp, type SecurityAuditLogger } from "./securityAudit";
 
 const gzipAsync = promisify(gzip);
 
-async function sendDataContent(req: Request, res: Response, content: Buffer, precompressed?: Buffer) {
+export async function sendDataContent(req: Request, res: Response, content: Buffer, precompressed?: Buffer) {
   res.vary('Accept-Encoding');
   const encoding = content.length <= 2048 && req.acceptsEncodings('identity')
     ? 'identity'
@@ -398,12 +398,15 @@ const fcmTokenWriteSchema = z.object({
   notifyTopamiento: z.boolean().optional(),
 }).strip();
 
+export type HotViewReader = (path: string, kind: "document" | "query", constraints?: unknown[]) => any[] | null;
+export type DataApiHandle = (() => void) & { getHotViewDocs: HotViewReader };
+
 export function registerDataApi(
   app: Express,
   db: Firestore,
   sessions: AppSessions,
   securityAudit?: SecurityAuditLogger,
-) {
+): DataApiHandle {
   registerInventoryApi(app, db, sessions);
   const readLimiter = new SlidingWindowRateLimiter(5000);
   const VIEW_IDLE_TTL_MS = 300_000;
@@ -973,7 +976,11 @@ export function registerDataApi(
         } else if (p[0] === "fcm_notificaciones" && w.type !== "delete") {
           const parsedNotif = fcmNotificationWriteSchema.safeParse(w.data);
           if (!parsedNotif.success) throw new ApiFailure(400, "Notificación no válida.");
-          data = { ...parsedNotif.data, createdBy: user.username };
+          data = {
+            ...parsedNotif.data,
+            createdBy: user.username,
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          };
         }
         if (p[0] === "configuracion_sistema") {
           configDocsTouched.add(p[1]);
@@ -1299,9 +1306,26 @@ export function registerDataApi(
       });
     }),
   );
-  return () => {
+  const getHotViewDocs: HotViewReader = (path, kind, constraints = []) => {
+    const key = JSON.stringify({
+      path,
+      kind,
+      constraints,
+      light: false,
+    });
+    const view = views.get(key);
+    if (!view || !view.readySettled || !view.version) return null;
+    if (Date.now() - view.lastUse > viewIdleTtlMs(view.path)) return null;
+    if (path === "reservas" && kind === "query" && (!Array.isArray(constraints) || constraints.length === 0)) {
+      if (!view.dateRange || view.dateRange.start !== "" || view.dateRange.end !== null) return null;
+    }
+    view.lastUse = Date.now();
+    return view.docs;
+  };
+  const stop = () => {
     clearInterval(expireViews);
     for (const view of views.values()) view.stop();
     views.clear();
   };
+  return Object.assign(stop, { getHotViewDocs });
 }

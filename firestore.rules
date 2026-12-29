@@ -413,7 +413,7 @@ service cloud.firestore {
     function isValidFcmNotificacion(data, notificationId) {
       return data.keys().hasOnly([
           'id', 'type', 'title', 'body', 'reservationId', 'spaceName',
-          'targetDate', 'view', 'createdAt', 'createdBy'
+          'targetDate', 'view', 'createdAt', 'createdBy', 'expiresAt'
         ])
         && data.id == notificationId
         && data.type is string && data.type.size() >= 1 && data.type.size() <= 50
@@ -424,7 +424,8 @@ service cloud.firestore {
         && isOptStr(data, 'spaceName', 150)
         && isOptStr(data, 'targetDate', 10)
         && isOptStr(data, 'view', 50)
-        && isOptStr(data, 'createdBy', 100);
+        && isOptStr(data, 'createdBy', 100)
+        && (!('expiresAt' in data) || data.expiresAt is timestamp);
     }
 
     function isValidBackup(data, backupId) {

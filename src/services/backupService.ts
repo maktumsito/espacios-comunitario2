@@ -364,51 +364,76 @@ export async function createDatabaseBackup(
       let allUsers = getAllAuthorizedUsers();
       let blocks = getLocalCachedBlocks();
       if (options.customReservations === undefined) {
-        const db = getDb();
-        // Backups must include history and ratings outside the visible/limited listeners.
-        const [
-          reservationSnapshot,
-          ratingSnapshot,
-          userSnapshot,
-          configSnapshot,
-          blockSnapshot,
-        ] = await Promise.all([
-          getDocsFromServer(collection(db, "reservas")),
-          getDocsFromServer(collection(db, "calificaciones_espacios")),
-          getDocsFromServer(collection(db, "usuarios_sistema")),
-          getDocsFromServer(
-            query(
-              collection(db, "configuracion_sistema"),
-              where(documentId(), "in", [
-                "espacios",
-                "tipos_prestamo",
-                "tipos_actividad",
-                "equipamiento",
-              ]),
+        let loadedViaSnapshot = false;
+        if (usesDataApi()) {
+          try {
+            const response = await dataRequest("/api/backups/snapshot", {});
+            const snap = response?.snapshot;
+            if (snap && Array.isArray(snap.reservas)) {
+              reservations = snap.reservas.map((raw: any) =>
+                normalizeReservationFromFirestore(raw.id, raw),
+              );
+              ratings = Array.isArray(snap.calificaciones) ? snap.calificaciones : [];
+              allUsers = Array.isArray(snap.usuarios) ? snap.usuarios : [];
+              blocks = Array.isArray(snap.bloqueos) ? snap.bloqueos : [];
+              if (Array.isArray(snap.espacios) && snap.espacios.length) spaces = snap.espacios;
+              if (Array.isArray(snap.tiposPrestamo) && snap.tiposPrestamo.length) loanTypes = snap.tiposPrestamo;
+              if (Array.isArray(snap.tiposActividad) && snap.tiposActividad.length) activityTypes = snap.tiposActividad;
+              if (Array.isArray(snap.equipamiento) && snap.equipamiento.length) equipment = snap.equipamiento;
+              loadedViaSnapshot = true;
+            }
+          } catch (err: any) {
+            // Fall back to direct queries only when the endpoint is missing (e.g. older server)
+            if (err?.status !== 404) throw err;
+          }
+        }
+        if (!loadedViaSnapshot) {
+          const db = getDb();
+          // Backups must include history and ratings outside the visible/limited listeners.
+          const [
+            reservationSnapshot,
+            ratingSnapshot,
+            userSnapshot,
+            configSnapshot,
+            blockSnapshot,
+          ] = await Promise.all([
+            getDocsFromServer(collection(db, "reservas")),
+            getDocsFromServer(collection(db, "calificaciones_espacios")),
+            getDocsFromServer(collection(db, "usuarios_sistema")),
+            getDocsFromServer(
+              query(
+                collection(db, "configuracion_sistema"),
+                where(documentId(), "in", [
+                  "espacios",
+                  "tipos_prestamo",
+                  "tipos_actividad",
+                  "equipamiento",
+                ]),
+              ),
             ),
-          ),
-          getDocsFromServer(collection(db, "bloqueos_espacios")),
-        ]);
-        blocks = blockSnapshot.docs.map(
-          (d) => ({ ...d.data(), id: d.id }) as import("../types").SpaceBlock,
-        );
-        reservations = reservationSnapshot.docs.map((d) =>
-          normalizeReservationFromFirestore(d.id, d.data()),
-        );
-        ratings = ratingSnapshot.docs.map(
-          (d) => ({ ...d.data(), id: d.id }) as SpaceRating,
-        );
-        allUsers = userSnapshot.docs.map((d) => d.data() as UserAccount);
-        for (const document of configSnapshot.docs) {
-          const data = document.data();
-          if (document.id === "espacios" && Array.isArray(data.data))
-            spaces = data.data;
-          if (document.id === "tipos_prestamo" && Array.isArray(data.data))
-            loanTypes = data.data;
-          if (document.id === "tipos_actividad" && Array.isArray(data.data))
-            activityTypes = data.data;
-          if (document.id === "equipamiento" && Array.isArray(data.items))
-            equipment = data.items;
+            getDocsFromServer(collection(db, "bloqueos_espacios")),
+          ]);
+          blocks = blockSnapshot.docs.map(
+            (d) => ({ ...d.data(), id: d.id }) as import("../types").SpaceBlock,
+          );
+          reservations = reservationSnapshot.docs.map((d) =>
+            normalizeReservationFromFirestore(d.id, d.data()),
+          );
+          ratings = ratingSnapshot.docs.map(
+            (d) => ({ ...d.data(), id: d.id }) as SpaceRating,
+          );
+          allUsers = userSnapshot.docs.map((d) => d.data() as UserAccount);
+          for (const document of configSnapshot.docs) {
+            const data = document.data();
+            if (document.id === "espacios" && Array.isArray(data.data))
+              spaces = data.data;
+            if (document.id === "tipos_prestamo" && Array.isArray(data.data))
+              loanTypes = data.data;
+            if (document.id === "tipos_actividad" && Array.isArray(data.data))
+              activityTypes = data.data;
+            if (document.id === "equipamiento" && Array.isArray(data.items))
+              equipment = data.items;
+          }
         }
       }
 

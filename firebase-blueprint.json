@@ -171,7 +171,8 @@
         "targetDate": { "type": "string", "maxLength": 10 },
         "view": { "type": "string", "maxLength": 50 },
         "createdAt": { "type": "string", "maxLength": 50 },
-        "createdBy": { "type": "string", "maxLength": 100 }
+        "createdBy": { "type": "string", "maxLength": 100 },
+        "expiresAt": { "type": "string", "description": "Timestamp TTL (30 días) para expiración automática en Firestore" }
       },
       "required": ["id", "type", "title", "body", "createdAt"]
     },

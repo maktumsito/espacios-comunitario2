@@ -329,4 +329,60 @@ it('keeps firestore.indexes.json valid with composite indexes and blob fieldOver
   expect(parsed.indexes.some((idx: any) => idx.collectionGroup === 'bloqueos_espacios' && idx.fields.map((f: any) => f.fieldPath).join(',') === 'activo,fechaFin')).toBe(true);
   expect(parsed.fieldOverrides.some((ov: any) => ov.collectionGroup === 'reservas' && ov.fieldPath === 'cartaCompromisoAdjunta' && ov.indexes.length === 0)).toBe(true);
   expect(parsed.fieldOverrides.some((ov: any) => ov.collectionGroup === 'partes' && ov.fieldPath === 'payload' && ov.indexes.length === 0)).toBe(true);
+  expect(parsed.fieldOverrides.some((ov: any) => ov.collectionGroup === 'fcm_notificaciones' && ov.fieldPath === 'expiresAt' && ov.ttl === true && ov.indexes.length === 0)).toBe(true);
+  expect(parsed.fieldOverrides.some((ov: any) => ov.collectionGroup === 'security_audit_logs' && ov.fieldPath === 'expiresAt' && ov.ttl === true && ov.indexes.length === 0)).toBe(true);
+});
+
+it('injects expiresAt (30-day TTL) when writing fcm_notificaciones via /api/data/write', async () => {
+  const written: Array<{ path: string; data: any }> = [];
+  const db: any = {
+    doc: (path: string) => ({ path, get: async () => ({ exists: false }) }),
+    collection: (path: string) => ({ path }),
+    batch: () => {
+      const ops: (() => void)[] = [];
+      return {
+        set: (ref: any, data: any) => ops.push(() => written.push({ path: ref.path, data })),
+        update: vi.fn(),
+        delete: vi.fn(),
+        commit: async () => { ops.forEach((op) => op()); },
+      };
+    },
+  };
+  const app = express();
+  app.use(express.json());
+  const sessions: any = {
+    requireAuth: (req: any, _res: any, next: any) => { req.user = account; next(); },
+  };
+  const stop = registerDataApi(app, db, sessions);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const res = await fetch(`${base}/api/data/write`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        writes: [{
+          type: 'set',
+          path: 'fcm_notificaciones/N_1',
+          data: {
+            id: 'N_1',
+            type: 'important',
+            title: 'Aviso',
+            body: 'Detalle',
+            createdAt: '2026-12-29T10:00:00.000Z',
+          },
+        }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(written).toHaveLength(1);
+    expect(written[0].data.expiresAt).toBeInstanceOf(Date);
+    const deltaDays = (written[0].data.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+    expect(deltaDays).toBeGreaterThan(29);
+    expect(deltaDays).toBeLessThan(31);
+  } finally {
+    stop();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

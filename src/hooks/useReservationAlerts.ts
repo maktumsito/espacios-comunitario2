@@ -41,11 +41,12 @@ interface ReservationAlertOptions {
   username?: string;
   scoped: boolean;
   canReviewDeletions: boolean;
+  coveredRange?: { start: string; end: string | null } | null;
 }
 
-/** Keep alerts independent of the agenda window used for navigation. */
+/** Keep alerts independent of the agenda window, reusing the active window when it already covers today/replacements. */
 export function useReservationAlerts(
-  reservations: Reservation[], { username, scoped, canReviewDeletions }: ReservationAlertOptions,
+  reservations: Reservation[], { username, scoped, canReviewDeletions, coveredRange }: ReservationAlertOptions,
 ) {
   const [today, setToday] = useState(getChileLocalDateString);
   useEffect(() => {
@@ -62,36 +63,55 @@ export function useReservationAlerts(
     };
   }, [username]);
 
+  const replacementEnd = useMemo(() => {
+    const end = new Date(`${today}T12:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + MAX_REPLACEMENT_REMINDER_DAYS);
+    return end.toISOString().slice(0, 10);
+  }, [today]);
+
+  const coversToday = Boolean(
+    coveredRange && coveredRange.start <= today && (coveredRange.end === null || coveredRange.end >= today),
+  );
+  const coversReplacementWindow = Boolean(
+    coveredRange && coveredRange.start <= today && (coveredRange.end === null || coveredRange.end >= replacementEnd),
+  );
+
   const collectionRef = useMemo(() =>
     scoped && username ? collection(getDb(), 'reservas') : null,
   [scoped, username]);
-  const importantQueries = useMemo(() => collectionRef
+  const importantQueries = useMemo(() => collectionRef && !coversToday
     ? [query(collectionRef, where('fecha', '==', today), where('importante', '==', 'Sí'))] : NO_QUERIES,
-  [collectionRef, today]);
+  [collectionRef, today, coversToday]);
   const replacementQueries = useMemo(() => {
-    if (!collectionRef) return NO_QUERIES;
-    const end = new Date(`${today}T12:00:00Z`);
-    end.setUTCDate(end.getUTCDate() + MAX_REPLACEMENT_REMINDER_DAYS);
+    if (!collectionRef || coversReplacementWindow) return NO_QUERIES;
     return [query(collectionRef,
-      where('fecha', '>=', today), where('fecha', '<=', end.toISOString().slice(0, 10)),
+      where('fecha', '>=', today), where('fecha', '<=', replacementEnd),
       where('reemplazaReservaId', '>', ''), orderBy('fecha'), orderBy('reemplazaReservaId'))];
-  }, [collectionRef, today]);
+  }, [collectionRef, today, replacementEnd, coversReplacementWindow]);
   const pendingQueries = useMemo(() => collectionRef && canReviewDeletions
     ? [query(collectionRef, where('solicitudEliminacion.fechaSolicitud', '>', ''))] : NO_QUERIES,
   [collectionRef, canReviewDeletions]);
 
   const importantRows = useConfirmedRows(importantQueries);
-  const replacementRows = useConfirmedRows(replacementQueries);
+  const fetchedReplacementRows = useConfirmedRows(replacementQueries);
   const pendingRows = useConfirmedRows(pendingQueries);
+
+  const replacementRows = useMemo(() => {
+    if (!scoped || coversReplacementWindow) {
+      return reservations.filter(row => row.fecha >= today && row.fecha <= replacementEnd && Boolean(row.reemplazaReservaId));
+    }
+    return fetchedReplacementRows;
+  }, [scoped, coversReplacementWindow, reservations, today, replacementEnd, fetchedReplacementRows]);
 
   const originalIdsKey = useMemo(() => {
     if (!replacementRows?.length) return '';
     const knownIds = new Set(replacementRows.map(row => row.id));
+    for (const row of reservations) knownIds.add(row.id);
     const outsideIds = getDueReplacementReminders(replacementRows, today)
       .map(row => row.reemplazaReservaId)
       .filter((id): id is string => Boolean(id && !id.includes('/') && !knownIds.has(id)));
     return outsideIds.length ? JSON.stringify([...new Set(outsideIds)].sort()) : '';
-  }, [replacementRows, today]);
+  }, [replacementRows, reservations, today]);
   const originalQueries = useMemo(() => {
     if (!collectionRef || !originalIdsKey) return NO_QUERIES;
     const ids: string[] = JSON.parse(originalIdsKey);
@@ -105,9 +125,12 @@ export function useReservationAlerts(
 
   const replacementReservations = useMemo(() => {
     if (!scoped) return reservations;
+    if (coversReplacementWindow) {
+      return originalRows ? [...reservations, ...originalRows] : NO_RESERVATIONS;
+    }
     // Wait until originals are checked before treating their absence as confirmed.
     return replacementRows && originalRows ? [...replacementRows, ...originalRows] : NO_RESERVATIONS;
-  }, [scoped, reservations, replacementRows, originalRows]);
+  }, [scoped, coversReplacementWindow, reservations, replacementRows, originalRows]);
   const pendingReservations = useMemo(() => {
     const rows = scoped ? pendingRows : reservations;
     return canReviewDeletions && rows ? rows.filter(row => Boolean(row.solicitudEliminacion)) : NO_RESERVATIONS;
@@ -115,7 +138,7 @@ export function useReservationAlerts(
 
   return {
     today,
-    importantReservations: scoped ? importantRows ?? NO_RESERVATIONS : reservations,
+    importantReservations: scoped && !coversToday ? importantRows ?? NO_RESERVATIONS : reservations,
     replacementReservations,
     pendingReservations,
     pendingReservationsReady: !scoped || !canReviewDeletions || pendingRows !== null,

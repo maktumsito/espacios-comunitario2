@@ -2,7 +2,8 @@ export interface CommitmentLetterAttachment {
   name: string;
   type: string; // e.g. 'application/pdf', 'image/jpeg', 'image/png'
   size: number;
-  dataUrl: string; // Base64 Data URL for scanned PDF or image
+  dataUrl: string; // Base64 Data URL for scanned PDF or image (empty when stored in Cloud Storage)
+  storagePath?: string; // Cloud Storage object path when offloaded from Firestore
   uploadedAt: string; // ISO date string
   uploadedBy?: string;
   notes?: string;

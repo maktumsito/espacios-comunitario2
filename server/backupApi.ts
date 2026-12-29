@@ -8,8 +8,12 @@ import {
   ApiFailure,
   manager,
   requireManager,
+  sendDataContent,
   validateUserPermissions,
+  type HotViewReader,
 } from "./dataApi";
+import { publicProfile } from "./passwords";
+import type { UserAccount } from "../src/services/authService";
 import { validateBackupRecord } from "../src/utils/backupIntegrity";
 import { isReservationPermissionAdmin, RESERVATION_PERMISSION_ADMIN_USERNAME } from '../src/utils/userPermissions';
 import { extractClientIp, type SecurityAuditLogger } from "./securityAudit";
@@ -161,12 +165,105 @@ async function prepareEntities(
     );
   return { writes, deletes };
 }
+export interface BackupApiOptions {
+  getHotViewDocs?: HotViewReader;
+  readConfirmedAccounts?: () => UserAccount[] | null;
+}
+
+const BACKUP_CONFIG_DOC_IDS = [
+  "espacios",
+  "tipos_prestamo",
+  "tipos_actividad",
+  "equipamiento",
+] as const;
+
 export function registerBackupApi(
   app: Express,
   db: Firestore,
   sessions: AppSessions,
   securityAudit?: SecurityAuditLogger,
+  options?: BackupApiOptions,
 ) {
+  app.post(
+    "/api/backups/snapshot",
+    sessions.requireAuth,
+    async (req, res) => {
+      try {
+        const actor = (req as any).user;
+        requireManager(actor);
+        const reusedViews: string[] = [];
+        const getHot = options?.getHotViewDocs;
+
+        const loadCollection = async (name: string): Promise<{ id: string; data: any }[]> => {
+          const hot = getHot?.(name, "query", []);
+          if (hot) {
+            reusedViews.push(name);
+            return hot.map((d: any) => ({ id: d.id, data: d.data }));
+          }
+          const snap = await db.collection(name).get();
+          return snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+        };
+
+        const loadUsers = async (): Promise<any[]> => {
+          const confirmed = options?.readConfirmedAccounts?.() ?? null;
+          if (confirmed) {
+            reusedViews.push("usuarios_sistema");
+            return confirmed.map((u) => publicProfile(u));
+          }
+          const snap = await db.collection("usuarios_sistema").get();
+          return snap.docs.map((d) => publicProfile(d.data() as UserAccount));
+        };
+
+        const loadConfigDocs = async (): Promise<{ id: string; data: any }[]> => {
+          const constraints = [{ type: "where", field: "__name__", op: "in", value: [...BACKUP_CONFIG_DOC_IDS] }];
+          const hot = getHot?.("configuracion_sistema", "query", constraints);
+          if (hot) {
+            reusedViews.push("configuracion_sistema");
+            return hot.map((d: any) => ({ id: d.id, data: d.data }));
+          }
+          const refs = BACKUP_CONFIG_DOC_IDS.map((id) => db.doc(`configuracion_sistema/${id}`));
+          const snaps = typeof db.getAll === "function"
+            ? await db.getAll(...refs)
+            : await Promise.all(refs.map((ref) => ref.get()));
+          return snaps
+            .filter((s: any) => s?.exists)
+            .map((s: any) => ({ id: s.id, data: s.data() }));
+        };
+
+        const [reservaDocs, califDocs, bloqueoDocs, usuarios, configDocs] = await Promise.all([
+          loadCollection("reservas"),
+          loadCollection("calificaciones_espacios"),
+          loadCollection("bloqueos_espacios"),
+          loadUsers(),
+          loadConfigDocs(),
+        ]);
+
+        const configById = new Map(configDocs.map((d) => [d.id, d.data]));
+        const payload = {
+          success: true,
+          reusedViews,
+          snapshot: {
+            reservas: reservaDocs.map((d) => ({ ...d.data, id: d.id })),
+            calificaciones: califDocs.map((d) => ({ ...d.data, id: d.id })),
+            usuarios,
+            bloqueos: bloqueoDocs.map((d) => ({ ...d.data, id: d.id })),
+            espacios: Array.isArray(configById.get("espacios")?.data) ? configById.get("espacios").data : [],
+            tiposPrestamo: Array.isArray(configById.get("tipos_prestamo")?.data) ? configById.get("tipos_prestamo").data : [],
+            tiposActividad: Array.isArray(configById.get("tipos_actividad")?.data) ? configById.get("tipos_actividad").data : [],
+            equipamiento: Array.isArray(configById.get("equipamiento")?.items) ? configById.get("equipamiento").items : [],
+          },
+        };
+        const content = Buffer.from(JSON.stringify(payload));
+        res.set({
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json",
+        });
+        await sendDataContent(req, res, content);
+      } catch (error) {
+        apiError(res, error);
+      }
+    },
+  );
   for (const stage of ["validate", "entities"])
     app.post(
       `/api/backups/${stage}`,
