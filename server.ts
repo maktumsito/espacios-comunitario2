@@ -62,8 +62,8 @@ const TIMEZONE = 'America/Santiago';
 
 
 
-const serverDbEnabled = isServerDatabaseEnabled();
-const emergencyGoogle = serverDbEnabled ? googleEmergencyConfig() : null;
+let serverDbEnabled = isServerDatabaseEnabled();
+let emergencyGoogle = serverDbEnabled ? googleEmergencyConfig() : null;
 
 function getServerDb(): Firestore | null {
   if (!serverDbEnabled) return null;
@@ -749,9 +749,23 @@ function startBackgroundScheduler() {
 async function startServer() {
   if (serverDbEnabled && !isEmulatorDatabaseEnabled()) {
     if ((process.env.AUTH_SESSION_SECRET?.trim().length ?? 0) < 32) {
-      throw new Error('Configura AUTH_SESSION_SECRET con al menos 32 caracteres para habilitar las sesiones de producción.');
+      console.warn('[Server] AUTH_SESSION_SECRET no configurado (<32 caracteres); iniciando en modo Firebase Client SDK.');
+      serverDbEnabled = false;
+      emergencyGoogle = null;
+      securityAudit.disablePersistence();
+    } else {
+      try {
+        await getServerDatabase().collection('usuarios_sistema').select('username').limit(1).get();
+      } catch (err: any) {
+        console.warn(
+          '[Server] Sin permisos IAM del servidor para Firestore (Admin SDK); iniciando automáticamente en modo Firebase Client SDK.',
+          err?.message || err,
+        );
+        serverDbEnabled = false;
+        emergencyGoogle = null;
+        securityAudit.disablePersistence();
+      }
     }
-    await getServerDatabase().collection('usuarios_sistema').select('username').limit(1).get();
   }
   const app = express();
   app.disable('x-powered-by');

@@ -101,10 +101,14 @@ export class SecurityAuditLogger {
   private failureBuckets = new Map<string, number[]>();
   private deniedBuckets = new Map<string, number[]>();
   private recentEvents: SecurityAuditEntry[] = [];
-  private readonly db: Firestore | null;
+  private db: Firestore | null;
 
   constructor(db: Firestore | null = null) {
     this.db = db;
+  }
+
+  disablePersistence(): void {
+    this.db = null;
   }
 
   private countInWindow(buckets: Map<string, number[]>, key: string, windowMs: number, now: number): number {

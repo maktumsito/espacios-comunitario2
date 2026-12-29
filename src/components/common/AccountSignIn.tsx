@@ -15,7 +15,7 @@ export function AccountSignIn({ onSuccess, submitLabel, onPendingChange }: Accou
   const accounts = useLoginAccounts(passwordEnabled);
   const [username, setUsername] = useState('');
   const [error, setError] = useState(getGoogleEmergencyError);
-  const [emergencyOpen, setEmergencyOpen] = useState(() => Boolean(getGoogleEmergencyError()));
+  const [emergencyOpen, setEmergencyOpen] = useState(() => !passwordEnabled || Boolean(getGoogleEmergencyError()));
   const [pendingMethod, setPendingMethod] = useState<'password' | 'google' | null>(null);
   const pending = useRef(false);
   const passwordInput = useRef<HTMLInputElement>(null);
