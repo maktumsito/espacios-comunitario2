@@ -190,11 +190,17 @@ export async function commitTrusted(
       );
   const holidayRows = remaining.filter(r => isChileanHoliday(r.fecha) && isReservationActiveForAvailability(r, new Set()));
   const priorHolidayMarkers = new Map<string, boolean>();
-  await Promise.all(holidayRows.map(async row => {
-    const prior = await db.doc(`reservas/${row.id}`).get();
-    priorHolidayMarkers.set(row.id, prior.exists && prior.get('fecha') === row.fecha &&
-      prior.get('feriadoAutorizado') === true);
-  }));
+  if (holidayRows.length > 0) {
+    const holidayRefs = holidayRows.map(row => db.doc(`reservas/${row.id}`));
+    const holidaySnaps = typeof db.getAll === "function"
+      ? await db.getAll(...holidayRefs)
+      : await Promise.all(holidayRefs.map(ref => ref.get()));
+    holidayRows.forEach((row, idx) => {
+      const prior = holidaySnaps[idx];
+      priorHolidayMarkers.set(row.id, Boolean(prior?.exists && prior.get('fecha') === row.fecha &&
+        prior.get('feriadoAutorizado') === true));
+    });
+  }
   const authorizedHolidayDates = new Map<string, string>();
   const trustedRows = remaining.map((r) => {
     const holidayKey = r.claveAutorizacionFeriado || r.claveAutorizacion || '';
@@ -351,9 +357,10 @@ export async function commitTrusted(
             activeChangedOccupancy,
             // Long blocks starting before the reservation must still match.
             // A single range field avoids the extra index-range read category.
-            (await tx.get(db.collection("bloqueos_espacios").where(
-              "fechaFin", ">=", activeChangedOccupancy.reduce((date, r) => r.fecha < date ? r.fecha : date, activeChangedOccupancy[0].fecha),
-            ))).docs.map((d: any) => ({ ...d.data(), id: d.id })),
+            (await tx.get(db.collection("bloqueos_espacios")
+              .where("activo", "==", true)
+              .where("fechaFin", ">=", activeChangedOccupancy.reduce((date, r) => r.fecha < date ? r.fecha : date, activeChangedOccupancy[0].fecha)),
+            )).docs.map((d: any) => ({ ...d.data(), id: d.id })),
           ).length
         )
           throw new ApiFailure(
@@ -519,11 +526,15 @@ export async function commitTrusted(
     }
     throw error;
   });
-  const previousRows = await Promise.all(
-    rows
-      .filter((r) => acknowledged.has(r.id))
-      .map((r) => db.doc(`reservas/${r.id}`).get()),
-  );
+  const acknowledgedRows = rows.filter((r) => acknowledged.has(r.id));
+  const previousRows = acknowledgedRows.length > 0
+    ? await (async () => {
+        const refs = acknowledgedRows.map((r) => db.doc(`reservas/${r.id}`));
+        return typeof db.getAll === "function"
+          ? db.getAll(...refs)
+          : Promise.all(refs.map((ref) => ref.get()));
+      })()
+    : [];
   result.reservations.push(
     ...previousRows
       .filter((s) => s.exists)

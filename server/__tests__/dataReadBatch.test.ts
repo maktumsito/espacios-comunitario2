@@ -224,3 +224,109 @@ it('serves bounded reservas light queries by slicing any warm covering reservas 
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+it('reuses confirmed non-light views in /api/data/read and skips re-sanitizing unchanged docs on docChanges()', async () => {
+  const reads = vi.fn(async () => account);
+  const directGet = vi.fn(async () => ({ docs: [] }));
+  let onNext!: (snapshot: any) => void;
+  const unchangedData = vi.fn(() => ({ fecha: '2026-10-10', horaInicio: '09:00', descripcion: 'Unchanged' }));
+  const modifiedData = vi.fn(() => ({ fecha: '2026-10-15', horaInicio: '10:00', descripcion: 'Updated' }));
+  const reference = () => {
+    const ref: any = {
+      where: () => ref,
+      orderBy: () => ref,
+      limit: () => ref,
+      get: directGet,
+      onSnapshot: (next: (snapshot: any) => void) => {
+        onNext = next;
+        queueMicrotask(() =>
+          next({
+            docs: [
+              { id: 'r1', data: unchangedData },
+              { id: 'r2', data: () => ({ fecha: '2026-10-15', horaInicio: '10:00', descripcion: 'Original' }) },
+            ],
+          }),
+        );
+        return vi.fn();
+      },
+    };
+    return ref;
+  };
+  const app = express();
+  app.use(express.json());
+  const sessions = new AppSessions(reads, 'read-cache-test-secret-longer-than-32-chars');
+  sessions.register(app);
+  const stop = registerDataApi(app, { doc: reference, collection: reference } as any, sessions);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const login = await (await fetch(base + '/api/auth/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: account.username, password: 'password' }),
+  })).json();
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, ...await response.json() };
+  };
+
+  try {
+    const fullQuery = { path: 'reservas', kind: 'query', constraints: [{ type: 'where', field: 'fecha', op: '>=', value: '2026-10-01' }] };
+    const listenResp = await post('/api/data/listen-batch', { queries: [fullQuery] });
+    expect(listenResp.results[0].docs).toHaveLength(2);
+    expect(unchangedData).toHaveBeenCalledTimes(1);
+
+    // /api/data/read for exact query reuses active view (0 direct get calls)
+    const readResp = await post('/api/data/read', fullQuery);
+    expect(readResp.status).toBe(200);
+    expect(readResp.docs).toHaveLength(2);
+    expect(directGet).not.toHaveBeenCalled();
+
+    // /api/data/read for bounded range slices the warm non-light reservas view
+    const sliceRead = await post('/api/data/read', {
+      path: 'reservas',
+      kind: 'query',
+      constraints: [
+        { type: 'where', field: 'fecha', op: '>=', value: '2026-10-12' },
+        { type: 'where', field: 'fecha', op: '<=', value: '2026-10-20' },
+      ],
+    });
+    expect(sliceRead.status).toBe(200);
+    expect(sliceRead.docs.map((d: any) => d.id)).toEqual(['r2']);
+    expect(directGet).not.toHaveBeenCalled();
+
+    // Incremental snapshot with docChanges() does not call data() on unchanged doc r1
+    onNext({
+      docs: [
+        { id: 'r1', data: unchangedData },
+        { id: 'r2', data: modifiedData },
+      ],
+      docChanges: () => [{ type: 'modified', doc: { id: 'r2', data: modifiedData } }],
+    });
+    expect(unchangedData).toHaveBeenCalledTimes(1);
+    expect(modifiedData).toHaveBeenCalledTimes(1);
+    const updatedRead = await post('/api/data/read', fullQuery);
+    expect(updatedRead.docs.find((d: any) => d.id === 'r2').data.descripcion).toBe('Updated');
+  } finally {
+    stop();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+it('keeps firestore.indexes.json valid with composite indexes and blob fieldOverrides', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  const parsed = JSON.parse(readFileSync(resolve(process.cwd(), 'firestore.indexes.json'), 'utf8'));
+  expect(Array.isArray(parsed.indexes)).toBe(true);
+  expect(Array.isArray(parsed.fieldOverrides)).toBe(true);
+  // No redundant single-field indexes
+  expect(parsed.indexes.every((idx: any) => idx.fields.length >= 2)).toBe(true);
+  expect(parsed.indexes.some((idx: any) => idx.collectionGroup === 'reservas' && idx.fields.map((f: any) => f.fieldPath).join(',') === 'fecha,importante')).toBe(true);
+  expect(parsed.indexes.some((idx: any) => idx.collectionGroup === 'bloqueos_espacios' && idx.fields.map((f: any) => f.fieldPath).join(',') === 'activo,fechaFin')).toBe(true);
+  expect(parsed.fieldOverrides.some((ov: any) => ov.collectionGroup === 'reservas' && ov.fieldPath === 'cartaCompromisoAdjunta' && ov.indexes.length === 0)).toBe(true);
+  expect(parsed.fieldOverrides.some((ov: any) => ov.collectionGroup === 'partes' && ov.fieldPath === 'payload' && ov.indexes.length === 0)).toBe(true);
+});

@@ -406,7 +406,12 @@ export function registerDataApi(
 ) {
   registerInventoryApi(app, db, sessions);
   const readLimiter = new SlidingWindowRateLimiter(5000);
-  const VIEW_IDLE_TTL_MS = 300000;
+  const VIEW_IDLE_TTL_MS = 300_000;
+  const SHARED_VIEW_IDLE_TTL_MS = 1_200_000;
+  const viewIdleTtlMs = (path: string) =>
+    path === "reservas" || path === "configuracion_sistema" || path === "bloqueos_espacios"
+      ? SHARED_VIEW_IDLE_TTL_MS
+      : VIEW_IDLE_TTL_MS;
   const HTTP_VIEW_WAIT_MS = 22_000;
   const VIEW_INIT_TIMEOUT_MS = 60_000;
   type ActiveViewEntry = {
@@ -416,7 +421,7 @@ export function registerDataApi(
     dateRange: { start: string; end: string | null } | null;
     readySettled: boolean;
     docs: any[];
-    docsByteSize: number;
+    docsByteSize: number | null;
     version: string;
     history: { baseVersion: string; version: string; upserts: any[]; removedIds: string[]; bytes: number }[];
     historyBytes: number;
@@ -428,6 +433,12 @@ export function registerDataApi(
     failReady?: (error: any) => void;
   };
   const views = new Map<string, ActiveViewEntry>();
+  const getDocsByteSize = (entry: ActiveViewEntry): number => {
+    if (entry.docsByteSize === null) {
+      entry.docsByteSize = Buffer.byteLength(JSON.stringify(entry.docs));
+    }
+    return entry.docsByteSize;
+  };
   const parseReservasLightDateRange = (constraints: unknown): { start: string; end: string | null } | null => {
     if (!constraints) return { start: '', end: null };
     if (!Array.isArray(constraints)) return null;
@@ -463,7 +474,7 @@ export function registerDataApi(
   };
   const expireViews = setInterval(() => {
     for (const [key, view] of views)
-      if (Date.now() - view.lastUse > VIEW_IDLE_TTL_MS) {
+      if (Date.now() - view.lastUse > viewIdleTtlMs(view.path)) {
         disposeView(key, view, new ApiFailure(503, "La vista expiró antes de recibir datos."));
       }
   }, 60000);
@@ -479,8 +490,51 @@ export function registerDataApi(
         throw new ApiFailure(429, "Demasiadas lecturas en poco tiempo. Espera un momento.");
       }
       const ref = reference(db, req.body, user);
-      const snapshot = await ref.get();
-      const docs = projectUserDocsForCaller(records(snapshot, req.body.path), req.body.path, user);
+      const exactKey = JSON.stringify({
+        path: req.body.path,
+        kind: req.body.kind,
+        constraints: req.body.constraints || [],
+        light: false,
+      });
+      let cachedDocs: any[] | null = null;
+      const exactView = views.get(exactKey);
+      if (exactView && exactView.readySettled && exactView.version && Date.now() - exactView.lastUse <= viewIdleTtlMs(exactView.path)) {
+        exactView.owners.add(String(user?.username || ""));
+        exactView.lastUse = Date.now();
+        cachedDocs = exactView.docs;
+      } else if (req.body.path === "reservas" && req.body.kind === "query") {
+        const targetRange = parseReservasLightDateRange(req.body.constraints);
+        if (targetRange) {
+          for (const candidate of views.values()) {
+            if (
+              candidate.path === "reservas" &&
+              candidate.kind === "query" &&
+              !candidate.light &&
+              candidate.readySettled &&
+              candidate.version &&
+              Date.now() - candidate.lastUse <= viewIdleTtlMs(candidate.path) &&
+              candidate.dateRange &&
+              candidate.dateRange.start <= targetRange.start &&
+              (candidate.dateRange.end === null ||
+                (targetRange.end !== null && candidate.dateRange.end >= targetRange.end))
+            ) {
+              candidate.owners.add(String(user?.username || ""));
+              candidate.lastUse = Date.now();
+              cachedDocs = candidate.docs.filter((doc: any) => {
+                const fecha = doc?.data?.fecha;
+                return (
+                  typeof fecha === "string" &&
+                  fecha >= targetRange.start &&
+                  (targetRange.end === null || fecha <= targetRange.end)
+                );
+              });
+              break;
+            }
+          }
+        }
+      }
+      const rawDocs = cachedDocs ?? records(await ref.get(), req.body.path);
+      const docs = projectUserDocsForCaller(rawDocs, req.body.path, user);
       const content = Buffer.from(
         JSON.stringify({ success: true, docs }),
       );
@@ -502,12 +556,14 @@ export function registerDataApi(
           light: isLightReservas,
         });
       for (const [id, v] of views)
-        if (Date.now() - v.lastUse > VIEW_IDLE_TTL_MS) {
+        if (Date.now() - v.lastUse > viewIdleTtlMs(v.path)) {
           disposeView(id, v, new ApiFailure(503, "La vista expiró antes de recibir datos."));
         }
       let view = views.get(key);
       const username = String(user?.username || "");
-      const targetRange = isLightReservas ? parseReservasLightDateRange(body.constraints) : null;
+      const targetRange = body.path === "reservas" && body.kind === "query"
+        ? parseReservasLightDateRange(body.constraints)
+        : null;
       if (!view && isLightReservas && targetRange) {
         let supersetView: ActiveViewEntry | undefined;
         for (const candidate of views.values()) {
@@ -585,7 +641,7 @@ export function registerDataApi(
           dateRange: targetRange,
           readySettled: false,
           docs: [],
-          docsByteSize: 2,
+          docsByteSize: null,
           history: [],
           historyBytes: 2,
           version: "",
@@ -626,21 +682,32 @@ export function registerDataApi(
         const unsubscribe = ref.onSnapshot(
           (snapshot: any) => {
             clearTimeout(readyTimer);
-            const nextDocs = records(snapshot, body.path, body.light === true && body.path === "reservas" && body.kind === "query");
+            const isLightQuery = body.light === true && body.path === "reservas" && body.kind === "query";
             const previous = new Map(current.docs.map(doc => [doc.id, doc]));
             const changes = typeof snapshot.docChanges === 'function' ? snapshot.docChanges() : null;
             const changedIds = changes ? new Set(changes.map((change: any) => change.doc.id)) : null;
             const upserts: any[] = [];
-            current.docs = nextDocs.map((doc: any) => {
-              const old = previous.get(doc.id);
-              if (old && (changedIds ? !changedIds.has(doc.id) : isDeepStrictEqual(old.data, doc.data))) return old;
-              upserts.push(doc);
-              return doc;
-            });
+            if (changedIds && current.docs.length > 0 && typeof snapshot.exists !== "boolean") {
+              current.docs = snapshot.docs.map((d: any) => {
+                const old = previous.get(d.id);
+                if (old && !changedIds.has(d.id)) return old;
+                const sanitized = { id: d.id, data: sanitizeData(body.path, d.data(), isLightQuery) };
+                upserts.push(sanitized);
+                return sanitized;
+              });
+            } else {
+              const nextDocs = records(snapshot, body.path, isLightQuery);
+              current.docs = nextDocs.map((doc: any) => {
+                const old = previous.get(doc.id);
+                if (old && (changedIds ? !changedIds.has(doc.id) : isDeepStrictEqual(old.data, doc.data))) return old;
+                upserts.push(doc);
+                return doc;
+              });
+            }
             const ids = new Set(current.docs.map(doc => doc.id));
             const baseVersion = current.version;
             current.version = `${epoch}:${++sequence}`;
-            current.docsByteSize = Buffer.byteLength(JSON.stringify(current.docs));
+            current.docsByteSize = null;
             current.cachedListenBuffer = undefined;
             if (baseVersion && body.light === true) {
               const removedIds = [...previous.keys()].filter(id => !ids.has(id));
@@ -684,7 +751,7 @@ export function registerDataApi(
           }
           const delta = { baseVersion: body.version, upserts: projectUserDocsForCaller([...upserts.values()], body.path, user), removedIds: [...removed],
             orderedIds: view.docs.map(doc => doc.id) };
-          if (Buffer.byteLength(JSON.stringify(delta)) < view.docsByteSize)
+          if (Buffer.byteLength(JSON.stringify(delta)) < getDocsByteSize(view))
             return { view, isSlice: false, message: { version: view.version, delta } };
         }
       }

@@ -13,6 +13,7 @@ import { formatSantiagoCutoff, isPurgeableScheduleSlot, guardedSlotCleanup } fro
 import { fetchDispatchReservations, fetchOldSlotPage } from './server/firestoreQueries';
 import { buildConfirmedRating, reservationEndDate } from './server/ratingValidation';
 import { AppSessions, requireReservationWriter } from './server/appSession';
+import { LiveAccountStore, accountDocId } from './server/liveAccountStore';
 import { migrateAccountPassword } from './server/accountPasswordMigration';
 import { SharedServerDocument } from './server/sharedDocument';
 import { GmailConnection } from './server/gmailConnection';
@@ -100,13 +101,26 @@ const gmailConnection = new GmailConnection({
   }
 });
 
-const appSessions = new AppSessions(async username => {
-  const db = getServerDb();
-  if (!db) throw new Error('Firestore no disponible.');
-  const id = encodeURIComponent(username.trim().toLowerCase()).replace(/\./g, '_');
-  const snapshot = await getDocFromServer(doc(db, 'usuarios_sistema', id));
-  return snapshot.exists() ? snapshot.data() as UserAccount : null;
-}, process.env.AUTH_SESSION_SECRET || ((process.env.GMAIL_TOKEN_ENCRYPTION_KEY || process.env.GMAIL_OAUTH_CLIENT_SECRET)
+const liveAccountStore = new LiveAccountStore(
+  () => (serverDbEnabled ? getServerDb() as any : null),
+  {
+    fallbackReadAccount: async (username) => {
+      const db = getServerDb();
+      if (!db) throw new Error('Firestore no disponible.');
+      const snapshot = await getDocFromServer(doc(db, 'usuarios_sistema', accountDocId(username)));
+      return snapshot.exists() ? snapshot.data() as UserAccount : null;
+    },
+    fallbackListDirectory: async () => {
+      const snapshot = await getServerDatabase().collection('usuarios_sistema')
+        .select('username', 'name', 'initials', 'avatarColor').get();
+      return snapshot.docs.map(d => d.data() as UserAccount);
+    },
+  },
+);
+
+const appSessions = new AppSessions(
+  username => liveAccountStore.readAccount(username),
+  process.env.AUTH_SESSION_SECRET || ((process.env.GMAIL_TOKEN_ENCRYPTION_KEY || process.env.GMAIL_OAUTH_CLIENT_SECRET)
   ? crypto.createHash('sha256').update(`app-session:${process.env.GMAIL_TOKEN_ENCRYPTION_KEY || process.env.GMAIL_OAUTH_CLIENT_SECRET}`).digest('hex')
   : undefined),
 async token => {
@@ -848,11 +862,8 @@ async function startServer() {
       const username = matches.values().next().value;
       return matches.size === 1 && typeof username === 'string' ? username : null;
     };
-    appSessions.register(app, async () => {
-      const snapshot = await getServerDatabase().collection('usuarios_sistema')
-        .select('username', 'name', 'initials', 'avatarColor').get();
-      return snapshot.docs.map(doc => doc.data() as UserAccount);
-    }, findGoogleUsername);
+    liveAccountStore.start();
+    appSessions.register(app, () => liveAccountStore.listDirectory(), findGoogleUsername);
     if (emergencyGoogle) registerGoogleEmergencyLogin(app, emergencyGoogle, appSessions, findGoogleUsername);
     stopDataApi = registerDataApi(app, getServerDatabase(), appSessions, securityAudit);
     registerReservationApi(app, getServerDatabase(), appSessions, securityAudit);
@@ -1219,6 +1230,7 @@ async function startServer() {
     if (slotCleanupInterval) clearInterval(slotCleanupInterval);
     clearInterval(rateLimitCleanup);
     stopDataApi?.();
+    liveAccountStore.close();
     dispatchConfiguration?.close();
     importantConfiguration?.close();
     importantState?.close();

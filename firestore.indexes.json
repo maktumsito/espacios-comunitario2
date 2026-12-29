@@ -20,6 +20,14 @@
       "collectionGroup": "reservas",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "fecha", "order": "ASCENDING" },
+        { "fieldPath": "importante", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "reservas",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "serieRecurrente", "order": "ASCENDING" },
         { "fieldPath": "fecha", "order": "ASCENDING" }
       ]
@@ -33,20 +41,92 @@
       ]
     },
     {
+      "collectionGroup": "bloqueos_espacios",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "activo", "order": "ASCENDING" },
+        { "fieldPath": "fechaFin", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "calificaciones_espacios",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "reservationId", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "reservas",
+      "fieldPath": "cartaCompromisoAdjunta",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "reservas",
+      "fieldPath": "descripcion",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "reservas",
+      "fieldPath": "comentarios",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "reservas",
+      "fieldPath": "equipamientoSolicitado",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "reservas",
+      "fieldPath": "montaje",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "reservas",
+      "fieldPath": "checkInRegistro",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "partes",
+      "fieldPath": "payload",
+      "indexes": []
     },
     {
       "collectionGroup": "audit_logs",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "timestamp", "order": "DESCENDING" }
-      ]
+      "fieldPath": "previousState",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "fieldPath": "newState",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "fieldPath": "confirmedIds",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "fieldPath": "operationParts",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "fieldPath": "description",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "fieldPath": "fingerprint",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "schedule_slots",
+      "fieldPath": "bookings",
+      "indexes": []
     }
-  ],
-  "fieldOverrides": []
+  ]
 }
