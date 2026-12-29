@@ -738,6 +738,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     isHolidayAuthorized,
     generatedDates,
     singleDateHolidayInfo,
+    singleDateHalfDayInfo,
     excludeReservationIds: seriesExcludeReservationIds,
     excludeSeriesId
   } = useReservationSeriesState({
@@ -1341,6 +1342,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     isFormSubmitDisabled,
     disabledSubmitReason,
     hasStep1Conflict,
+    halfDayBlockedSlot,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,
     potentialDuplicates,
@@ -1632,6 +1634,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       );
       const needsHolidayKey =
         (bookingMode === 'single' && Boolean(singleDateHolidayInfo) && !isHolidayAuthorized) ||
+        (Boolean(halfDayBlockedSlot) && !isHolidayAuthorized) ||
         (bookingMode === 'specific' && specificHolidayAnalysis.omittedHolidays.length > 0 && !isHolidayAuthorized) ||
         (bookingMode === 'pattern' && includeHolidaysInSeries && patternHolidayAnalysis.omittedHolidays.length > 0 && !isHolidayAuthorized);
 
@@ -2128,7 +2131,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               {loanScheduleCheck.requiresAuthorization && <label className="block">Clave de autorización de horario extendido
                 <input type="password" value={extendedAuthKey} onChange={e => setExtendedAuthKey(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-[var(--border-control)] bg-white p-2" />
               </label>}
-              {singleDateHolidayInfo && <label className="block">Clave de autorización de feriado
+              {(singleDateHolidayInfo || halfDayBlockedSlot) && <label className="block">Clave de autorización {singleDateHolidayInfo ? 'de feriado' : 'de media jornada (13:30)'} (CCD)
                 <input type="password" value={holidayOverrideKey} onChange={e => setHolidayOverrideKey(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-[var(--border-control)] bg-white p-2" />
               </label>}
             </div>
@@ -2150,6 +2153,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             affectedReservations={affectedReservations}
             isEditingSingleOccurrence={isEditingSingleOccurrence}
             singleDateHolidayInfo={singleDateHolidayInfo}
+            singleDateHalfDayInfo={singleDateHalfDayInfo}
+            halfDayBlockedSlot={halfDayBlockedSlot}
             handlePrimaryDateChange={handlePrimaryDateChange}
             timeValidation={timeValidation}
             conflicts={conflicts}

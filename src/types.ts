@@ -55,6 +55,8 @@ export interface Reservation {
   equipamientoSolicitado?: ReservationEquipmentRequest[];
   terminaDiaSiguiente?: boolean;
   horarioExtendidoAutorizado?: boolean;
+  feriadoAutorizado?: boolean;
+  mediaJornadaAutorizada?: boolean;
   claveAutorizacion?: string;
   claveAutorizacionFeriado?: string;
   autorizadoPor?: string;
@@ -204,6 +206,7 @@ export type AuditActionType =
   | 'TOGGLE_REALIZADA'
   | 'BULK_IMPORT'
   | 'DELETE_ALL_HOLIDAYS'
+  | 'DELETE_HALF_DAY_RESERVATIONS'
   | 'REQUEST_DELETE'
   | 'AUTHORIZE_DELETE'
   | 'REJECT_DELETE_REQUEST'
@@ -335,6 +338,15 @@ export interface SpaceBlock {
   diasSemana?: number[];
   fechaFinRecurrencia?: string;
   serieBloqueoId?: string;
+}
+
+export interface ManualHalfDayEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  cutoffTime?: string; // default '13:30'
+  createdAt?: string;
+  createdBy?: string;
 }
 
 export interface ApplicantSummary {

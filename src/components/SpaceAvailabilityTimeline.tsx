@@ -1,11 +1,12 @@
 import { formatDisplayTitle } from '../utils/reservationVisuals';
-import React, { useMemo } from 'react';
-import { Clock, CheckCircle2, AlertTriangle, Sparkles, Hammer } from 'lucide-react';
+import React, { useMemo, useSyncExternalStore } from 'react';
+import { Clock, CheckCircle2, AlertTriangle, Sparkles, Hammer, Lock } from 'lucide-react';
 import { Reservation, SpaceBlock } from '../types';
 import { normalizeSpaceName } from '../data/spacesData';
 import { checkSingleConflict, doSpacesConflict, findMaintenanceBlockConflicts, formatMinutesToTime, getTimeIntervalsForReservation, isReservationActiveForAvailability, timeToMinutes } from '../utils/conflictDetector';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { getPrevDayIsoString } from '../utils/reservationIndex';
+import { getChileanHalfDayInfo, getManualHalfDaysVersion, isScheduleAfterHalfDayCutoff, subscribeManualHalfDays } from '../utils/holidayUtils';
 
 interface SpaceAvailabilityTimelineProps {
   space: string;
@@ -54,6 +55,9 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
   const OP_START_MIN = 8 * 60; // 08:00 = 480
   const OP_END_MIN = 22 * 60 + 30; // 22:30 = 1350
   const TOTAL_MIN = OP_END_MIN - OP_START_MIN; // 870 minutes
+  const manualHalfDaysVersion = useSyncExternalStore(subscribeManualHalfDays, getManualHalfDaysVersion, getManualHalfDaysVersion);
+  const halfDayInfo = useMemo(() => (date ? getChileanHalfDayInfo(date) : null), [date, manualHalfDaysVersion]);
+  const effectiveOpEndMin = halfDayInfo ? Math.min(OP_END_MIN, halfDayInfo.cutoffMinutes) : OP_END_MIN;
 
   // Find all reservations and active blocks for this specific space and date
   const dayReservations = useMemo<OccupiedSlot[]>(() => {
@@ -130,8 +134,8 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
     let pointer = REGULAR_START_MIN;
 
     for (const occ of dayReservations) {
-      const occClampedStart = Math.max(OP_START_MIN, Math.min(OP_END_MIN, occ.startMin));
-      const occClampedEnd = Math.max(OP_START_MIN, Math.min(OP_END_MIN, occ.endMin));
+      const occClampedStart = Math.max(OP_START_MIN, Math.min(effectiveOpEndMin, occ.startMin));
+      const occClampedEnd = Math.max(OP_START_MIN, Math.min(effectiveOpEndMin, occ.endMin));
 
       if (occClampedStart > pointer) {
         const duration = occClampedStart - pointer;
@@ -148,21 +152,21 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
       pointer = Math.max(pointer, occClampedEnd);
     }
 
-    if (pointer < OP_END_MIN) {
-      const duration = OP_END_MIN - pointer;
+    if (pointer < effectiveOpEndMin) {
+      const duration = effectiveOpEndMin - pointer;
       if (duration >= 30) {
         slots.push({
           startMin: pointer,
-          endMin: OP_END_MIN,
+          endMin: effectiveOpEndMin,
           horaInicio: formatMinutesToTime(pointer),
-          horaFin: formatMinutesToTime(OP_END_MIN),
+          horaFin: formatMinutesToTime(effectiveOpEndMin),
           durationMin: duration
         });
       }
     }
 
     return slots;
-  }, [dayReservations, OP_START_MIN, OP_END_MIN]);
+  }, [dayReservations, OP_START_MIN, effectiveOpEndMin]);
 
   // Hour tick marks for the timeline header
   const hourTicks = useMemo(() => {
@@ -192,6 +196,11 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
 
   // Check if time range is fundamentally invalid (start >= end without overnight flag)
   const isInvalidTimeRange = !terminaDiaSiguiente && selEndMin <= selStartMin;
+  const isAfterHalfDayCutoff = Boolean(
+    halfDayInfo &&
+    !isInvalidTimeRange &&
+    isScheduleAfterHalfDayCutoff(currentStartTime, currentEndTime, terminaDiaSiguiente, halfDayInfo.cutoffMinutes),
+  );
 
   if (!space || !date) {
     return null;
@@ -209,6 +218,8 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
             className={`w-2.5 h-2.5 rounded-full shrink-0 ${
               isInvalidTimeRange || activeConflict
                 ? 'bg-rose-500 ring-4 ring-rose-200 animate-pulse'
+                : isAfterHalfDayCutoff
+                ? 'bg-amber-500 ring-4 ring-amber-100'
                 : 'bg-emerald-500 ring-4 ring-emerald-100'
             }`}
           />
@@ -238,6 +249,11 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
                 ? `Espacio en Mantención (${activeConflict.horaInicio} - ${activeConflict.horaFin}): ${formatDisplayTitle(activeConflict.descripcion)}`
                 : `Topamiento con "${formatDisplayTitle(activeConflict.tipoActividad)}" (${activeConflict.horaInicio} - ${activeConflict.horaFin})`}
             </span>
+          </div>
+        ) : isAfterHalfDayCutoff && halfDayInfo ? (
+          <div className="flex items-center space-x-1 text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-md border border-amber-300">
+            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>Media jornada: bloqueado desde las {halfDayInfo.cutoffTime} (requiere clave CCD)</span>
           </div>
         ) : (
           <div className="flex items-center space-x-1 text-[11px] font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full border border-emerald-300">
@@ -292,6 +308,20 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
             );
           })}
 
+          {/* Half-Day Blocked Afternoon Region (13:30 - 22:30) */}
+          {halfDayInfo && halfDayInfo.cutoffMinutes < OP_END_MIN && (
+            <div
+              style={getIntervalStyle(halfDayInfo.cutoffMinutes, OP_END_MIN)}
+              title={`Media jornada (${halfDayInfo.name}): horario bloqueado desde las ${halfDayInfo.cutoffTime}`}
+              className="absolute top-0 bottom-0 z-[6] pointer-events-none border-l-2 border-amber-600 bg-[repeating-linear-gradient(-45deg,rgba(245,158,11,0.18)_0px,rgba(245,158,11,0.18)_5px,rgba(254,243,199,0.55)_5px,rgba(254,243,199,0.55)_10px)] flex items-center justify-center px-1.5 overflow-hidden"
+            >
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums font-bold text-amber-950 bg-amber-50/90 border border-amber-300 rounded px-1.5 py-0.5 truncate">
+                <Lock className="w-2.5 h-2.5 text-amber-700 shrink-0" aria-hidden="true" />
+                <span>Bloqueado {halfDayInfo.cutoffTime}+</span>
+              </span>
+            </div>
+          )}
+
           {/* Occupied Segments (Red/Rose for reservations, Amber/Striped for maintenance) */}
           {dayReservations.map((occ) => {
             const style = getIntervalStyle(occ.startMin, occ.endMin);
@@ -300,7 +330,7 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
                 key={occ.id}
                 style={style}
                 title={`${occ.horaInicio} - ${occ.horaFin} | ${formatDisplayTitle(occ.tipoActividad)}: ${formatDisplayTitle(occ.descripcion)} (Resp: ${formatDisplayTitle(occ.responsable)})`}
-                className={`absolute top-0 bottom-0 text-white flex items-center justify-center overflow-hidden px-1 transition cursor-pointer border-r group ${
+                className={`absolute top-0 bottom-0 z-10 text-white flex items-center justify-center overflow-hidden px-1 transition cursor-pointer border-r group ${
                   occ.isBlock
                     ? 'bg-amber-500/90 hover:bg-amber-600 border-amber-600'
                     : 'bg-rose-500/85 hover:bg-rose-600 border-rose-600/40'
@@ -350,6 +380,12 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
             <span className="w-2.5 h-2.5 rounded-sm bg-blue-600/60 border border-blue-600" />
             <span>Selección</span>
           </div>
+          {halfDayInfo && (
+            <div className="flex items-center space-x-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-300 border border-amber-600" />
+              <span>Media jornada ({halfDayInfo.cutoffTime}+)</span>
+            </div>
+          )}
         </div>
 
         {/* Free Slot Chips */}

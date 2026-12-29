@@ -54,6 +54,8 @@ interface ReservationStep2DateTimeProps {
   affectedReservations: Reservation[];
   isEditingSingleOccurrence: boolean;
   singleDateHolidayInfo: { name: string; isIrrenunciable?: boolean } | null;
+  singleDateHalfDayInfo?: { name: string; cutoffTime: string; source: 'official' | 'manual'; legalReference?: string } | null;
+  halfDayBlockedSlot?: { fecha: string; halfDay: { name: string; cutoffTime: string; source: 'official' | 'manual'; legalReference?: string } } | null;
   handlePrimaryDateChange: (date: string) => void;
   timeValidation: { isValid: boolean; error?: string };
   // Conflicts & Quick Suggestions
@@ -159,6 +161,8 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   affectedReservations,
   isEditingSingleOccurrence,
   singleDateHolidayInfo,
+  singleDateHalfDayInfo = null,
+  halfDayBlockedSlot = null,
   handlePrimaryDateChange,
   timeValidation,
   conflicts,
@@ -407,6 +411,12 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                 <span>Feriado: {singleDateHolidayInfo.name}</span>
               </span>
             )}
+            {!singleDateHolidayInfo && singleDateHalfDayInfo && (
+              <span className="text-[11px] font-semibold text-amber-800 flex items-center gap-1 tabular-nums">
+                <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Media jornada · cierre {singleDateHalfDayInfo.cutoffTime}</span>
+              </span>
+            )}
           </label>
           <CalendarDateInput
             id="input-reserva-fecha"
@@ -420,6 +430,8 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                 ? 'bg-slate-100 text-slate-700 cursor-not-allowed border border-[var(--border-control)] font-bold'
                 : singleDateHolidayInfo
                 ? 'bg-white border-rose-500 ring-1 ring-rose-500 focus:ring-rose-500 text-slate-900'
+                : singleDateHalfDayInfo
+                ? 'bg-white border-amber-500 ring-1 ring-amber-400 focus:ring-amber-500 text-slate-900'
                 : 'bg-white border-[var(--border-control)] focus:ring-blue-600 text-slate-900'
             }`}
           />
@@ -811,6 +823,68 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* HALF-DAY (MEDIA JORNADA 13:30) BANNER & CCD AUTHORIZATION */}
+      {!singleDateHolidayInfo && (singleDateHalfDayInfo || halfDayBlockedSlot) && (
+        <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-100 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded-lg mt-0.5 shrink-0">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div className="flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <h4 className="text-xs font-bold text-amber-950 dark:text-amber-100">
+                  Media Jornada: {(halfDayBlockedSlot?.halfDay || singleDateHalfDayInfo)?.name}
+                </h4>
+                <span className="text-xs text-amber-700 dark:text-amber-300 tabular-nums">
+                  · Bloqueado desde las {(halfDayBlockedSlot?.halfDay || singleDateHalfDayInfo)?.cutoffTime || '13:30'}
+                </span>
+              </div>
+              <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                {halfDayBlockedSlot ? (
+                  <>
+                    El día <strong>{formatDateDDMMYYYY(halfDayBlockedSlot.fecha)}</strong> opera con media jornada hasta las <strong className="tabular-nums">{halfDayBlockedSlot.halfDay.cutoffTime}</strong>. Todo horario posterior está bloqueado por defecto; ajusta la hora de término a las <strong className="tabular-nums">13:30</strong> o ingresa la clave especial <strong>CCD</strong> para autorizar esta excepción.
+                  </>
+                ) : (
+                  <>
+                    Esta fecha opera con media jornada ({singleDateHalfDayInfo?.legalReference || 'organismos públicos de Chile'}). Puedes agendar normalmente hasta las <strong className="tabular-nums">{singleDateHalfDayInfo?.cutoffTime || '13:30'}</strong>; los horarios posteriores requieren clave especial <strong>CCD</strong>.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {halfDayBlockedSlot && (
+            <div className="pt-2.5 border-t border-amber-200/90 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-950 dark:text-amber-100">
+                <KeyRound className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+                <span>Clave de Autorización Especial (CCD):</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="input-reserva-clave-ccd"
+                  type="password"
+                  placeholder="Ingresa clave CCD"
+                  value={holidayOverrideKey}
+                  onChange={(e) => setHolidayOverrideKey(e.target.value)}
+                  aria-describedby="halfday-feedback-status"
+                  className="min-h-11 px-3 py-1.5 bg-white dark:bg-slate-900 border border-[var(--border-control)] rounded-lg text-xs font-mono font-bold tracking-wider text-slate-900 dark:text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 w-44"
+                />
+                {isHolidayAuthorized ? (
+                  <span id="halfday-feedback-status" className="flex items-center gap-1 text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Autorizado (CCD)</span>
+                  </span>
+                ) : (
+                  <span id="halfday-feedback-status" className="text-xs text-amber-800 dark:text-amber-300 font-medium">
+                    Clave requerida para pasar las 13:30
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

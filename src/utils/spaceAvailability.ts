@@ -2,7 +2,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { DistributionSnapshot, Reservation, SpaceBlock, SpaceInfo } from '../types';
 import { doSpacesConflict, findMaintenanceBlockConflicts, formatMinutesToTime, getConstituentSpaces, getTimeIntervalsForReservation, isReservationActiveForAvailability, normalizeSpace } from './conflictDetector';
 import { REGULAR_LOAN_END_MINUTES, REGULAR_LOAN_START_MINUTES } from './validationUtils';
-import { isChileanHoliday } from './holidayUtils';
+import { getChileanHalfDayInfo, isChileanHoliday } from './holidayUtils';
 
 const enabledSpacesCache = new WeakMap<readonly SpaceInfo[], SpaceInfo[]>();
 const disabledNamesCache = new WeakMap<readonly SpaceInfo[], Set<string>>();
@@ -48,6 +48,8 @@ export interface RoomDayAvailabilitySummary {
   totalMinutes: number;
   occupancyPct: number;
   isHoliday: boolean;
+  isHalfDay?: boolean;
+  halfDayCutoffTime?: string;
   isFullyBlocked: boolean;
 }
 
@@ -76,7 +78,9 @@ export function computeRoomDayFreeSlots(
   options?: { dayStartMin?: number; dayEndMin?: number; minSlotMinutes?: number; ignoreHoliday?: boolean }
 ): RoomDayAvailabilitySummary {
   const dayStart = options?.dayStartMin ?? REGULAR_LOAN_START_MINUTES;
-  const dayEnd = options?.dayEndMin ?? REGULAR_LOAN_END_MINUTES;
+  const halfDayInfo = !options?.ignoreHoliday ? getChileanHalfDayInfo(dateStr) : null;
+  const rawDayEnd = options?.dayEndMin ?? REGULAR_LOAN_END_MINUTES;
+  const dayEnd = halfDayInfo ? Math.min(rawDayEnd, halfDayInfo.cutoffMinutes) : rawDayEnd;
   const minSlotMinutes = options?.minSlotMinutes ?? 30;
   const totalMinutes = Math.max(1, dayEnd - dayStart);
   const isHoliday = !options?.ignoreHoliday && isChileanHoliday(dateStr);
@@ -171,6 +175,8 @@ export function computeRoomDayFreeSlots(
     totalMinutes,
     occupancyPct,
     isHoliday: false,
+    isHalfDay: Boolean(halfDayInfo),
+    halfDayCutoffTime: halfDayInfo?.cutoffTime,
     isFullyBlocked,
   };
 }
@@ -187,7 +193,9 @@ export function computeAllRoomsDaySummary(
   options?: { dayStartMin?: number; dayEndMin?: number; minSlotMinutes?: number; ignoreHoliday?: boolean }
 ): Map<string, RoomDayAvailabilitySummary> {
   const dayStart = options?.dayStartMin ?? REGULAR_LOAN_START_MINUTES;
-  const dayEnd = options?.dayEndMin ?? REGULAR_LOAN_END_MINUTES;
+  const halfDayInfo = !options?.ignoreHoliday ? getChileanHalfDayInfo(dateStr) : null;
+  const rawDayEnd = options?.dayEndMin ?? REGULAR_LOAN_END_MINUTES;
+  const dayEnd = halfDayInfo ? Math.min(rawDayEnd, halfDayInfo.cutoffMinutes) : rawDayEnd;
   const minSlotMinutes = options?.minSlotMinutes ?? 30;
   const totalMinutes = Math.max(1, dayEnd - dayStart);
   const isHoliday = !options?.ignoreHoliday && isChileanHoliday(dateStr);
@@ -324,6 +332,8 @@ export function computeAllRoomsDaySummary(
       totalMinutes,
       occupancyPct,
       isHoliday: false,
+      isHalfDay: Boolean(halfDayInfo),
+      halfDayCutoffTime: halfDayInfo?.cutoffTime,
       isFullyBlocked,
     });
   }
@@ -373,6 +383,15 @@ export function getRoomLiveStatus(
       label: firstSlot ? `Próximo tramo libre ${firstSlot.startTime}–${firstSlot.endTime}` : 'Sin disponibilidad regular hoy',
       untilTime: firstSlot?.endTime,
       nextFreeSlot: firstSlot,
+    };
+  }
+
+  const halfDayInfo = getChileanHalfDayInfo(dateStr);
+  if (halfDayInfo && nowMinutes >= halfDayInfo.cutoffMinutes) {
+    return {
+      status: 'closed',
+      shortLabel: 'Media jornada',
+      label: `Cerrado por media jornada desde las ${halfDayInfo.cutoffTime}`,
     };
   }
 
@@ -429,7 +448,8 @@ export function getDailySpaceAvailability({ fecha, spaces, reservations, blocks 
   if (isChileanHoliday(fecha)) return enabledSpaces.map(space => ({ space, slots: [] }));
 
   const dayStart = REGULAR_LOAN_START_MINUTES;
-  const dayEnd = REGULAR_LOAN_END_MINUTES;
+  const halfDayInfo = getChileanHalfDayInfo(fecha);
+  const dayEnd = halfDayInfo ? Math.min(REGULAR_LOAN_END_MINUTES, halfDayInfo.cutoffMinutes) : REGULAR_LOAN_END_MINUTES;
   const deletedIds = new Set<string>(); // The snapshot includes server records only.
   const dayReservations = reservations
     .filter(row => isReservationActiveForAvailability(row, deletedIds))

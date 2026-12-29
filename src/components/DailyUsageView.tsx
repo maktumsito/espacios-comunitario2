@@ -11,7 +11,7 @@ import { DailyHoverPreview, type DailyHoverPreviewHandle, type HoveredCardInfo }
 import { DailyTimelineColumn, type BookingGeometry, type BookingInterval, type DragTargetInfo } from './daily/DailyTimelineColumn';
 import { showToast } from '../services/toastNotificationService';
 import { isRecurringSeriesReservation } from '../utils/recurringEdits';
-import React, { useState, useMemo, useEffect, useRef, Suspense, useCallback, useDeferredValue } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Suspense, useCallback, useDeferredValue, useSyncExternalStore } from 'react';
 import { Reservation, SpaceInfo, FilterState, SpaceBlock } from '../types';
 import { SPACES_LIST, normalizeSpaceName } from '../data/spacesData';
 import {
@@ -20,9 +20,10 @@ import {
   hasEnabledSpace,
 } from '../utils/spaceAvailability';
 import { timeToMinutes, getConflictReservationIds, doSpacesConflict, getConstituentSpaces, normalizeSpace, isReservationActiveForAvailability, getTimeIntervalsForReservation, findMaintenanceBlockConflicts } from '../utils/conflictDetector';
-import { getChileanHolidayInfo } from '../utils/holidayUtils';
+import { getChileanHolidayInfo, getChileanHalfDayInfo, getManualHalfDaysVersion, subscribeManualHalfDays } from '../utils/holidayUtils';
 import {
   Calendar as CalendarIcon,
+  Clock,
   Printer,
   Plus,
   Search,
@@ -243,7 +244,9 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
   const deferredDateStr = useDeferredValue(dateStr);
   const isToday = isSameDay(selectedDate, new Date());
+  const manualHalfDaysVersion = useSyncExternalStore(subscribeManualHalfDays, getManualHalfDaysVersion, getManualHalfDaysVersion);
   const holidayInfo = useMemo(() => getChileanHolidayInfo(dateStr), [dateStr]);
+  const halfDayInfo = useMemo(() => getChileanHalfDayInfo(dateStr), [dateStr, manualHalfDaysVersion]);
 
   // High-performance pre-indexed date map: O(1) day retrieval (reusing parent index when supplied)
   const localReservationIndex = useReservationDateIndex(suppliedDateIndex ? EMPTY_RESERVATIONS : reservations);
@@ -290,6 +293,13 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
   const TOTAL_HOURS = END_HOUR - START_HOUR;
   const TOTAL_MINUTES = TOTAL_HOURS * 60;
   const TOTAL_HEIGHT = TOTAL_HOURS * HOUR_HEIGHT;
+  const halfDayCutoffTop = useMemo(() => {
+    if (!halfDayInfo) return null;
+    if (halfDayInfo.cutoffMinutes < START_MINUTES || halfDayInfo.cutoffMinutes > END_HOUR * 60) {
+      return null;
+    }
+    return ((halfDayInfo.cutoffMinutes - START_MINUTES) / 60) * HOUR_HEIGHT;
+  }, [halfDayInfo, START_MINUTES, END_HOUR, HOUR_HEIGHT]);
 
   // Calculate important reservations across [selectedDate .. selectedDate + 3] in O(4 days) via date index
   const upcomingImportant3Days = useMemo(() => {
@@ -1229,6 +1239,35 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
         </div>
       )}
 
+      {/* Top Banner if Today is a Chilean Public-Sector Half-Day */}
+      {halfDayInfo && (
+        <div
+          data-testid="daily-half-day-banner"
+          className="bg-amber-50/90 border border-amber-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="font-bold text-amber-950 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>MEDIA JORNADA: {halfDayInfo.name}</span>
+                <span className="text-[11px] font-mono tabular-nums font-semibold text-amber-800">
+                  · Bloqueado desde las {halfDayInfo.cutoffTime}
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-900/90 mt-0.5">
+                {halfDayInfo.source === 'manual'
+                  ? 'Fecha de media jornada configurada manualmente.'
+                  : `${halfDayInfo.legalReference}.`}{' '}
+                El horario desde las <span className="font-mono tabular-nums font-semibold">{halfDayInfo.cutoffTime}</span> permanece bloqueado; solo se permiten reservas excepcionales con clave especial CCD.
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-mono tabular-nums font-semibold text-amber-900 bg-white px-2.5 py-1 rounded-lg border border-amber-200 shrink-0">
+            Cierre {halfDayInfo.cutoffTime}
+          </span>
+        </div>
+      )}
+
       {/* 1. UNIFIED SCHEDULE CARD: INTEGRATED SUB-HEADER + TIMETABLE GRID */}
       <div className="soft-card">
       <section aria-label="Comparar espacios" className="agenda-controls relative z-30 border-b border-slate-200 bg-slate-50/75 rounded-t-xl px-2.5 py-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -1318,6 +1357,16 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1">
               <span>🇨🇱</span>
               <span>Feriado</span>
+            </span>
+          )}
+
+          {halfDayInfo && (
+            <span
+              className="text-[11px] font-semibold text-amber-900 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200"
+              title={`Media jornada (${halfDayInfo.name}) · Bloqueado desde las ${halfDayInfo.cutoffTime}`}
+            >
+              <Clock className="w-3 h-3 text-amber-700 shrink-0" aria-hidden="true" />
+              <span className="font-mono tabular-nums">Media jornada · {halfDayInfo.cutoffTime}</span>
             </span>
           )}
 
@@ -1758,6 +1807,17 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                     {currentTimeFormatted}
                   </div>
                 )}
+
+                {/* AMBER TAG FOR HALF-DAY CUTOFF (13:30) */}
+                {halfDayInfo && halfDayCutoffTop !== null && (
+                  <div
+                    style={{ top: `${halfDayCutoffTop - 10}px` }}
+                    title={`Bloqueo por media jornada desde las ${halfDayInfo.cutoffTime}`}
+                    className="absolute left-1 right-1 z-30 bg-amber-600 text-white text-[10px] font-mono tabular-nums font-bold px-1 py-0.5 rounded text-center leading-none shadow-2xs"
+                  >
+                    {halfDayInfo.cutoffTime}
+                  </div>
+                )}
               </div>
 
               {/* 2. SPACE COLUMNS & GRID BACKGROUND */}
@@ -1772,6 +1832,28 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                     />
                   ))}
                 </div>
+
+                {/* HALF-DAY BLOCKED AFTERNOON OVERLAY (FROM 13:30 ONWARDS) */}
+                {halfDayInfo && halfDayCutoffTop !== null && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      style={{ top: `${halfDayCutoffTop}px`, bottom: 0 }}
+                      className="absolute left-0 right-0 pointer-events-none z-[5] bg-[repeating-linear-gradient(-45deg,rgba(245,158,11,0.09)_0px,rgba(245,158,11,0.09)_6px,rgba(254,243,199,0.22)_6px,rgba(254,243,199,0.22)_12px)]"
+                    />
+                    <div
+                      data-testid="daily-half-day-cutoff-line"
+                      style={{ top: `${halfDayCutoffTop}px` }}
+                      className="absolute left-0 right-0 border-t-2 border-dashed border-amber-600 z-20 pointer-events-none"
+                    >
+                      <div className="inline-flex items-center gap-1.5 ml-2 -translate-y-1/2 bg-amber-100 text-amber-950 border border-amber-300 rounded px-2 py-0.5 text-[10.5px] font-semibold shadow-2xs">
+                        <Clock className="w-3 h-3 text-amber-700 shrink-0" aria-hidden="true" />
+                        <span className="font-mono tabular-nums font-bold">{halfDayInfo.cutoffTime}</span>
+                        <span>· Horario bloqueado por media jornada ({halfDayInfo.name})</span>
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 {/* CURRENT TIME RED HORIZONTAL LINE ACROSS ALL COLUMNS */}
                 {isToday && currentTimeTop !== null && (

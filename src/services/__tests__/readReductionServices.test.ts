@@ -17,10 +17,10 @@ import { purgeAuditLogs } from '../auditLogService';
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); sdk.listen.mockReturnValue(sdk.stop); });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
 
-it('subscribes only to the three catalogue documents and releases the shared listener', () => {
+it('subscribes only to the catalogue documents and releases the shared listener', () => {
   const stop = subscribeToAdminConfig(vi.fn());
   expect(sdk.listen.mock.calls[0][0]).toMatchObject({ path: 'configuracion_sistema', constraints: [
-    { field: '__name__', op: 'in', value: ['espacios', 'tipos_prestamo', 'tipos_actividad'] },
+    { field: '__name__', op: 'in', value: ['espacios', 'tipos_prestamo', 'tipos_actividad', 'horarios_funcionamiento'] },
   ] });
   stop(); vi.advanceTimersByTime(1000); expect(sdk.stop).toHaveBeenCalledOnce();
 });

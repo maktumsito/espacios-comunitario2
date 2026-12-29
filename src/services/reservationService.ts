@@ -21,7 +21,11 @@ import { writeReservations, readPendingOperations, hasReservationMaterialChange,
 import { updateOperationJournal } from './reservationOperationJournal';
 export { getPendingOperations, readPendingOperations, hasReservationMaterialChange, hasReservationOccupancyChange, ReservationWriteError, ReservationVersionError } from './reservationWriter';
 import { INITIAL_RESERVATIONS } from '../data/initialData';
-import { isChileanHoliday } from '../utils/holidayUtils';
+import {
+  isChileanHoliday,
+  isReservationHalfDayCleanupTarget,
+  type ManualHalfDayConfig,
+} from '../utils/holidayUtils';
 import { normalizeSpaceName } from '../data/spacesData';
 import { addChileCalendarDays, getChileLocalDateString } from '../utils/dateUtils';
 import { generateSecureId } from '../utils/dataNormalization';
@@ -166,7 +170,7 @@ export function calculateReservationsHash(reservations: readonly Reservation[]):
       ? `${r.cartaCompromisoAdjunta.name || ''}:${r.cartaCompromisoAdjunta.uploadedAt || ''}:${r.cartaCompromisoAdjunta.storagePath || ''}`
       : '';
 
-    rows[i] = `${r.id || ''}|${r.version ?? 0}|${r.fecha || ''}|${r.horaInicio || ''}|${r.horaFin || ''}|${r.espacio || ''}|${r.tipoActividad || ''}|${r.tipoPrestamo || ''}|${r.responsable || ''}|${r.descripcion || ''}|${r.cantidadParticipantes || 0}|${r.importante || ''}|${r.realizada || ''}|${r.serieRecurrente || r.recurrenteId || ''}|${equipStr}|${r.comentarios || ''}|${r.estado || ''}|${r.terminaDiaSiguiente ? '1' : '0'}|${r.rut || ''}|${r.telefonoContacto || ''}|${r.emailContacto || ''}|${r.domicilio || ''}|${r.montaje ? `${r.montaje.tipo}:${r.montaje.instrucciones}` : ''}|${r.reemplazaReservaId || ''}|${r.reemplazadaPorReservaId || ''}|${r.motivoReemplazo || ''}|${r.horarioExtendidoAutorizado ? '1' : '0'}|${delReqStr}|${letterStr}|${r.updatedAt || ''}`;
+    rows[i] = `${r.id || ''}|${r.version ?? 0}|${r.fecha || ''}|${r.horaInicio || ''}|${r.horaFin || ''}|${r.espacio || ''}|${r.tipoActividad || ''}|${r.tipoPrestamo || ''}|${r.responsable || ''}|${r.descripcion || ''}|${r.cantidadParticipantes || 0}|${r.importante || ''}|${r.realizada || ''}|${r.serieRecurrente || r.recurrenteId || ''}|${equipStr}|${r.comentarios || ''}|${r.estado || ''}|${r.terminaDiaSiguiente ? '1' : '0'}|${r.rut || ''}|${r.telefonoContacto || ''}|${r.emailContacto || ''}|${r.domicilio || ''}|${r.montaje ? `${r.montaje.tipo}:${r.montaje.instrucciones}` : ''}|${r.reemplazaReservaId || ''}|${r.reemplazadaPorReservaId || ''}|${r.motivoReemplazo || ''}|${r.horarioExtendidoAutorizado ? '1' : '0'}|${r.feriadoAutorizado ? '1' : '0'}|${r.mediaJornadaAutorizada ? '1' : '0'}|${delReqStr}|${letterStr}|${r.updatedAt || ''}`;
   }
 
   return fastHashRowStream(rows);
@@ -1353,11 +1357,48 @@ export async function deleteAllHolidayReservations(): Promise<{
 }> {
   const current = getLocalCache();
   // Protect reservations that have explicit authorization (e.g. key CCD or extended schedule)
-  const toDelete = current.filter((r) => isChileanHoliday(r.fecha) && !r.claveAutorizacion && !r.claveAutorizacionFeriado && !r.horarioExtendidoAutorizado);
+  const toDelete = current.filter(
+    (r) =>
+      isChileanHoliday(r.fecha) &&
+      !r.feriadoAutorizado &&
+      !r.claveAutorizacion &&
+      !r.claveAutorizacionFeriado &&
+      !r.horarioExtendidoAutorizado
+  );
   const remaining = current.filter((r) => !toDelete.some(del => del.id === r.id));
 
   if (toDelete.length > 0) {
     await deleteReservationsBatch(toDelete.map(r => r.id),Object.fromEntries(toDelete.map(r=>[r.id,r.version||0])));
+  }
+
+  return {
+    deletedCount: toDelete.length,
+    deletedReservations: toDelete,
+    remainingReservations: remaining
+  };
+}
+
+/**
+ * Deletes active unauthorized reservations on Chilean/manual half-day dates that START at or after 13:30.
+ */
+export async function deleteHalfDayAfternoonReservations(
+  sourceReservations?: readonly Reservation[],
+  extraManual?: readonly ManualHalfDayConfig[]
+): Promise<{
+  deletedCount: number;
+  deletedReservations: Reservation[];
+  remainingReservations: Reservation[];
+}> {
+  const current = sourceReservations ? [...sourceReservations] : getLocalCache();
+  const toDelete = current.filter((r) => isReservationHalfDayCleanupTarget(r, extraManual));
+  const deleteIds = new Set(toDelete.map((r) => r.id));
+  const remaining = current.filter((r) => !deleteIds.has(r.id));
+
+  if (toDelete.length > 0) {
+    await deleteReservationsBatch(
+      toDelete.map((r) => r.id),
+      Object.fromEntries(toDelete.map((r) => [r.id, r.version || 0]))
+    );
   }
 
   return {

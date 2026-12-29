@@ -32,7 +32,11 @@ import {
 import { WEEKDAYS } from '../utils/dateUtils';
 import { CustomScheduleSlot, ConflictSavePayload } from '../types';
 import { AuthUser } from '../services/authService';
-import { filterOutChileanHolidays, verifyHolidayOverrideKey } from '../utils/holidayUtils';
+import {
+  filterOutChileanHolidays,
+  isReservationBlockedByHalfDay,
+  verifyHolidayOverrideKey,
+} from '../utils/holidayUtils';
 import { getSeriesEditStartDate } from '../utils/recurringEdits';
 import { getChileLocalDateString } from '../utils/dateUtils';
 import { scheduleSlotsForDate, scopedScheduleSlots, sameScheduleSlot, applyChangedSeriesFields, type ScheduleSlot } from '../utils/recurringSchedule';
@@ -530,6 +534,19 @@ export function useReservationSaveHandler({
       if (checkLoanScheduleLimit(slot.horaInicio,slot.horaFin,Boolean(slot.terminaDiaSiguiente)).requiresAuthorization && !isExtensionAuthorized && !alreadyAuthorized) {
         abortWithFeedback(`El horario del ${formatDateDDMMYYYY(slot.fecha)} requiere autorización de horario extendido.`); return;
       }
+      const halfDayBlock = isReservationBlockedByHalfDay(slot);
+      const alreadyHalfDayAuthorized = Boolean(
+        original &&
+        original.fecha === slot.fecha &&
+        original.mediaJornadaAutorizada &&
+        (sameScheduleSlot(original, slot) || sameAuthorizedHours)
+      );
+      if (halfDayBlock && !isHolidayAuthorized && !alreadyHalfDayAuthorized) {
+        abortWithFeedback(
+          `🚫 MEDIA JORNADA (BLOQUEO DESDE ${halfDayBlock.cutoffTime}): El día ${formatDateDDMMYYYY(slot.fecha)} es ${halfDayBlock.name}. Todo horario después de las ${halfDayBlock.cutoffTime} requiere la clave de autorización especial CCD.`
+        );
+        return;
+      }
     }
     const validationCandidates: Reservation[] = plannedSlots.map((slot,index)=>({...effectiveFormData,...slot,id:slot.sourceId || `PREVIEW_${index}`,estado:'activa'} as Reservation));
     const changedScheduleCandidates = validationCandidates.filter((candidate, index) => {
@@ -697,6 +714,15 @@ export function useReservationSaveHandler({
       horarioExtendidoAutorizado: loanScheduleCheck.requiresAuthorization
         ? true
         : Boolean(effectiveFormData.horarioExtendidoAutorizado),
+      mediaJornadaAutorizada: Boolean(
+        isReservationBlockedByHalfDay({
+          fecha: effectiveFormData.fecha || finalDates[0],
+          horaInicio: effectiveFormData.horaInicio,
+          horaFin: effectiveFormData.horaFin,
+          terminaDiaSiguiente: Boolean(effectiveFormData.terminaDiaSiguiente),
+        }) &&
+        (isHolidayAuthorized || (!isDuplicating && editingReservation?.mediaJornadaAutorizada))
+      ) || undefined,
       claveAutorizacionFeriado: isHolidayAuthorized ? holidayOverrideKey : effectiveFormData.claveAutorizacionFeriado,
       claveAutorizacion: loanScheduleCheck.requiresAuthorization
         ? 'ccd2026'
@@ -747,6 +773,7 @@ export function useReservationSaveHandler({
             realizada: finalReserva.realizada,
             terminaDiaSiguiente: finalReserva.terminaDiaSiguiente,
             horarioExtendidoAutorizado: finalReserva.horarioExtendidoAutorizado,
+            mediaJornadaAutorizada: finalReserva.mediaJornadaAutorizada,
             claveAutorizacion: finalReserva.claveAutorizacion,
             claveAutorizacionFeriado: finalReserva.claveAutorizacionFeriado,
             autorizadoPor: finalReserva.autorizadoPor,
@@ -766,6 +793,7 @@ export function useReservationSaveHandler({
 
           if (sameScheduleSlot(editingReservation, updatedReserva)) {
             updatedReserva.horarioExtendidoAutorizado = editingReservation.horarioExtendidoAutorizado;
+            updatedReserva.mediaJornadaAutorizada = editingReservation.mediaJornadaAutorizada;
             updatedReserva.claveAutorizacion = editingReservation.claveAutorizacion;
             updatedReserva.autorizadoPor = editingReservation.autorizadoPor;
           }
@@ -1038,6 +1066,7 @@ export function useReservationSaveHandler({
             }
             if (existing && sameScheduleSlot(existing,r)) {
               r.horarioExtendidoAutorizado = existing.horarioExtendidoAutorizado;
+              r.mediaJornadaAutorizada = existing.mediaJornadaAutorizada;
               r.claveAutorizacion = existing.claveAutorizacion;
               r.autorizadoPor = existing.autorizadoPor;
               r.claveAutorizacionFeriado = existing.claveAutorizacionFeriado;

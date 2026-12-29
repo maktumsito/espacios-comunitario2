@@ -13,7 +13,7 @@ import { useReservationDateIndex } from '../utils/reservationIndex';
 import type { AgendaReadState } from '../utils/agendaPeriod';
 import { VirtualCardGrid } from './common/VirtualCardGrid';
 import { EmptyState } from './common/EmptyState';
-import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback, useSyncExternalStore } from 'react';
 import { Reservation, SpaceInfo, SpaceBlock, SpaceRating } from '../types';
 import {
   AuthUser,
@@ -23,6 +23,7 @@ import {
 } from '../services/authService';
 import { normalizeSpaceName } from '../data/spacesData';
 import { formatDateYYYYMMDD, parseDateToNoon } from '../utils/dateUtils';
+import { getChileanHalfDayInfo, getManualHalfDaysVersion, subscribeManualHalfDays } from '../utils/holidayUtils';
 import { getFuzzyMatchIds } from '../utils/fuzzySearch';
 import { formatDisplayTitle, normalizeActivityType } from '../utils/reservationVisuals';
 import { canReplaceOccurrence } from '../utils/reservationReplacement';
@@ -160,6 +161,11 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
   const dayStripRef = useRef<HTMLDivElement>(null);
   const selectedDayIso = useMemo(() => formatDateYYYYMMDD(selectedDate), [selectedDate]);
   const deferredDayIso = useDeferredValue(selectedDayIso);
+  const manualHalfDaysVersion = useSyncExternalStore(subscribeManualHalfDays, getManualHalfDaysVersion, getManualHalfDaysVersion);
+  const selectedDayHalfDayInfo = useMemo(
+    () => getChileanHalfDayInfo(selectedDayIso),
+    [selectedDayIso, manualHalfDaysVersion],
+  );
 
   // Map of spaces for quick color and category lookup
   const spaceMap = useMemo(() => {
@@ -219,11 +225,12 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
         dayName: DAY_NAMES_SHORT[d.getDay()],
         isToday: todayIso === iso,
         isSelected: selectedDayIso === iso,
+        isHalfDay: Boolean(getChileanHalfDayInfo(iso)),
         count
       });
     }
     return items;
-  }, [selectedDate, selectedDayIso, allIndex]);
+  }, [selectedDate, selectedDayIso, allIndex, manualHalfDaysVersion]);
 
   // Center selected day in horizontal scrollbar immediately without queuing smooth scroll animations
   useEffect(() => {
@@ -799,13 +806,15 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
                 className={`min-w-[54px] min-h-[60px] flex flex-col items-center justify-center rounded-xl p-1.5 transition motion-reduce:transition-none cursor-pointer select-none border ${
                   isSel
                     ? 'bg-blue-50 text-blue-800 border-blue-300 font-bold'
+                    : item.isHalfDay
+                    ? 'bg-amber-50/70 text-amber-900 border-amber-200 hover:border-amber-300'
                     : 'bg-white/80 text-slate-700 border-transparent hover:border-slate-300 active:bg-white'
                 }`}
               >
-                <span className={`text-sm font-semibold uppercase ${isSel ? 'text-blue-700' : 'text-slate-600'}`}>
+                <span className={`text-sm font-semibold uppercase ${isSel ? 'text-blue-700' : item.isHalfDay ? 'text-amber-800' : 'text-slate-600'}`}>
                   {item.dayName}
                 </span>
-                <span className={`text-base font-bold ${isSel ? 'text-blue-900' : 'text-slate-800'}`}>
+                <span className={`text-base font-bold ${isSel ? 'text-blue-900' : item.isHalfDay ? 'text-amber-950' : 'text-slate-800'}`}>
                   {item.dayNum}
                 </span>
                 {item.count > 0 ? (
@@ -816,6 +825,10 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
                   >
                     {item.count}
                   </span>
+                ) : item.isHalfDay ? (
+                  <span className="mt-0.5 text-[10px] font-mono tabular-nums font-bold text-amber-800 leading-tight">
+                    13:30
+                  </span>
                 ) : (
                   <span className="w-1.5 h-1.5 rounded-full bg-slate-300 mt-1" />
                 )}
@@ -824,6 +837,19 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* 2.5 HALF-DAY NOTICE BANNER */}
+      {selectedDayHalfDayInfo && (
+        <div className="px-3.5 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex items-start gap-2">
+          <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="min-w-0">
+            <span className="font-bold">Media jornada ({selectedDayHalfDayInfo.name})</span>
+            <span className="text-amber-900">
+              {' '}· Bloqueado desde las <span className="font-mono tabular-nums font-bold">{selectedDayHalfDayInfo.cutoffTime}</span>. Excepciones solo con clave CCD.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 3. METRIC SUMMARY BAR TODAY */}
       <div className="px-3.5 py-2 bg-white border-b border-slate-100 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none text-xs">

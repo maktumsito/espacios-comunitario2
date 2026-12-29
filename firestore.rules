@@ -188,7 +188,7 @@ service cloud.firestore {
           'informeSemanal', 'googleEventId', 'importante', 'requiereCartaCompromiso',
           'descargarCartaAlCrear', 'cartaCompromisoDescargada', 'cartaCompromisoAdjunta',
           'equipamientoSolicitado', 'terminaDiaSiguiente', 'horarioExtendidoAutorizado',
-          'feriadoAutorizado', 'autorizadoPor', 'actoAutorizaUso', 'normativaUsoAplicable',
+          'feriadoAutorizado', 'mediaJornadaAutorizada', 'autorizadoPor', 'actoAutorizaUso', 'normativaUsoAplicable',
           'fundamentoGratuidad', 'delegacionFacultades', 'solicitudEliminacion',
           'estado', 'createdAt', 'updatedAt', 'createdBy', 'version',
           'restoredStateVersion', 'lastOperationId', 'montaje',
@@ -236,6 +236,7 @@ service cloud.firestore {
         && isOptBool(data, 'terminaDiaSiguiente')
         && isOptBool(data, 'horarioExtendidoAutorizado')
         && isOptBool(data, 'feriadoAutorizado')
+        && isOptBool(data, 'mediaJornadaAutorizada')
         && isOptStr(data, 'autorizadoPor', 100)
         && isOptStr(data, 'actoAutorizaUso', 200)
         && isOptStr(data, 'normativaUsoAplicable', 200)

@@ -1,11 +1,14 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useMemo, useSyncExternalStore } from 'react';
 import { Reservation, SpaceRating, UpdateScope, isSingleDayMultiSpaceReservation } from '../types';
 import { generateRecurrenceDates, getChileLocalDateString } from '../utils/dateUtils';
 import { getSeriesEditStartDate } from '../utils/recurringEdits';
 import { isDateInSeriesScope } from '../utils/recurringSchedule';
 import {
   filterOutChileanHolidays,
+  getChileanHalfDayInfo,
   getChileanHolidayInfo,
+  getManualHalfDaysVersion,
+  subscribeManualHalfDays,
   verifyHolidayOverrideKey
 } from '../utils/holidayUtils';
 import { getResponsibleHistoryAlert } from '../services/ratingService';
@@ -49,6 +52,11 @@ export function useReservationSeriesState({
   holidayOverrideKey,
   ratings = []
 }: UseReservationSeriesStateProps) {
+  const manualHalfDaysVersion = useSyncExternalStore(
+    subscribeManualHalfDays,
+    getManualHalfDaysVersion,
+    () => 0
+  );
   const today = getChileLocalDateString();
   // Detect if current editing reservation belongs to a recurring series (never when duplicating or single-day multi-space)
   const isEditingRecurring = useMemo(() => {
@@ -215,6 +223,12 @@ export function useReservationSeriesState({
     return getChileanHolidayInfo(formData.fecha || editingReservation?.fecha || '');
   }, [formData.fecha, editingReservation?.fecha]);
 
+  // Single date half-day info (official Chilean + manual configured)
+  const singleDateHalfDayInfo = useMemo(() => {
+    void manualHalfDaysVersion;
+    return getChileanHalfDayInfo(formData.fecha || editingReservation?.fecha || '');
+  }, [formData.fecha, editingReservation?.fecha, manualHalfDaysVersion]);
+
   // Excluded IDs and series for conflict detection when editing
   const excludeReservationIds = useMemo(() => {
     if (isDuplicating || !editingReservation) return [];
@@ -252,6 +266,7 @@ export function useReservationSeriesState({
     isHolidayAuthorized,
     generatedDates,
     singleDateHolidayInfo,
+    singleDateHalfDayInfo,
     excludeReservationIds,
     excludeSeriesId
   };

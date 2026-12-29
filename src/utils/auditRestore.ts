@@ -21,6 +21,8 @@ function comparableState(row: Reservation): string {
     cartaCompromisoDescargada: Boolean(row.cartaCompromisoDescargada) || undefined,
     descargarCartaAlCrear: Boolean(row.descargarCartaAlCrear) || undefined,
     horarioExtendidoAutorizado: Boolean(row.horarioExtendidoAutorizado) || undefined,
+    feriadoAutorizado: Boolean(row.feriadoAutorizado) || undefined,
+    mediaJornadaAutorizada: Boolean(row.mediaJornadaAutorizada) || undefined,
     equipamientoSolicitado: equip,
     serieRecurrente: series,
     recurrenteId: series,

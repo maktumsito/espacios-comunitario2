@@ -39,11 +39,13 @@ import {
   deleteSeriesByRecurrenteId,
   seedAllToFirestore,
   deleteAllHolidayReservations,
+  deleteHalfDayAfternoonReservations,
   getDeletedIds,
   hasReservationMaterialChange,
   hasReservationOccupancyChange,
   compareReservationsByDate
 } from '../services/reservationService';
+import type { ManualHalfDayConfig } from '../utils/holidayUtils';
 import { optimisticOverlay } from '../services/optimisticOverlay';
 import { recordAuditEntry, computeReservationDiff } from '../services/auditLogService';
 import { notifyTopamiento, notifyImportantActivity, notifyReplacementActivity } from '../services/notificationService';
@@ -134,6 +136,9 @@ export interface UseReservationCrudReturn {
   handleSyncAllToFirebase: () => Promise<any>;
   handleImportReservations: (importedList: Reservation[]) => Promise<void>;
   handleDeleteAllHolidays: () => Promise<{ deletedCount: number }>;
+  handleDeleteHalfDayAfternoonReservations: (
+    extraManual?: readonly ManualHalfDayConfig[]
+  ) => Promise<{ deletedCount: number; deletedReservations: Reservation[] }>;
   handleDuplicateReservation: (sourceReserva: Reservation) => void;
   handleMergeReservations: (targetReservationId: string, sourceReservationIds: string[]) => Promise<boolean>;
   handleUpdateReservation: (updated: Reservation) => Promise<boolean>;
@@ -857,6 +862,24 @@ export function useReservationCrud({
     setReservations(res.remainingReservations);
     return { deletedCount: res.deletedCount };
   }, [reservations, currentUser, setReservations]);
+
+  const handleDeleteHalfDayAfternoonReservations = useCallback(
+    async (extraManual?: readonly ManualHalfDayConfig[]) => {
+      const res = await deleteHalfDayAfternoonReservations(reservations, extraManual);
+      if (res.deletedCount > 0) {
+        void safeAudit({
+          action: 'DELETE_HALF_DAY_RESERVATIONS',
+          description: `Eliminadas automáticamente ${res.deletedCount} reserva(s) con inicio desde las 13:30 en días de media jornada`,
+          reservaId: 'HALF_DAYS_PURGE',
+          user: currentUser,
+          previousState: res.deletedReservations
+        });
+        setReservations(res.remainingReservations);
+      }
+      return { deletedCount: res.deletedCount, deletedReservations: res.deletedReservations };
+    },
+    [reservations, currentUser, setReservations]
+  );
 
   const handleDuplicateReservation = useCallback((sourceReserva: Reservation) => {
     requireAuth(() => {
@@ -2097,6 +2120,7 @@ export function useReservationCrud({
     handleSyncAllToFirebase,
     handleImportReservations,
     handleDeleteAllHolidays,
+    handleDeleteHalfDayAfternoonReservations,
     handleDuplicateReservation,
     handleMergeReservations,
     handleUpdateReservation,

@@ -3,7 +3,7 @@ import { getAvailableActivityColor } from '../utils/reservationVisuals';
 import { ModalOverlay } from './common/ModalOverlay';
 import React, { useState, useMemo, useEffect, useRef, useTransition, Suspense } from 'react';
 import { PageLoadingSkeleton } from './common/LoadingSkeleton';
-import { SpaceInfo, LoanType, ActivityTypeItem, EquipmentItem, Reservation, SpaceBlock, SpaceRating, ApplicantSummary } from '../types';
+import { SpaceInfo, LoanType, ActivityTypeItem, EquipmentItem, Reservation, SpaceBlock, SpaceRating, ApplicantSummary, ManualHalfDayEntry } from '../types';
 import {
   UserAccount,
   getAllAuthorizedUsers,
@@ -64,6 +64,10 @@ const AdminInventory = lazyWithRetry(
   () => import('./AdminInventory').then(m => ({ default: m.AdminInventory })),
   'AdminInventory'
 );
+const AdminHalfDaysPanel = lazyWithRetry(
+  () => import('./AdminHalfDaysPanel').then(m => ({ default: m.AdminHalfDaysPanel })),
+  'AdminHalfDaysPanel'
+);
 import {
   Building2,
   Sparkles,
@@ -95,7 +99,7 @@ import {
   CalendarPlus
 } from 'lucide-react';
 
-export type AdminTab = 'spaces' | 'activities' | 'equipment' | 'inventory' | 'cakes' | 'users' | 'maintenance' | 'applicants' | 'gmail' | 'recurring' | 'health';
+export type AdminTab = 'spaces' | 'activities' | 'equipment' | 'inventory' | 'cakes' | 'users' | 'maintenance' | 'halfdays' | 'applicants' | 'gmail' | 'recurring' | 'health';
 
 interface AdminViewProps {
   spaces: SpaceInfo[];
@@ -126,6 +130,10 @@ interface AdminViewProps {
   onResetDefaults: () => void | Promise<void>;
   onReorderSpaces?: (spaces: SpaceInfo[]) => void | Promise<void>;
   onDeleteAllHolidays?: () => Promise<{ deletedCount: number }>;
+  manualHalfDays?: ManualHalfDayEntry[];
+  onSaveManualHalfDay?: (entry: ManualHalfDayEntry) => Promise<void>;
+  onDeleteManualHalfDay?: (idOrDate: string) => Promise<void>;
+  onRunHalfDayCleanup?: () => Promise<{ deletedCount: number }>;
   onOpenChangePassword?: (targetUser?: AuthUser) => void | Promise<void>;
   onOpenImportExport?: () => void | Promise<void>;
   onSaveBlock?: (block: SpaceBlock) => Promise<void>;
@@ -270,7 +278,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onSaveReservation,
   onDeleteReservation,
   onRequestDelete,
-  onEditReservation
+  onEditReservation,
+  manualHalfDays = [],
+  onSaveManualHalfDay,
+  onDeleteManualHalfDay,
+  onRunHalfDayCleanup,
 }) => {
   const adminSavingRef = useRef(false);
   const [adminSaving, setAdminSaving] = useState(false);
@@ -1143,7 +1155,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <label className="block text-sm font-medium text-slate-700 sm:hidden">Sección de administración
         <select value={highlightedTab} onChange={event => handleTabChange(event.target.value as AdminTab)} className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border-control)] bg-white px-3 text-sm">
           <optgroup label="Catálogos"><option value="spaces">Espacios y salas</option><option value="activities">Tipos de actividad</option><option value="equipment">Equipamiento y recursos</option>{showCategories && <option value="inventory">Inventario</option>}</optgroup>
-          <optgroup label="Operación"><option value="maintenance">Bloqueos y Obras de Salas</option><option value="recurring">Actividades recurrentes</option>{showCategories && <option value="cakes">Tortas</option>}</optgroup>
+          <optgroup label="Operación"><option value="maintenance">Bloqueos y Obras de Salas</option><option value="halfdays">Medias Jornadas (13:30)</option><option value="recurring">Actividades recurrentes</option>{showCategories && <option value="cakes">Tortas</option>}</optgroup>
           <optgroup label="Personas"><option value="applicants">Registro de solicitantes</option><option value="users">Usuarios y accesos</option></optgroup>
           <optgroup label="Sistema"><option value="gmail">Despacho Gmail</option>{showCategories && <option value="health">Copias y Mantenimiento Técnico</option>}</optgroup>
         </select>
@@ -1158,6 +1170,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           ] },
           { label: 'Operación', items: [
             { tab: 'maintenance', label: `Bloqueos y Obras de Salas (${(spaceBlocks || []).length})` },
+            { tab: 'halfdays', label: `Medias Jornadas (13:30)${manualHalfDays.length > 0 ? ` (+${manualHalfDays.length})` : ''}` },
             { tab: 'recurring', label: 'Actividades recurrentes' },
             ...(showCategories ? [{ tab: 'cakes' as AdminTab, label: 'Tortas' }] : []),
           ] },
@@ -1174,6 +1187,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {isTabPending && (
         <PageLoadingSkeleton label="Cambiando sección de administración…" />
+      )}
+
+      {activeTab === 'halfdays' && (
+        <Suspense fallback={<PageLoadingSkeleton label="Cargando medias jornadas…" />}>
+          <AdminHalfDaysPanel
+            manualHalfDays={manualHalfDays}
+            reservations={reservations}
+            canManage={canManage && showCategories}
+            currentUserName={currentUser?.name || currentUser?.username}
+            onSaveManualHalfDay={onSaveManualHalfDay}
+            onDeleteManualHalfDay={onDeleteManualHalfDay}
+            onRunHalfDayCleanup={onRunHalfDayCleanup}
+          />
+        </Suspense>
       )}
 
       {activeTab === 'health' && showCategories && <Suspense fallback={<PageLoadingSkeleton label="Cargando herramientas de mantención…" />}>

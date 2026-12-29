@@ -1,11 +1,11 @@
 import { useReservationVisuals } from '../contexts/ReservationVisualsContext';
 import { VirtualCardGrid } from './common/VirtualCardGrid';
 import { EmptyState } from './common/EmptyState';
-import React, { useState, useMemo, useCallback, memo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { Reservation, SpaceInfo, isSingleDayMultiSpaceReservation, SpaceBlock } from '../types';
 import { SPACES_LIST } from '../data/spacesData';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from '../utils/spaceAvailability';
-import { getChileanHolidayInfo, ChileanHoliday } from '../utils/holidayUtils';
+import { getChileanHolidayInfo, ChileanHoliday, getChileanHalfDayInfo, ChileanHalfDay, getManualHalfDaysVersion, subscribeManualHalfDays } from '../utils/holidayUtils';
 import { getNextDayIsoString, useReservationDateIndex } from '../utils/reservationIndex';
 import { getActiveWindowStartDate } from '../services/reservationService';
 import { formatDisplayTitle, ReservationTypeVisual } from '../utils/reservationVisuals';
@@ -354,6 +354,7 @@ interface CalendarDayCellProps {
   isCurrentMonth: boolean;
   isDayToday: boolean;
   holidayInfo: ChileanHoliday | null;
+  halfDayInfo: ChileanHalfDay | null;
   activeHoverPreview: CalendarHoverPreviewState | null;
   onSelectDay: (day: Date, shouldScroll?: boolean) => void;
   onNavigateToDay?: (day: Date) => void;
@@ -374,6 +375,7 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
   isCurrentMonth,
   isDayToday,
   holidayInfo,
+  halfDayInfo,
   activeHoverPreview,
   onSelectDay,
   onNavigateToDay,
@@ -422,6 +424,8 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
       className={`min-h-[76px] sm:min-h-[90px] lg:min-h-[100px] p-1 sm:p-2 transition-colors cursor-pointer flex flex-col justify-between group hover:bg-blue-50/30 ${
         holidayInfo
           ? 'bg-rose-50/40 border-t border-rose-200'
+          : halfDayInfo
+          ? 'bg-amber-50/40 border-t border-amber-200'
           : !isCurrentMonth
           ? 'opacity-40 bg-slate-50/40'
           : 'bg-white'
@@ -429,7 +433,7 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
       title="Clic para seleccionar • Doble clic o Enter en el día para abrir la vista diaria"
     >
       <div className="flex items-center justify-between gap-1">
-        <div className="flex items-center space-x-1">
+        <div className="flex items-center space-x-1 min-w-0">
           <button
             type="button"
             data-calendar-day-button={dateStr}
@@ -443,14 +447,16 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
             }}
             onKeyDown={handleKeyDown}
             aria-pressed={isSelected}
-            aria-label={`Día ${format(day, 'd MMMM yyyy', { locale: es })}: ${dayReservations.length} ${dayReservations.length === 1 ? 'actividad' : 'actividades'}${holidayInfo ? `, feriado: ${holidayInfo.name}` : ''}`}
-            className={`text-xs font-semibold w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center rounded-full cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-1 ${
+            aria-label={`Día ${format(day, 'd MMMM yyyy', { locale: es })}: ${dayReservations.length} ${dayReservations.length === 1 ? 'actividad' : 'actividades'}${holidayInfo ? `, feriado: ${holidayInfo.name}` : halfDayInfo ? `, media jornada: ${halfDayInfo.name}, bloqueado desde las ${halfDayInfo.cutoffTime}` : ''}`}
+            className={`text-xs font-semibold w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center rounded-full shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-1 ${
               isDayToday
                 ? 'bg-blue-600 text-white font-bold shadow-xs'
                 : isSelected
                 ? 'bg-blue-100 text-blue-700 font-bold'
                 : holidayInfo
                 ? 'bg-rose-100 text-rose-800 font-bold'
+                : halfDayInfo
+                ? 'bg-amber-100 text-amber-900 font-bold'
                 : 'text-slate-700'
             }`}
           >
@@ -463,6 +469,15 @@ const CalendarDayCell = memo<CalendarDayCellProps>(({
             >
               <Flag className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{holidayInfo.name.split(' ')[0]}</span>
+            </span>
+          )}
+          {!holidayInfo && halfDayInfo && (
+            <span
+              className="inline-flex items-center gap-0.5 text-[11px] font-mono tabular-nums font-bold text-amber-900 bg-amber-100/90 border border-amber-200 px-1.5 py-0.5 rounded leading-tight truncate max-w-[82px]"
+              title={`Media jornada (${halfDayInfo.name}) · Bloqueado desde las ${halfDayInfo.cutoffTime}`}
+            >
+              <Clock className="w-2.5 h-2.5 shrink-0 text-amber-700" aria-hidden="true" />
+              <span className="truncate">{halfDayInfo.cutoffTime}</span>
             </span>
           )}
         </div>
@@ -635,6 +650,7 @@ interface SelectedDayAgendaProps {
   freeSpacesSummary: { space: SpaceInfo; freeMinutes: number; slots: { startTime: string; endTime: string }[] }[];
   agendaReadState?: 'confirmed' | 'updating' | 'loading' | 'error';
   holidayInfo: ChileanHoliday | null;
+  halfDayInfo: ChileanHalfDay | null;
   getSpaceColor: (spaceName: string) => string;
   onSelectReservation: (reserva: Reservation) => void;
   onEditReservation?: (reserva: Reservation) => void;
@@ -653,6 +669,7 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
   freeSpacesSummary,
   agendaReadState = 'confirmed',
   holidayInfo,
+  halfDayInfo,
   getSpaceColor,
   onSelectReservation,
   onEditReservation,
@@ -691,7 +708,19 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
                 <span>Feriado: {holidayInfo.name}</span>
               </span>
             )}
+            {!holidayInfo && halfDayInfo && (
+              <span className="text-xs px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 font-semibold border border-amber-200 inline-flex items-center gap-1">
+                <Clock className="w-3 h-3 text-amber-700 shrink-0" aria-hidden="true" />
+                <span>Media jornada · cierre <span className="font-mono tabular-nums font-bold">{halfDayInfo.cutoffTime}</span></span>
+              </span>
+            )}
           </div>
+          {!holidayInfo && halfDayInfo && (
+            <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              <strong>{halfDayInfo.name}:</strong> horario bloqueado desde las{' '}
+              <span className="font-mono tabular-nums font-bold">{halfDayInfo.cutoffTime}</span>. Excepciones solo con clave CCD.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center flex-wrap gap-1.5">
@@ -892,6 +921,12 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
     return spaceColorMap.get(spaceName.trim().toUpperCase()) || '#64748b';
   }, [spaceColorMap]);
 
+  const manualHalfDaysVersion = useSyncExternalStore(
+    subscribeManualHalfDays,
+    getManualHalfDaysVersion,
+    getManualHalfDaysVersion,
+  );
+
   const days = useMemo(() => {
     const monthStart = new Date(currentYear, currentMonth, 1);
     const monthEnd = endOfMonth(monthStart);
@@ -974,10 +1009,11 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
         dayReservations: reservationIndex.get(dateStr) || EMPTY_DAY_RESERVATIONS,
         dayBlocks,
         isCurrentMonth: day.getMonth() === currentMonth,
-        holidayInfo: getChileanHolidayInfo(dateStr)
+        holidayInfo: getChileanHolidayInfo(dateStr),
+        halfDayInfo: getChileanHalfDayInfo(dateStr),
       };
     }),
-    [days, currentMonth, reservationIndex, spaceBlocksByDate, longSpanBlocks],
+    [days, currentMonth, reservationIndex, spaceBlocksByDate, longSpanBlocks, manualHalfDaysVersion],
   );
 
   const selectedDayStr = useMemo(() => format(selectedDay, 'yyyy-MM-dd'), [selectedDay]);
@@ -990,6 +1026,10 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
   const selectedDayHolidayInfo = useMemo(() => {
     return getChileanHolidayInfo(selectedDayStr);
   }, [selectedDayStr]);
+
+  const selectedDayHalfDayInfo = useMemo(() => {
+    return getChileanHalfDayInfo(selectedDayStr);
+  }, [selectedDayStr, manualHalfDaysVersion]);
 
   const selectedDayFreeSpaces = useMemo(() => {
     if (agendaReadState !== 'confirmed') return [];
@@ -1006,7 +1046,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
       })
       .filter(item => item.slots.length > 0)
       .sort((a, b) => b.freeMinutes - a.freeMinutes);
-  }, [spaces, selectedDayStr, allReservationIndex, spaceBlocks, agendaReadState]);
+  }, [spaces, selectedDayStr, allReservationIndex, spaceBlocks, agendaReadState, manualHalfDaysVersion]);
 
   // Stable navigation callbacks
   const handlePrevMonth = useCallback(() => {
@@ -1073,6 +1113,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
               isCurrentMonth={dayData.isCurrentMonth}
               isDayToday={dayData.dateStr === todayStr}
               holidayInfo={dayData.holidayInfo}
+              halfDayInfo={dayData.halfDayInfo}
               activeHoverPreview={hoverPreview?.dateStr === dayData.dateStr ? hoverPreview : null}
               onSelectDay={handleSelectDay}
               onNavigateToDay={onNavigateToDay}
@@ -1093,6 +1134,7 @@ const CalendarViewComponent: React.FC<CalendarViewProps> = ({
         freeSpacesSummary={selectedDayFreeSpaces}
         agendaReadState={agendaReadState}
         holidayInfo={selectedDayHolidayInfo}
+        halfDayInfo={selectedDayHalfDayInfo}
         getSpaceColor={getSpaceColor}
         onSelectReservation={onSelectReservation}
         onEditReservation={onEditReservation}

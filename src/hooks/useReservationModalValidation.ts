@@ -1,6 +1,12 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useMemo, useSyncExternalStore } from 'react';
 import { Reservation, SpaceInfo } from '../types';
 import type { AvailabilityIndex } from '../utils/availabilityIndex';
+import {
+  getManualHalfDaysVersion,
+  isReservationBlockedByHalfDay,
+  subscribeManualHalfDays,
+  type ChileanHalfDay,
+} from '../utils/holidayUtils';
 import {
   validateRut,
   validateEmail,
@@ -630,6 +636,83 @@ export function useReservationModalValidation({
     formData.fecha
   ]);
 
+  const manualHalfDaysVersion = useSyncExternalStore(
+    subscribeManualHalfDays,
+    getManualHalfDaysVersion,
+    () => 0
+  );
+
+  // Detect any candidate slot blocked by a Chilean/manual half-day (after 13:30) without prior authorization
+  const halfDayBlockedSlot = useMemo<{ fecha: string; halfDay: ChileanHalfDay } | null>(() => {
+    void manualHalfDaysVersion;
+    if (preserveExistingSchedule) return null;
+    const candidates: Array<{
+      fecha?: string;
+      horaInicio?: string;
+      horaFin?: string;
+      terminaDiaSiguiente?: boolean;
+      espacio?: string;
+      sourceId?: string;
+    }> = reviewSlots && reviewSlots.length > 0
+      ? reviewSlots
+      : [
+          {
+            fecha: formData.fecha || editingReservation?.fecha,
+            horaInicio: formData.horaInicio,
+            horaFin: formData.horaFin,
+            terminaDiaSiguiente: Boolean(formData.terminaDiaSiguiente),
+            espacio: formData.espacio,
+            sourceId: editingReservation?.id,
+          },
+          ...(enableSingleSecondSpace
+            ? [{
+                fecha: formData.fecha || editingReservation?.fecha,
+                horaInicio: singleSecondStartTime,
+                horaFin: singleSecondEndTime,
+                terminaDiaSiguiente: false,
+                espacio: singleSecondSpace,
+              }]
+            : []),
+        ];
+
+    for (const slot of candidates) {
+      if (!slot.fecha) continue;
+      const halfDay = isReservationBlockedByHalfDay(slot);
+      if (!halfDay) continue;
+      const existing = slot.sourceId ? reservationsById.get(slot.sourceId) : undefined;
+      const alreadyAuthorized =
+        Boolean(existing?.mediaJornadaAutorizada) &&
+        existing?.fecha === slot.fecha &&
+        sameScheduleSlot(existing, {
+          fecha: slot.fecha,
+          espacio: slot.espacio || existing.espacio,
+          horaInicio: slot.horaInicio || existing.horaInicio,
+          horaFin: slot.horaFin || existing.horaFin,
+          terminaDiaSiguiente: Boolean(slot.terminaDiaSiguiente),
+        });
+      if (!alreadyAuthorized) {
+        return { fecha: slot.fecha, halfDay };
+      }
+    }
+    return null;
+  }, [
+    manualHalfDaysVersion,
+    preserveExistingSchedule,
+    reviewSlots,
+    formData.fecha,
+    formData.horaInicio,
+    formData.horaFin,
+    formData.terminaDiaSiguiente,
+    formData.espacio,
+    editingReservation?.fecha,
+    editingReservation?.id,
+    enableSingleSecondSpace,
+    singleSecondStartTime,
+    singleSecondEndTime,
+    singleSecondSpace,
+    reservationsById,
+  ]);
+
   const hasStep1Conflict = useMemo(() => {
     return Boolean((conflicts.length > 0 || candidateConflictDates.length > 0) && !allowConflictOverride);
   }, [conflicts.length, candidateConflictDates.length, allowConflictOverride]);
@@ -670,6 +753,7 @@ export function useReservationModalValidation({
       if (includeHolidaysInSeries && !isHolidayAuthorized && patternHolidayAnalysis.omittedHolidays.length > 0) return false;
       if (generatedDates.length === 0) return false;
     }
+    if (halfDayBlockedSlot && !isHolidayAuthorized) return false;
     return true;
   }, [
     preserveExistingSchedule,
@@ -686,6 +770,7 @@ export function useReservationModalValidation({
     bookingMode,
     singleDateHolidayInfo,
     isHolidayAuthorized,
+    halfDayBlockedSlot,
     specificDates.length,
     specificHolidayAnalysis.omittedHolidays.length,
     specificHolidayAnalysis.validDates.length,
@@ -780,6 +865,16 @@ export function useReservationModalValidation({
       }
     }
 
+    if (halfDayBlockedSlot && !isHolidayAuthorized) {
+      if (showAlert) {
+        showFormFeedback(
+          `🚫 MEDIA JORNADA (BLOQUEO DESDE ${halfDayBlockedSlot.halfDay.cutoffTime}): El día ${formatDateDDMMYYYY(halfDayBlockedSlot.fecha)} corresponde a ${halfDayBlockedSlot.halfDay.name}. Todo horario posterior a las ${halfDayBlockedSlot.halfDay.cutoffTime} está bloqueado. Para autorizarlo excepcionalmente ingresa la clave especial CCD.`,
+          'warning'
+        );
+      }
+      return false;
+    }
+
     if (loanScheduleCheck.requiresAuthorization && !isExtensionAuthorized) {
       if (showAlert) {
         showFormFeedback(
@@ -852,6 +947,7 @@ export function useReservationModalValidation({
     isFormSubmitDisabled,
     disabledSubmitReason,
     hasStep1Conflict,
+    halfDayBlockedSlot,
     birthdayLimitViolations,
     hasBirthdayLimitBlock,
     equipmentShortageError,

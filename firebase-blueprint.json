@@ -47,6 +47,7 @@
         "terminaDiaSiguiente": { "type": "boolean" },
         "horarioExtendidoAutorizado": { "type": "boolean" },
         "feriadoAutorizado": { "type": "boolean" },
+        "mediaJornadaAutorizada": { "type": "boolean" },
         "autorizadoPor": { "type": "string", "maxLength": 100 },
         "actoAutorizaUso": { "type": "string", "maxLength": 200 },
         "normativaUsoAplicable": { "type": "string", "maxLength": 200 },

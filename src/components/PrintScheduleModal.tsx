@@ -32,7 +32,7 @@ import {
 import { es } from 'date-fns/locale';
 import { loadPdfLibraries } from '../utils/loadPdfLibraries';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
-import { getChileanHolidayInfo } from '../utils/holidayUtils';
+import { getChileanHolidayInfo, getChileanHalfDayInfo } from '../utils/holidayUtils';
 import { escapeHtml } from '../utils/attachmentSecurity';
 
 interface PrintScheduleModalProps {
@@ -448,8 +448,11 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
     const holidayPdfInfo = getChileanHolidayInfo(selectedDateStr);
+    const halfDayPdfInfo = getChileanHalfDayInfo(selectedDateStr);
     const dateLineText = holidayPdfInfo
       ? `${formatDateDDMMYYYY(targetDate)}  [FERIADO NACIONAL: ${holidayPdfInfo.name.toUpperCase()}]`
+      : halfDayPdfInfo
+      ? `${formatDateDDMMYYYY(targetDate)}  [MEDIA JORNADA: ${halfDayPdfInfo.name.toUpperCase()} - BLOQUEADO DESDE ${halfDayPdfInfo.cutoffTime}]`
       : formatDateDDMMYYYY(targetDate);
     doc.text(dateLineText, margin, currentY);
     currentY += 5;
@@ -877,11 +880,16 @@ export const PrintScheduleModal: React.FC<PrintScheduleModalProps> = ({
               <div className="text-base sm:text-lg font-semibold text-slate-700 mt-0.5">
                 Reservas por Espacio
               </div>
-              <div className="text-sm font-semibold text-slate-900 mt-0.5 flex items-center space-x-2">
+              <div className="text-sm font-semibold text-slate-900 mt-0.5 flex flex-wrap items-center gap-2">
                 <span>{formatDateDDMMYYYY(targetDate)}</span>
                 {getChileanHolidayInfo(selectedDateStr) && (
                   <span className="text-xs px-2 py-0.5 rounded bg-rose-100 text-rose-900 font-bold border border-rose-200">
                     🇨🇱 FERIADO NACIONAL: {getChileanHolidayInfo(selectedDateStr)?.name}
+                  </span>
+                )}
+                {getChileanHalfDayInfo(selectedDateStr) && (
+                  <span className="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-bold border border-amber-300 font-mono tabular-nums">
+                    MEDIA JORNADA ({getChileanHalfDayInfo(selectedDateStr)?.name}) · BLOQUEADO DESDE {getChileanHalfDayInfo(selectedDateStr)?.cutoffTime}
                   </span>
                 )}
               </div>

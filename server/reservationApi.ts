@@ -32,7 +32,13 @@ import {
   normalizeSpace,
   timeToMinutes,
 } from "../src/utils/conflictDetector";
-import { isChileanHoliday, verifyHolidayOverrideKey } from "../src/utils/holidayUtils";
+import {
+  isChileanHoliday,
+  isReservationBlockedByHalfDay,
+  normalizeManualHalfDays,
+  verifyHolidayOverrideKey,
+  type ManualHalfDayConfig,
+} from "../src/utils/holidayUtils";
 import { prepareEquipmentAllocation } from './equipmentAllocation';
 import {
   downloadCommitmentLetterAsDataUrl,
@@ -193,40 +199,78 @@ export async function commitTrusted(
         409,
         "Elimina utilizando la versión seleccionada, después de recargar la reserva.",
       );
-  const holidayRows = remaining.filter(r => isChileanHoliday(r.fecha) && isReservationActiveForAvailability(r, new Set()));
+  let manualHalfDays: ManualHalfDayConfig[] = [];
+  if (remaining.length > 0) {
+    try {
+      const halfDayDoc = await db.doc("configuracion_sistema/horarios_funcionamiento").get();
+      if (halfDayDoc?.exists) {
+        const rawData = typeof halfDayDoc.get === "function" ? halfDayDoc.get("data") : halfDayDoc.data()?.data;
+        if (Array.isArray(rawData)) {
+          manualHalfDays = normalizeManualHalfDays(rawData);
+        }
+      }
+    } catch {
+      // Fall back to official Chilean half-days if config document is unavailable
+    }
+  }
+  const specialRows = remaining.filter(
+    (r) =>
+      isReservationActiveForAvailability(r, new Set()) &&
+      (isChileanHoliday(r.fecha) || Boolean(isReservationBlockedByHalfDay(r, manualHalfDays))),
+  );
   const priorHolidayMarkers = new Map<string, boolean>();
-  if (holidayRows.length > 0) {
-    const holidayRefs = holidayRows.map(row => db.doc(`reservas/${row.id}`));
-    const holidaySnaps = typeof db.getAll === "function"
-      ? await db.getAll(...holidayRefs)
-      : await Promise.all(holidayRefs.map(ref => ref.get()));
-    holidayRows.forEach((row, idx) => {
-      const prior = holidaySnaps[idx];
-      priorHolidayMarkers.set(row.id, Boolean(prior?.exists && prior.get('fecha') === row.fecha &&
-        prior.get('feriadoAutorizado') === true));
+  const priorHalfDayMarkers = new Map<string, boolean>();
+  if (specialRows.length > 0) {
+    const specialRefs = specialRows.map((row) => db.doc(`reservas/${row.id}`));
+    const specialSnaps = typeof db.getAll === "function"
+      ? await db.getAll(...specialRefs)
+      : await Promise.all(specialRefs.map((ref) => ref.get()));
+    specialRows.forEach((row, idx) => {
+      const prior = specialSnaps[idx];
+      priorHolidayMarkers.set(
+        row.id,
+        Boolean(prior?.exists && prior.get("fecha") === row.fecha && prior.get("feriadoAutorizado") === true),
+      );
+      priorHalfDayMarkers.set(
+        row.id,
+        Boolean(prior?.exists && prior.get("fecha") === row.fecha && prior.get("mediaJornadaAutorizada") === true),
+      );
     });
   }
   const authorizedHolidayDates = new Map<string, string>();
   const trustedRows = await Promise.all(remaining.map(async (r) => {
     const holidayKey = r.claveAutorizacionFeriado || r.claveAutorizacion || '';
-    const requiresHolidayAuthorization = isChileanHoliday(r.fecha) &&
-      isReservationActiveForAvailability(r, new Set());
+    const activeForAvailability = isReservationActiveForAvailability(r, new Set());
+    const requiresHolidayAuthorization = isChileanHoliday(r.fecha) && activeForAvailability;
+    const halfDayBlock = activeForAvailability
+      ? isReservationBlockedByHalfDay(r, manualHalfDays)
+      : null;
+    const requiresHalfDayAuthorization = Boolean(halfDayBlock);
     const validKey = verifyHolidayOverrideKey(holidayKey);
-    const priorAuthorization = priorHolidayMarkers.get(r.id) === true;
-    if (requiresHolidayAuthorization && !options.auditRestore && !validKey && !priorAuthorization)
+    const priorHolidayAuthorization = priorHolidayMarkers.get(r.id) === true;
+    const priorHalfDayAuthorization = priorHalfDayMarkers.get(r.id) === true;
+    if (requiresHolidayAuthorization && !options.auditRestore && !validKey && !priorHolidayAuthorization)
       throw new ApiFailure(403, `La fecha ${r.fecha} es feriado y requiere autorización CCD válida.`);
+    if (requiresHalfDayAuthorization && !options.auditRestore && !validKey && !priorHalfDayAuthorization)
+      throw new ApiFailure(
+        403,
+        `La fecha ${r.fecha} es media jornada (${halfDayBlock!.name}) con bloqueo desde las ${halfDayBlock!.cutoffTime} y requiere autorización CCD válida.`,
+      );
     if (holidayKey && !validKey)
       throw new ApiFailure(403, `La fecha ${r.fecha} requiere autorización CCD válida.`);
-    if (requiresHolidayAuthorization) authorizedHolidayDates.set(r.id, r.fecha);
+    if (requiresHolidayAuthorization || requiresHalfDayAuthorization)
+      authorizedHolidayDates.set(r.id, r.fecha);
     const trusted = {
       ...r,
       ...(requiresHolidayAuthorization ? { feriadoAutorizado: true } : {}),
+      ...(requiresHalfDayAuthorization ? { mediaJornadaAutorizada: true } : {}),
       createdBy: r.createdBy,
       editadoPor: actor.name || actor.username,
     } as any;
     delete trusted.claveAutorizacion;
     delete trusted.claveAutorizacionFeriado;
     if (!requiresHolidayAuthorization) delete trusted.feriadoAutorizado;
+    if (!requiresHalfDayAuthorization) delete trusted.mediaJornadaAutorizada;
     if (
       isAttachmentStorageEnabled() &&
       trusted.cartaCompromisoAdjunta?.dataUrl &&
@@ -254,6 +298,7 @@ export async function commitTrusted(
     actor: actor.username,
     serverHooks: {
       authorizedHolidayDates,
+      manualHalfDays,
       before: async (tx, chunk, current, saved) => {
         const [account, manifest] = await Promise.all([
           tx.get(db.doc(`usuarios_sistema/${accountId(actor.username)}`)),

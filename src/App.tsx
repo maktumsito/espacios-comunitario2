@@ -13,6 +13,7 @@ import {
   queryReservationsBySeries,
 } from './services/reservationService';
 import { addChileCalendarDays, formatDateDDMMYYYY, getChileLocalDateString, parseDateToNoon } from './utils/dateUtils';
+import { isReservationHalfDayCleanupTarget } from './utils/holidayUtils';
 import { computeAllRoomsDaySummary, filterEnabledSpaceReservations, getEnabledSpaces, hasEnabledSpace } from './utils/spaceAvailability';
 import { canReplaceOccurrence } from './utils/reservationReplacement';
 import { useReplacementReminders } from './hooks/useReplacementReminders';
@@ -365,6 +366,7 @@ export default function App() {
     loanTypes,
     activityTypes,
     equipment,
+    manualHalfDays,
     userAccounts,
     setUserAccounts,
     handleSaveSpace,
@@ -377,6 +379,8 @@ export default function App() {
     handleSaveEquipment,
     handleDeleteEquipment,
     handleResetEquipment,
+    handleSaveManualHalfDay,
+    handleDeleteManualHalfDay,
     handleResetDefaults,
     handleSaveUser,
     handleDeleteUser,
@@ -1051,6 +1055,7 @@ export default function App() {
     handleSyncAllToFirebase,
     handleImportReservations,
     handleDeleteAllHolidays,
+    handleDeleteHalfDayAfternoonReservations,
     handleDuplicateReservation,
     handleMergeReservations,
     crudErrorAlert,
@@ -1081,6 +1086,55 @@ export default function App() {
     setIsFirebaseConnected,
     setLastSyncTime
   });
+
+  // Automatic cleanup of existing unauthorized reservations starting at or after 13:30 on half-days
+  const lastHalfDayCleanupSignatureRef = useRef<string>('');
+  const halfDayCleanupInFlightRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!isAuthActive || !isFirebaseConnected || !isReadScopeReady || isFirebaseSyncing) return;
+    if (!userCanDeleteReservations(currentUser)) return;
+    if (halfDayCleanupInFlightRef.current) return;
+
+    const targets = reservations.filter((r) => isReservationHalfDayCleanupTarget(r, manualHalfDays));
+    if (targets.length === 0) {
+      lastHalfDayCleanupSignatureRef.current = '';
+      return;
+    }
+
+    const signature = targets
+      .map((r) => `${r.id}@${r.version ?? 0}`)
+      .sort()
+      .join('|');
+    if (signature === lastHalfDayCleanupSignatureRef.current) return;
+
+    lastHalfDayCleanupSignatureRef.current = signature;
+    halfDayCleanupInFlightRef.current = true;
+    void handleDeleteHalfDayAfternoonReservations(manualHalfDays)
+      .then((res) => {
+        if (res.deletedCount > 0) {
+          triggerSyncToast(
+            `Media jornada (13:30): se eliminaron automáticamente ${res.deletedCount} reserva(s) con inicio desde las 13:30 (respaldadas en auditoría).`,
+            'info'
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn('Error en limpieza automática de media jornada:', err);
+      })
+      .finally(() => {
+        halfDayCleanupInFlightRef.current = false;
+      });
+  }, [
+    isAuthActive,
+    isFirebaseConnected,
+    isReadScopeReady,
+    isFirebaseSyncing,
+    currentUser,
+    reservations,
+    manualHalfDays,
+    handleDeleteHalfDayAfternoonReservations,
+    triggerSyncToast,
+  ]);
 
   const handleLogout = useCallback(() => {
     if (closingSession.current) return;
@@ -2111,6 +2165,29 @@ export default function App() {
               onResetDefaults={() => requireAuth(handleResetDefaults, 'restablecer configuración')}
               onReorderSpaces={(newSpaces) => requireAuth(() => handleReorderSpaces(newSpaces), 'reordenar espacios')}
               onDeleteAllHolidays={handleDeleteAllHolidays}
+              manualHalfDays={manualHalfDays}
+              onSaveManualHalfDay={async (entry) => {
+                const updated = await requireAuth(() => handleSaveManualHalfDay(entry), 'agregar día de media jornada');
+                if (updated && userCanDeleteReservations(currentUser)) {
+                  const cleanup = await handleDeleteHalfDayAfternoonReservations(updated);
+                  if (cleanup.deletedCount > 0) {
+                    triggerSyncToast(
+                      `Media jornada agregada: se eliminaron ${cleanup.deletedCount} reserva(s) con inicio desde las 13:30.`,
+                      'info'
+                    );
+                  }
+                }
+              }}
+              onDeleteManualHalfDay={async (idOrDate) => {
+                await requireAuth(() => handleDeleteManualHalfDay(idOrDate), 'eliminar día de media jornada');
+              }}
+              onRunHalfDayCleanup={async () => {
+                const res = await requireAuth(
+                  () => handleDeleteHalfDayAfternoonReservations(manualHalfDays),
+                  'limpiar reservas de media jornada'
+                );
+                return res || { deletedCount: 0 };
+              }}
               onOpenChangePassword={(usr) => handleOpenChangePassword(usr)}
               onOpenImportExport={() => setIsImportExportModalOpen(true)}
               onSaveBlock={async (block) => {

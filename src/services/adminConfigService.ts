@@ -1,5 +1,5 @@
 import { sharedOnSnapshot as onSnapshot } from '../firebase/sharedSnapshot';
-import { SpaceInfo, LoanType, ActivityTypeItem } from '../types';
+import { SpaceInfo, LoanType, ActivityTypeItem, ManualHalfDayEntry } from '../types';
 import { DEFAULT_ACTIVITY_ITEMS } from '../data/activityTypes';
 import { assignUniqueActivityColors, getAvailableActivityColor } from '../utils/reservationVisuals';
 import { SPACES_LIST } from '../data/spacesData';
@@ -8,6 +8,11 @@ import { getDb } from '../firebase/config';
 import { normalizeSpace } from '../utils/conflictDetector';
 import { mergeSpaceOrder } from '../utils/spaceAvailability';
 import { isSafeObjectPosition, isSafeSpacePhotoUrl } from '../utils/spacePhotoProcessor';
+import {
+  getManualHalfDays,
+  normalizeManualHalfDays,
+  setManualHalfDays,
+} from '../utils/holidayUtils';
 
 const MAX_SPACES_DOC_BYTES = 850_000;
 
@@ -104,19 +109,27 @@ async function saveConfigDocToFirestore(docId: string, data: any): Promise<void>
  * 2. Silently updates with latest data from Firestore.
  */
 export function subscribeToAdminConfig(
-  onUpdate: (config: { spaces?: SpaceInfo[]; loanTypes?: LoanType[]; activityTypes?: ActivityTypeItem[] }) => void
+  onUpdate: (config: {
+    spaces?: SpaceInfo[];
+    loanTypes?: LoanType[];
+    activityTypes?: ActivityTypeItem[];
+    manualHalfDays?: ManualHalfDayEntry[];
+  }) => void
 ): () => void {
   // 1. [STALE] Emit cached config immediately
   onUpdate({
     spaces: getStoredSpaces(),
     loanTypes: getStoredLoanTypes(),
-    activityTypes: getStoredActivityTypes()
+    activityTypes: getStoredActivityTypes(),
+    manualHalfDays: getStoredManualHalfDays(),
   });
 
   try {
     const db = getDb();
-    const colRef = query(collection(db, CONFIG_COLLECTION),
-      where(documentId(), 'in', ['espacios', 'tipos_prestamo', 'tipos_actividad']));
+    const colRef = query(
+      collection(db, CONFIG_COLLECTION),
+      where(documentId(), 'in', ['espacios', 'tipos_prestamo', 'tipos_actividad', 'horarios_funcionamiento'])
+    );
 
     // 2. [REVALIDATE] Silently update from Firestore
     const unsubscribe = onSnapshot(
@@ -140,6 +153,9 @@ export function subscribeToAdminConfig(
             const activityTypes = assignUniqueActivityColors(payload.data);
             if (isBrowser) localStorage.setItem(ACTIVITIES_STORAGE_KEY, JSON.stringify(activityTypes));
             onUpdate({ activityTypes });
+          } else if (docId === 'horarios_funcionamiento' && Array.isArray(payload.data)) {
+            const manualHalfDays = setManualHalfDays(payload.data);
+            onUpdate({ manualHalfDays });
           }
         });
       },
@@ -407,3 +423,27 @@ export async function resetConfigToDefaults(): Promise<void> {
     localStorage.removeItem(ACTIVITIES_STORAGE_KEY);
   }
 }
+
+// --- MANUAL HALF-DAYS (MEDIA JORNADA) MANAGEMENT ---
+export function getStoredManualHalfDays(): ManualHalfDayEntry[] {
+  return getManualHalfDays().map((entry) => ({ ...entry }));
+}
+
+export async function saveManualHalfDayEntry(entry: ManualHalfDayEntry): Promise<ManualHalfDayEntry[]> {
+  const current = getStoredManualHalfDays();
+  const filtered = current.filter((item) => item.id !== entry.id && item.date !== entry.date);
+  const updated = normalizeManualHalfDays([...filtered, entry]);
+  await saveConfigDocToFirestore('horarios_funcionamiento', updated);
+  return setManualHalfDays(updated).map((item) => ({ ...item }));
+}
+
+export async function deleteManualHalfDayEntry(idOrDate: string): Promise<ManualHalfDayEntry[]> {
+  const current = getStoredManualHalfDays();
+  const updated = normalizeManualHalfDays(
+    current.filter((item) => item.id !== idOrDate && item.date !== idOrDate)
+  );
+  if (updated.length === current.length) return current;
+  await saveConfigDocToFirestore('horarios_funcionamiento', updated);
+  return setManualHalfDays(updated).map((item) => ({ ...item }));
+}
+

@@ -266,9 +266,15 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
       case 'DELETE':
       case 'DELETE_SERIES':
       case 'DELETE_ALL_HOLIDAYS':
+      case 'DELETE_HALF_DAY_RESERVATIONS':
       case 'AUTHORIZE_DELETE':
         return {
-          label: action === 'DELETE_SERIES' ? 'Serie Eliminada' : 'Eliminación',
+          label:
+            action === 'DELETE_SERIES'
+              ? 'Serie Eliminada'
+              : action === 'DELETE_HALF_DAY_RESERVATIONS'
+              ? 'Media Jornada (13:30)'
+              : 'Eliminación',
           bg: 'bg-rose-50 text-rose-700 border-rose-200',
           icon: <Trash2 className="w-3.5 h-3.5 text-rose-600" />
         };

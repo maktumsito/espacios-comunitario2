@@ -477,3 +477,352 @@ export function filterOutChileanHolidays(dates: readonly string[]): HolidayFilte
 
   return { validDates, omittedHolidays };
 }
+
+// ==========================================
+// CHILEAN PUBLIC-SECTOR HALF-DAYS (MEDIA JORNADA)
+// Estatuto Administrativo (Ley N° 18.834 art. 71 / Ley N° 18.883 municipal art. 65-68)
+// Official dates: Sept 17 (unless already full holiday by Ley 20.215), Dec 24, Dec 31
+// ==========================================
+
+export type HalfDaySource = 'official' | 'manual';
+
+export interface ManualHalfDayConfig {
+  readonly id: string;
+  readonly date: string; // 'yyyy-MM-dd'
+  readonly name: string;
+  readonly cutoffTime?: string; // defaults to '13:30'
+  readonly createdAt?: string;
+  readonly createdBy?: string;
+}
+
+export interface ChileanHalfDay {
+  readonly date: string; // 'yyyy-MM-dd'
+  readonly name: string;
+  readonly cutoffTime: string; // '13:30'
+  readonly cutoffMinutes: number; // 810
+  readonly source: HalfDaySource;
+  readonly legalReference?: string;
+  readonly id?: string;
+}
+
+export const HALF_DAY_CUTOFF_TIME = '13:30';
+export const HALF_DAY_CUTOFF_MINUTES = 13 * 60 + 30; // 810 min
+export const HALF_DAY_LEGAL_REFERENCE = 'Estatuto Administrativo (Ley N° 18.834 art. 71 / Ley N° 18.883 art. 65-68)';
+const MANUAL_HALF_DAYS_STORAGE_KEY = 'espacios_comunitarios_half_days_v1';
+
+const manualHalfDaysListeners = new Set<() => void>();
+let manualHalfDaysCache: ManualHalfDayConfig[] | null = null;
+let manualHalfDaysVersion = 0;
+
+function isValidIsoDateStr(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export function normalizeManualHalfDays(entries: readonly Partial<ManualHalfDayConfig>[] | null | undefined): ManualHalfDayConfig[] {
+  if (!Array.isArray(entries)) return [];
+  const byDate = new Map<string, ManualHalfDayConfig>();
+  for (const raw of entries) {
+    if (!raw || typeof raw !== 'object') continue;
+    const date = typeof raw.date === 'string' ? raw.date.trim().split('T')[0] : '';
+    if (!isValidIsoDateStr(date)) continue;
+    const name = typeof raw.name === 'string' && raw.name.trim()
+      ? raw.name.trim().slice(0, 120)
+      : 'Media Jornada Institucional';
+    const id = typeof raw.id === 'string' && raw.id.trim()
+      ? raw.id.trim().slice(0, 128)
+      : `mhd_${date}`;
+    byDate.set(date, {
+      id,
+      date,
+      name,
+      cutoffTime: HALF_DAY_CUTOFF_TIME,
+      ...(typeof raw.createdAt === 'string' ? { createdAt: raw.createdAt } : {}),
+      ...(typeof raw.createdBy === 'string' ? { createdBy: raw.createdBy } : {}),
+    });
+  }
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function hydrateManualHalfDaysFromStorage(): ManualHalfDayConfig[] {
+  if (manualHalfDaysCache !== null) return manualHalfDaysCache;
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(MANUAL_HALF_DAYS_STORAGE_KEY);
+      if (raw) {
+        manualHalfDaysCache = normalizeManualHalfDays(JSON.parse(raw));
+        return manualHalfDaysCache;
+      }
+    } catch {
+      // Ignore malformed local cache
+    }
+  }
+  manualHalfDaysCache = [];
+  return manualHalfDaysCache;
+}
+
+export function getManualHalfDays(): ManualHalfDayConfig[] {
+  return hydrateManualHalfDaysFromStorage();
+}
+
+export function setManualHalfDays(entries: readonly Partial<ManualHalfDayConfig>[]): ManualHalfDayConfig[] {
+  const normalized = normalizeManualHalfDays(entries);
+  const prevJson = JSON.stringify(hydrateManualHalfDaysFromStorage());
+  const nextJson = JSON.stringify(normalized);
+  manualHalfDaysCache = normalized;
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(MANUAL_HALF_DAYS_STORAGE_KEY, nextJson);
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+  if (prevJson !== nextJson) {
+    manualHalfDaysVersion += 1;
+    manualHalfDaysListeners.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // Ignore subscriber error
+      }
+    });
+  }
+  return normalized;
+}
+
+export function subscribeManualHalfDays(listener: () => void): () => void {
+  manualHalfDaysListeners.add(listener);
+  return () => {
+    manualHalfDaysListeners.delete(listener);
+  };
+}
+
+export function getManualHalfDaysVersion(): number {
+  return manualHalfDaysVersion;
+}
+
+/**
+ * Returns the statutory Chilean public-sector half-days for a given year:
+ * - September 17 (unless already a full national holiday under Ley 20.215 when Sep 18 is Tuesday)
+ * - December 24 (Christmas Eve)
+ * - December 31 (New Year's Eve)
+ */
+export function getOfficialChileanHalfDays(year: number): ChileanHalfDay[] {
+  const list: ChileanHalfDay[] = [];
+  const holidayMap = getChileanHolidayMap(year);
+
+  const sep17 = formatIsoDate(year, 9, 17);
+  if (!holidayMap[sep17]) {
+    list.push({
+      date: sep17,
+      name: 'Víspera de Fiestas Patrias (Media Jornada)',
+      cutoffTime: HALF_DAY_CUTOFF_TIME,
+      cutoffMinutes: HALF_DAY_CUTOFF_MINUTES,
+      source: 'official',
+      legalReference: HALF_DAY_LEGAL_REFERENCE,
+    });
+  }
+
+  const dec24 = formatIsoDate(year, 12, 24);
+  if (!holidayMap[dec24]) {
+    list.push({
+      date: dec24,
+      name: 'Víspera de Navidad (Media Jornada)',
+      cutoffTime: HALF_DAY_CUTOFF_TIME,
+      cutoffMinutes: HALF_DAY_CUTOFF_MINUTES,
+      source: 'official',
+      legalReference: HALF_DAY_LEGAL_REFERENCE,
+    });
+  }
+
+  const dec31 = formatIsoDate(year, 12, 31);
+  if (!holidayMap[dec31]) {
+    list.push({
+      date: dec31,
+      name: 'Víspera de Año Nuevo (Media Jornada)',
+      cutoffTime: HALF_DAY_CUTOFF_TIME,
+      cutoffMinutes: HALF_DAY_CUTOFF_MINUTES,
+      source: 'official',
+      legalReference: HALF_DAY_LEGAL_REFERENCE,
+    });
+  }
+
+  return list;
+}
+
+/**
+ * Returns all half-days for a given year (official + manually configured), sorted chronologically.
+ */
+export function getChileanHalfDays(
+  year: number,
+  extraManual?: readonly ManualHalfDayConfig[]
+): ChileanHalfDay[] {
+  const holidayMap = getChileanHolidayMap(year);
+  const byDate = new Map<string, ChileanHalfDay>();
+
+  for (const official of getOfficialChileanHalfDays(year)) {
+    byDate.set(official.date, official);
+  }
+
+  const manualSource = extraManual ? normalizeManualHalfDays(extraManual) : getManualHalfDays();
+  const yearPrefix = `${year}-`;
+  for (const manual of manualSource) {
+    if (!manual.date.startsWith(yearPrefix)) continue;
+    if (holidayMap[manual.date]) continue; // Full holiday takes precedence
+    byDate.set(manual.date, {
+      date: manual.date,
+      name: manual.name,
+      cutoffTime: HALF_DAY_CUTOFF_TIME,
+      cutoffMinutes: HALF_DAY_CUTOFF_MINUTES,
+      source: 'manual',
+      id: manual.id,
+      legalReference: 'Media jornada configurada manualmente',
+    });
+  }
+
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Retrieves half-day metadata for a given date, or null if regular day or full national holiday.
+ */
+export function getChileanHalfDayInfo(
+  dateInput: string | Date | null | undefined,
+  extraManual?: readonly ManualHalfDayConfig[]
+): ChileanHalfDay | null {
+  const isoDateString = extractIsoDateString(dateInput);
+  if (!isoDateString) return null;
+
+  // Full Chilean national holidays supersede half-days
+  if (getChileanHolidayInfo(isoDateString)) return null;
+
+  const year = parseInt(isoDateString.split('-')[0], 10);
+  if (isNaN(year)) return null;
+
+  const manualSource = extraManual ? normalizeManualHalfDays(extraManual) : getManualHalfDays();
+  const manualMatch = manualSource.find((entry) => entry.date === isoDateString);
+  if (manualMatch) {
+    return {
+      date: manualMatch.date,
+      name: manualMatch.name,
+      cutoffTime: HALF_DAY_CUTOFF_TIME,
+      cutoffMinutes: HALF_DAY_CUTOFF_MINUTES,
+      source: 'manual',
+      id: manualMatch.id,
+      legalReference: 'Media jornada configurada manualmente',
+    };
+  }
+
+  const official = getOfficialChileanHalfDays(year).find((entry) => entry.date === isoDateString);
+  return official || null;
+}
+
+export function isChileanHalfDay(
+  dateInput: string | Date | null | undefined,
+  extraManual?: readonly ManualHalfDayConfig[]
+): boolean {
+  return Boolean(getChileanHalfDayInfo(dateInput, extraManual));
+}
+
+function parseHalfDayMinutes(timeStr?: string | null): number | null {
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const trimmed = timeStr.trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h === 24 && m === 0) return 24 * 60;
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+/**
+ * Returns true if a reservation schedule occupies any time after the half-day cutoff (13:30).
+ * A slot ending exactly at 13:30 (e.g. 09:00 - 13:30) is allowed; any slot starting >= 13:30,
+ * ending > 13:30, or crossing midnight is blocked unless authorized with key CCD.
+ */
+export function isScheduleAfterHalfDayCutoff(
+  horaInicio?: string | null,
+  horaFin?: string | null,
+  terminaDiaSiguiente = false,
+  cutoffMinutes: number = HALF_DAY_CUTOFF_MINUTES
+): boolean {
+  const startMin = parseHalfDayMinutes(horaInicio);
+  const endMin = parseHalfDayMinutes(horaFin);
+  if (startMin === null) return false;
+  if (startMin >= cutoffMinutes) return true;
+  if (terminaDiaSiguiente) return true;
+  if (endMin !== null && (endMin > cutoffMinutes || endMin <= startMin)) return true;
+  return false;
+}
+
+/**
+ * Returns true if a candidate reservation is blocked by half-day rules (unless CCD authorized).
+ */
+export function isReservationBlockedByHalfDay(
+  reservation: {
+    fecha?: string;
+    horaInicio?: string;
+    horaFin?: string;
+    terminaDiaSiguiente?: boolean;
+  },
+  extraManual?: readonly ManualHalfDayConfig[]
+): ChileanHalfDay | null {
+  const info = getChileanHalfDayInfo(reservation.fecha, extraManual);
+  if (!info) return null;
+  if (
+    isScheduleAfterHalfDayCutoff(
+      reservation.horaInicio,
+      reservation.horaFin,
+      Boolean(reservation.terminaDiaSiguiente),
+      info.cutoffMinutes
+    )
+  ) {
+    return info;
+  }
+  return null;
+}
+
+/**
+ * Returns true if an EXISTING reservation should be removed by half-day automatic cleanup.
+ * Per user preference: only deletes active unauthorized reservations that START at or after 13:30.
+ */
+export function isReservationHalfDayCleanupTarget(
+  reservation: {
+    fecha?: string;
+    horaInicio?: string;
+    estado?: string;
+    eliminada?: boolean;
+    reemplazadaPorReservaId?: string;
+    mediaJornadaAutorizada?: boolean;
+    feriadoAutorizado?: boolean;
+    horarioExtendidoAutorizado?: boolean;
+    claveAutorizacion?: string;
+    claveAutorizacionFeriado?: string;
+    restoredStateVersion?: number;
+  },
+  extraManual?: readonly ManualHalfDayConfig[]
+): boolean {
+  if (!reservation || !reservation.fecha) return false;
+  if (reservation.eliminada === true) return false;
+  if (reservation.reemplazadaPorReservaId) return false;
+  const estado = (reservation.estado || 'activa').toLowerCase();
+  if (estado === 'eliminada' || estado === 'cancelada' || estado === 'rechazada') return false;
+  if (
+    reservation.mediaJornadaAutorizada ||
+    reservation.feriadoAutorizado ||
+    reservation.horarioExtendidoAutorizado ||
+    reservation.claveAutorizacion ||
+    reservation.claveAutorizacionFeriado ||
+    reservation.restoredStateVersion
+  ) {
+    return false;
+  }
+  const info = getChileanHalfDayInfo(reservation.fecha, extraManual);
+  if (!info) return false;
+  const startMin = parseHalfDayMinutes(reservation.horaInicio);
+  return startMin !== null && startMin >= info.cutoffMinutes;
+}
+

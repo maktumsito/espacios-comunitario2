@@ -129,6 +129,8 @@ export const ReservationSchema = z
     }).strip().optional(),
     terminaDiaSiguiente: z.boolean().optional(),
     horarioExtendidoAutorizado: z.boolean().optional(),
+    feriadoAutorizado: z.boolean().optional(),
+    mediaJornadaAutorizada: z.boolean().optional(),
     estado: z.enum(ALLOWED_RESERVATION_STATUSES, {
       message: 'Estado de reserva inválido. Debe ser activa, cancelada, rechazada o eliminada.'
     }).default('activa'),

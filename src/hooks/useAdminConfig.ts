@@ -3,7 +3,8 @@ import {
   SpaceInfo,
   LoanType,
   ActivityTypeItem,
-  EquipmentItem
+  EquipmentItem,
+  ManualHalfDayEntry
 } from '../types';
 import {
   getStoredSpaces,
@@ -15,6 +16,9 @@ import {
   getStoredActivityTypes,
   saveActivityTypeItem,
   deleteActivityTypeItem,
+  getStoredManualHalfDays,
+  saveManualHalfDayEntry,
+  deleteManualHalfDayEntry,
   resetConfigToDefaults,
   reorderSpaces,
   subscribeToAdminConfig,
@@ -50,6 +54,8 @@ export interface UseAdminConfigReturn {
   setActivityTypes: React.Dispatch<React.SetStateAction<ActivityTypeItem[]>>;
   equipment: EquipmentItem[];
   setEquipment: React.Dispatch<React.SetStateAction<EquipmentItem[]>>;
+  manualHalfDays: ManualHalfDayEntry[];
+  setManualHalfDaysState: React.Dispatch<React.SetStateAction<ManualHalfDayEntry[]>>;
   userAccounts: UserAccount[];
   setUserAccounts: React.Dispatch<React.SetStateAction<UserAccount[]>>;
 
@@ -63,6 +69,8 @@ export interface UseAdminConfigReturn {
   handleSaveEquipment: (item: EquipmentItem) => Promise<void>;
   handleDeleteEquipment: (id: string) => Promise<void>;
   handleResetEquipment: () => Promise<void>;
+  handleSaveManualHalfDay: (entry: ManualHalfDayEntry) => Promise<ManualHalfDayEntry[]>;
+  handleDeleteManualHalfDay: (idOrDate: string) => Promise<ManualHalfDayEntry[]>;
   handleResetDefaults: () => Promise<void>;
   handleSaveUser: (user: UserAccount, originalUsername?: string) => Promise<void>;
   handleDeleteUser: (username: string) => Promise<{ success: boolean; message?: string; users?: UserAccount[] }>;
@@ -101,6 +109,7 @@ export function useAdminConfig(
   const [loanTypes, setLoanTypes] = useState<LoanType[]>(() => getStoredLoanTypes());
   const [activityTypes, setActivityTypes] = useState<ActivityTypeItem[]>(() => getStoredActivityTypes());
   const [equipment, setEquipment] = useState<EquipmentItem[]>(() => getStoredEquipment());
+  const [manualHalfDays, setManualHalfDaysState] = useState<ManualHalfDayEntry[]>(() => getStoredManualHalfDays());
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>(() => getAllAuthorizedUsers());
 
   // Subscribe to Users from Firestore across all devices (admins/coordinators only)
@@ -116,7 +125,7 @@ export function useAdminConfig(
     };
   }, [enabled, usersEnabled]);
 
-  // Subscribe to Admin Configuration from Firestore (Spaces, Loans, Activities)
+  // Subscribe to Admin Configuration from Firestore (Spaces, Loans, Activities, Half-Days)
   useEffect(() => {
     if (!enabled) return;
     const unsubConfig = subscribeToAdminConfig((data) => {
@@ -126,6 +135,7 @@ export function useAdminConfig(
       }
       if (data.loanTypes) setLoanTypes(data.loanTypes);
       if (data.activityTypes) setActivityTypes(data.activityTypes);
+      if (data.manualHalfDays) setManualHalfDaysState(data.manualHalfDays);
     });
     return () => {
       if (typeof unsubConfig === 'function') {
@@ -250,6 +260,18 @@ export function useAdminConfig(
     setEquipment(updated);
   }, []);
 
+  const handleSaveManualHalfDay = useCallback(async (entry: ManualHalfDayEntry) => {
+    const updated = await saveManualHalfDayEntry(entry);
+    setManualHalfDaysState(updated);
+    return updated;
+  }, []);
+
+  const handleDeleteManualHalfDay = useCallback(async (idOrDate: string) => {
+    const updated = await deleteManualHalfDayEntry(idOrDate);
+    setManualHalfDaysState(updated);
+    return updated;
+  }, []);
+
   const handleResetDefaults = useCallback(async () => {
     await resetConfigToDefaults();
     const defaults = getStoredSpaces();
@@ -311,6 +333,8 @@ export function useAdminConfig(
     setActivityTypes,
     equipment,
     setEquipment,
+    manualHalfDays,
+    setManualHalfDaysState,
     userAccounts,
     setUserAccounts,
     handleSaveSpace,
@@ -323,6 +347,8 @@ export function useAdminConfig(
     handleSaveEquipment,
     handleDeleteEquipment,
     handleResetEquipment,
+    handleSaveManualHalfDay,
+    handleDeleteManualHalfDay,
     handleResetDefaults,
     handleSaveUser,
     handleDeleteUser,
