@@ -60,11 +60,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setBackdropFailed(true)}
-            className="h-full w-full object-cover object-center scale-[1.04] transition-transform duration-300 ease-out will-change-transform motion-reduce:transform-none motion-reduce:transition-none"
+            className="h-full w-full object-cover object-[55%_60%] scale-[1.04] transition-transform duration-300 ease-out will-change-transform motion-reduce:transform-none motion-reduce:transition-none"
           />
         )}
-        <div className="absolute inset-0 bg-gradient-to-br from-slate-950/82 via-slate-900/68 to-indigo-950/82" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_22%,rgba(37,99,235,0.22),transparent_62%)]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-900/52 to-slate-950/80" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(15,23,42,0.38),transparent_65%)]" />
       </div>
 
       <div className="relative z-10 w-full max-w-md">

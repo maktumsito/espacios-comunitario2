@@ -1,12 +1,11 @@
 import { getSpaceColor, normalizeSpaceName } from './spacesData';
-import loginAtriumImg from '../assets/images/space_login_atrium_1798565272991.jpg';
 import auditorioImg from '../assets/images/space_auditorio_1798565273724.jpg';
 import gimnasioImg from '../assets/images/space_gimnasio_deportes_1798565274591.jpg';
 import espejosImg from '../assets/images/space_espejos_danza_1798565273789.jpg';
 import salasImg from '../assets/images/space_sala_clases_1798565276604.jpg';
 import cocinaPatioImg from '../assets/images/space_cocina_patio_1798565275903.jpg';
 
-export const LOGIN_ATRIUM_IMAGE = loginAtriumImg;
+export const LOGIN_ATRIUM_IMAGE = '/assets/aistudio/image_7e4634ec.png';
 
 const IMG_AUDITORIO = auditorioImg;
 const IMG_GIMNASIO = gimnasioImg;
