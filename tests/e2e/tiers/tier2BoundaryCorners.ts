@@ -46,7 +46,6 @@ import {
 import { isChileanHoliday } from '../../../src/utils/holidayUtils';
 import {
   clampAndFixCalendarDate,
-  EXTENSION_AUTH_KEY,
   validateEmail,
   validatePhone,
   validateRut,
@@ -972,13 +971,13 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
             fecha: '2026-10-21',
             horaInicio: '22:30',
             horaFin: '23:30',
+            horarioExtendidoAutorizado: true,
           }),
         ],
         existingReservations: [],
         spaces: SYNTHETIC_SPACES,
         user: SYNTHETIC_USERS.reception,
         mode: 'create',
-        extensionOverrideKey: EXTENSION_AUTH_KEY,
       });
       e2eAssert.equal(extAttempt.valid, false);
       e2eAssert.equal(extAttempt.errors[0].code, 'EXTENSION_MANAGER_REQUIRED');
@@ -1044,7 +1043,6 @@ export const TIER2_SCENARIOS: E2EScenario[] = [
           spaces: SYNTHETIC_SPACES,
           user: SYNTHETIC_USERS.reception,
           mode: 'create',
-          holidayOverrideKey: 'CLAVE_INVALIDA',
         });
         e2eAssert.equal(res.valid, false);
         e2eAssert.equal(res.errors[0].code, 'HOLIDAY_BLOCKED');

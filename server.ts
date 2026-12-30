@@ -1,3 +1,5 @@
+import { SpaceRatingInputSchema } from './src/schemas/spaceRatingSchema';
+import { EmailRequestSchema } from './src/schemas/emailRequestSchema';
 import { normalizeWeekendSchedule, isWeekendDispatchDue } from './src/utils/weekendDispatch';
 import { registerPublicFiles } from './server/publicFiles';
 import { registerBackupApi } from './server/backupApi';
@@ -27,6 +29,7 @@ import { SecurityAuditLogger, extractClientIp } from './server/securityAudit';
 import { requireAuthHeaderBeforeLargeBody, requireSameOriginForBrowserWrites, securityHeadersMiddleware } from './server/securityHeaders';
 import { SlidingWindowRateLimiter } from './server/rateLimiter';
 import firebaseAppletConfig from './firebase-applet-config.json';
+import { reservationPermission } from './src/utils/userPermissions';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -54,7 +57,7 @@ import { buildRfc2822Email, calculateActivityDatesForDispatchDate } from './src/
 import { formatDateDDMMYYYY } from './src/utils/dateUtils';
 
 // Load environment variables
-dotenv.config();
+if (process.env.VITE_LOCAL_TEST_MODE !== 'true') dotenv.config();
 const localTestMode = process.env.VITE_LOCAL_TEST_MODE === 'true';
 
 // The container routes ingress through nginx on port 8080 to localhost:3000.
@@ -899,7 +902,12 @@ async function startServer() {
       const role = String(decodeFirestoreField(docFields.role) || 'Visualizador');
       const isActive = decodeFirestoreField(docFields.estado) !== 'Inactivo';
       if (!isActive) return null;
-      const isAdmin = role === 'Administrador' || Boolean(decodeFirestoreField(docFields.isMasterAdmin));
+      const permissionProfile = {
+        role,
+        canCreateReservations: decodeFirestoreField(docFields.canCreateReservations),
+        canEditReservations: decodeFirestoreField(docFields.canEditReservations),
+        canDeleteReservations: decodeFirestoreField(docFields.canDeleteReservations),
+      };
       const profile = {
         u: String(decodeFirestoreField(docFields.username) || email),
         username: String(decodeFirestoreField(docFields.username) || email),
@@ -907,9 +915,9 @@ async function startServer() {
         name: String(decodeFirestoreField(docFields.name) || email),
         role,
         isMasterAdmin: Boolean(decodeFirestoreField(docFields.isMasterAdmin)),
-        canCreateReservations: isAdmin || Boolean(decodeFirestoreField(docFields.canCreateReservations)),
-        canEditReservations: isAdmin || Boolean(decodeFirestoreField(docFields.canEditReservations)),
-        canDeleteReservations: isAdmin || Boolean(decodeFirestoreField(docFields.canDeleteReservations)),
+        canCreateReservations: reservationPermission(permissionProfile, 'canCreateReservations'),
+        canEditReservations: reservationPermission(permissionProfile, 'canEditReservations'),
+        canDeleteReservations: reservationPermission(permissionProfile, 'canDeleteReservations'),
       };
       if (verifiedClientUserCache.size >= 500) {
         verifiedClientUserCache.delete(verifiedClientUserCache.keys().next().value!);
@@ -1031,26 +1039,12 @@ async function startServer() {
         });
       }
 
-      const { to, subject, bodyText, html, purpose } = req.body;
-      if (!to || !subject || !bodyText || typeof subject !== 'string' || typeof bodyText !== 'string') {
-        return res.status(400).json({ error: 'Missing required fields: to, subject, bodyText' });
+      const input = EmailRequestSchema.safeParse(req.body);
+      if (!input.success) {
+        return res.status(400).json({ success: false, error: `Correo inválido. Revisa ${input.error.issues[0]?.path.join('.') || 'los datos del mensaje'}.` });
       }
-      if (html !== undefined && typeof html !== 'string') {
-        return res.status(400).json({ error: 'Formato HTML de correo inválido.' });
-      }
-
-      // Security check: validate recipient addresses to prevent open relay / arbitrary external spamming
-      const rawList = Array.isArray(to) ? to : [to];
-      if (rawList.length === 0 || rawList.length > 25) {
-        return res.status(400).json({ success: false, error: 'Indica entre 1 y 25 destinatarios válidos.' });
-      }
-      const recipientList = [...new Set(rawList.map((t: unknown) => String(t).trim().toLowerCase()))];
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-      for (const email of recipientList) {
-        if (/[\r\n\0]/.test(email) || email.length > 254 || !emailRegex.test(email)) {
-          return res.status(400).json({ success: false, error: `Dirección de correo inválida: ${email}` });
-        }
-      }
+      const { to, subject, bodyText, html, purpose } = input.data;
+      const recipientList = [...new Set((Array.isArray(to) ? to : [to]).map(address => address.toLowerCase()))];
 
       let attachments: EmailAttachmentServer[] | undefined;
       if (req.body.attachments !== undefined) {
@@ -1139,13 +1133,12 @@ async function startServer() {
     // -------------------------------------------------------------
     app.post('/api/ratings/validate-and-save', requireAuth, requireReservationWriter, async (req, res) => {
     try {
-      const { rating, reservation } = req.body;
-      if (!rating) {
-        return res.status(400).json({
-          success: false,
-          error: 'Faltan datos obligatorios: rating es requerido.'
-        });
+      const reservation = req.body?.reservation;
+      const input = SpaceRatingInputSchema.safeParse(req.body?.rating);
+      if (!input.success) {
+        return res.status(400).json({ success: false, error: `Calificación inválida. Revisa ${input.error.issues[0]?.path.join('.') || 'sus datos'}.` });
       }
+      const rating = input.data;
 
       const reservationId = String(rating.reservaId || rating.reservationId || reservation?.id || '').trim();
       if (!/^[\w-]{1,128}$/.test(reservationId)) {
@@ -1339,7 +1332,7 @@ async function startServer() {
     }
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, localTestMode ? '127.0.0.1' : '0.0.0.0', () => {
     console.log(`[Server] Running on http://0.0.0.0:${PORT} (mode: ${isProdMode ? 'production' : 'development'}, firestore: ${serverDbEnabled ? 'admin-sdk' : 'client-sdk'})`);
     console.log(`[Server] Chile Time: ${getSantiagoTime().dateStr} ${getSantiagoTime().timeFormatted}`);
     if (isEmulatorDatabaseEnabled()) {

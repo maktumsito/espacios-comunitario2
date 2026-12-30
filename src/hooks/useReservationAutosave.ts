@@ -13,7 +13,7 @@ export interface DraftEditScope {
 }
 
 export interface DraftFormSettings {
-  holidayOverrideKey: string;
+  holidayApprovalRequested: boolean;
   extendedAuthKey: string;
   includeHolidaysInSeries: boolean;
   generateFullSeries: boolean;

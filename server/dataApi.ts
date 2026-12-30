@@ -5,6 +5,9 @@ import { isDeepStrictEqual } from "node:util";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { z } from "zod";
+import { InventoryNameSchema, InventoryQuantitySchema } from '../src/schemas/inventorySchema';
+import { SpaceBlockSchema } from '../src/schemas/spaceBlockSchema';
+import { UserAccountSaveSchema, UserPasswordChangeSchema } from '../src/schemas/userAccountSchema';
 import type { AppSessions } from "./appSession";
 import { hashPassword, publicProfile, verifyPassword } from "./passwords";
 import { defaultNewUserPermissions, isReservationPermissionAdmin, reservationPermission, reservationPermissionKeys, RESERVATION_PERMISSION_ADMIN_USERNAME } from '../src/utils/userPermissions';
@@ -224,9 +227,9 @@ const wrap =
   };
 
 function inventoryName(value: unknown): string {
-  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
-  if (!name || name.length > 120) throw new ApiFailure(400, 'Escribe un nombre de hasta 120 caracteres.');
-  return name;
+  const parsed = InventoryNameSchema.safeParse(value);
+  if (!parsed.success) throw new ApiFailure(400, 'Escribe un nombre de hasta 120 caracteres.');
+  return parsed.data;
 }
 
 function inventoryId(name: string): string {
@@ -303,7 +306,7 @@ function registerInventoryApi(app: Express, db: Firestore, sessions: AppSessions
     const { locationId, generation = '', quantity, previousQuantity, minimumQuantity, previousMinimumQuantity } = req.body || {};
     const name = inventoryName(req.body?.name);
     const validQuantity = (value: unknown): value is number =>
-      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+      InventoryQuantitySchema.safeParse(value).success;
     if (!validQuantity(quantity) || (previousQuantity !== null && !validQuantity(previousQuantity))) {
       throw new ApiFailure(400, 'La cantidad debe ser un número entero mayor o igual a cero.');
     }
@@ -969,6 +972,17 @@ export function registerDataApi(
         )
           throw new ApiFailure(400, "Documento no válido o demasiado grande.");
         let data = w.data;
+        if (p[0] === "bloqueos_espacios" && w.type !== "delete") {
+          const candidate = w.type === "update" || w.options?.merge
+            ? { ...existingTokenDoc?.data(), ...data }
+            : data;
+          const parsed = SpaceBlockSchema.safeParse(candidate);
+          if (!parsed.success || parsed.data.id !== p[1]) {
+            const issue = parsed.error?.issues[0];
+            throw new ApiFailure(400, issue ? `Bloqueo inválido en ${issue.path.join('.')}. ${issue.message}` : 'Identificador de bloqueo inválido.');
+          }
+          data = parsed.data;
+        }
         if (p[0] === "fcm_tokens" && w.type !== "delete") {
           const parsedToken = fcmTokenWriteSchema.safeParse(w.data);
           if (!parsedToken.success) throw new ApiFailure(400, "Registro de dispositivo no válido.");
@@ -1025,47 +1039,16 @@ export function registerDataApi(
     wrap(async (req, res) => {
       const actor = (req as any).user;
       requireManager(actor);
-      const input = req.body.user || {};
-      const username = String(input.username || "")
-          .trim()
-          .toLowerCase(),
-        oldName = String(req.body.originalUsername || username)
-          .trim()
-          .toLowerCase();
+      const parsed = UserAccountSaveSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ApiFailure(400, `Perfil no válido. Revisa ${parsed.error.issues[0]?.path.join('.') || 'los campos del perfil'}.`);
+      }
+      const { user: input, originalUsername, password } = parsed.data;
+      const username = input.username;
+      const oldName = originalUsername || username;
       if ([username, oldName].includes(RESERVATION_PERMISSION_ADMIN_USERNAME) && !isReservationPermissionAdmin(actor))
         throw new ApiFailure(403, 'Solo Cristian Shute puede modificar su cuenta de administración de permisos.');
-      if (
-        !username ||
-        username.length > 150 ||
-        typeof input.name !== "string" ||
-        !input.name.trim() ||
-        input.name.length > 200 ||
-        ![
-          "Administrador",
-          "Coordinador",
-          "Recepción",
-          "Gestión",
-          "Auxiliar",
-          "Técnico",
-        ].includes(input.role)
-      )
-        throw new ApiFailure(400, "Perfil no válido.");
-      const password = req.body.password;
-      if (password !== undefined && typeof password !== 'string')
-        throw new ApiFailure(400, 'Contraseña no válida.');
-      if (input.email !== undefined && (typeof input.email !== 'string' || input.email.length > 200 || (input.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))))
-        throw new ApiFailure(400, 'Correo electrónico de perfil no válido.');
-      if (input.phone !== undefined && (typeof input.phone !== 'string' || input.phone.length > 40))
-        throw new ApiFailure(400, 'Teléfono de perfil no válido.');
-      if (input.initials !== undefined && (typeof input.initials !== 'string' || input.initials.length > 8))
-        throw new ApiFailure(400, 'Iniciales de perfil no válidas.');
-      if (input.avatarColor !== undefined && (typeof input.avatarColor !== 'string' || input.avatarColor.length > 50 || !/^[a-z0-9-]+$/i.test(input.avatarColor)))
-        throw new ApiFailure(400, 'Color de avatar no válido.');
-      if (input.isCustom !== undefined && typeof input.isCustom !== 'boolean')
-        throw new ApiFailure(400, 'Marca de perfil personalizado no válida.');
-      const cleanPassword = password?.trim();
-      if (cleanPassword && (cleanPassword.length < 8 || cleanPassword.length > 256))
-        throw new ApiFailure(400, 'La contraseña debe tener entre 8 y 256 caracteres.');
+      const cleanPassword = password;
       const newHash = cleanPassword ? await hashPassword(cleanPassword) : undefined;
       let permissionOrRoleChanged = false;
       let isNewAccount = false;
@@ -1208,20 +1191,17 @@ export function registerDataApi(
     "/api/users/password",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const actor = (req as any).user,
-        token = req.get('authorization') || req.get('x-auth-session') || '',
-        username = String(req.body.username || "")
-          .trim()
-          .toLowerCase(),
-        override = req.body.override === true && actor.isMasterAdmin === true;
+      const parsed = UserPasswordChangeSchema.safeParse(req.body);
+      if (!parsed.success) throw new ApiFailure(400, 'Indica el usuario y una contraseña nueva de 8 a 256 caracteres.');
+      const actor = (req as any).user;
+      const token = req.get('authorization') || req.get('x-auth-session') || '';
+      const { username, newPassword } = parsed.data;
+      const currentPassword = parsed.data.currentPassword?.trim() || '';
+      const override = parsed.data.override === true && actor.isMasterAdmin === true;
       if (username !== actor.username && !override)
         throw new ApiFailure(403, "Solo puedes cambiar tu propia contraseña.");
       if (username === RESERVATION_PERMISSION_ADMIN_USERNAME && !isReservationPermissionAdmin(actor))
         throw new ApiFailure(403, "Solo Cristian Shute puede modificar la contraseña de su cuenta protegida.");
-      const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
-      const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword.trim() : '';
-      if (newPassword.length < 8 || newPassword.length > 256)
-        throw new ApiFailure(400, 'La contraseña debe tener entre 8 y 256 caracteres.');
       const next = await hashPassword(newPassword);
       await db.runTransaction(async (tx) => {
         const ref = db.doc(`usuarios_sistema/${accountId(username)}`);

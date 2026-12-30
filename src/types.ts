@@ -55,6 +55,8 @@ export interface Reservation {
   equipamientoSolicitado?: ReservationEquipmentRequest[];
   terminaDiaSiguiente?: boolean;
   horarioExtendidoAutorizado?: boolean;
+  /** Solicitud para el guardado. El servidor la descarta antes de persistir. */
+  solicitaExcepcionCalendario?: boolean;
   feriadoAutorizado?: boolean;
   mediaJornadaAutorizada?: boolean;
   claveAutorizacion?: string;

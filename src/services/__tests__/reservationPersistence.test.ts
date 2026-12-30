@@ -73,8 +73,8 @@ describe.skipIf(process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8087')('isola
     } finally {cleanup();}
   });
   it('keeps holiday authorization independent from extended-hours authorization', async () => {
-    await service.saveReservation(make('holiday', {fecha:'2026-12-25', claveAutorizacion:'ccd2026', claveAutorizacionFeriado:'CCD'}));
-    await expect(service.saveReservation(make('holiday-conflict', {fecha:'2026-12-25', claveAutorizacionFeriado:'CCD'}))).rejects.toThrow(/conflicto/i);
+    await service.saveReservation(make('holiday', {fecha:'2026-12-25', feriadoAutorizado:true}));
+    await expect(service.saveReservation(make('holiday-conflict', {fecha:'2026-12-25', feriadoAutorizado:true}))).rejects.toThrow(/conflicto/i);
     await expect(service.saveReservation(make('unauthorized-holiday', {fecha:'2026-12-25', espacio:'SALA 3'}))).rejects.toThrow(/feriado/i);
   });
   it('restores an authorized snapshot with existing overlaps and replaces confirmed cache', async () => {

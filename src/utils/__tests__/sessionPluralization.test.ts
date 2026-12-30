@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { formatSessionCounts } from '../../components/AdminRecurringView';
-import { checkLoanScheduleLimit, EXTENSION_AUTH_KEY } from '../validationUtils';
+import { checkLoanScheduleLimit } from '../validationUtils';
 
 describe('sessionPluralization', () => {
   it('formats singular session count correctly: "1 sesión: 1 futura, 0 pasadas"', () => {
@@ -24,7 +24,6 @@ describe('loanScheduleLimitValidation', () => {
     const result = checkLoanScheduleLimit('08:00', '10:00');
     expect(result.requiresAuthorization).toBe(true);
     expect(result.isOutsideRegularHours).toBe(true);
-    expect(EXTENSION_AUTH_KEY).toBe('ccd2026');
   });
 
   it('does not flag normal hours such as 09:00 to 11:00', () => {

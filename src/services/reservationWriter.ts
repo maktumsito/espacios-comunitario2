@@ -21,7 +21,6 @@ import {
 import {
   isChileanHoliday,
   isReservationBlockedByHalfDay,
-  verifyHolidayOverrideKey,
   type ManualHalfDayConfig,
 } from "../utils/holidayUtils";
 import { validateReservationWithZod } from "../schemas/reservationSchema";
@@ -54,7 +53,6 @@ export interface WriteResult {
 }
 export interface WriteOptions {
   /** Transient only: sent to the trusted API and never copied into the retry journal. */
-  holidayAuthorizationKeys?: Record<string, string>;
   activateSpaceIds?: string[];
   distributionDate?: string;
   requireAtomic?: boolean;
@@ -326,6 +324,7 @@ function prepareWriteRow(
   r: Reservation,
   authorizedHolidayDate?: string,
   manualHalfDays?: readonly ManualHalfDayConfig[],
+  sendToServer = false,
 ): Reservation {
   const preNormalized = normalizeReservationInput(r);
   const normalized = {
@@ -346,42 +345,36 @@ function prepareWriteRow(
   const check = validateReservationWithZod(normalized);
   if (!check.success) throw new Error(check.firstError);
   const activeForAvailability = isReservationActiveForAvailability(normalized, new Set());
-  const providedCcdValid = verifyHolidayOverrideKey(
-    normalized.claveAutorizacionFeriado || normalized.claveAutorizacion || "",
-  );
   if (
+    !sendToServer &&
     !r.restoredStateVersion &&
     activeForAvailability &&
     isChileanHoliday(normalized.fecha) &&
     authorizedHolidayDate !== normalized.fecha &&
-    !providedCcdValid
+    normalized.feriadoAutorizado !== true
   ) {
     throw new Error(
-      `La fecha ${normalized.fecha} es feriado y requiere autorización CCD.`,
+      `La fecha ${normalized.fecha} es feriado y requiere autorización de un Administrador o Coordinador.`,
     );
   }
   const halfDayBlock = activeForAvailability
     ? isReservationBlockedByHalfDay(normalized, manualHalfDays)
     : null;
   if (
+    !sendToServer &&
     !r.restoredStateVersion &&
     halfDayBlock &&
     authorizedHolidayDate !== normalized.fecha &&
-    !normalized.mediaJornadaAutorizada &&
-    !providedCcdValid
+    normalized.mediaJornadaAutorizada !== true
   ) {
     throw new Error(
-      `La fecha ${normalized.fecha} es media jornada (${halfDayBlock.name}) con bloqueo desde las ${halfDayBlock.cutoffTime} y requiere autorización CCD.`,
+      `La fecha ${normalized.fecha} es media jornada (${halfDayBlock.name}) con bloqueo desde las ${halfDayBlock.cutoffTime} y requiere autorización de un Administrador o Coordinador.`,
     );
   }
-  // Never persist plaintext authorization keys into Firestore documents
-  // Keep non-secret authorization markers; the API independently verifies the transient key.
-  if (isChileanHoliday(normalized.fecha) && activeForAvailability)
-    (normalized as any).feriadoAutorizado = true;
-  if (halfDayBlock)
-    (normalized as any).mediaJornadaAutorizada = true;
+  // Legacy credentials are discarded. Only server-authorized markers are persisted.
   delete normalized.claveAutorizacionFeriado;
   delete normalized.claveAutorizacion;
+  if (!sendToServer) delete normalized.solicitaExcepcionCalendario;
   return normalized;
 }
 
@@ -491,9 +484,13 @@ export async function writeReservations(
   clean: (r: Reservation) => object,
   options: WriteOptions = {},
 ): Promise<WriteResult> {
+  const toServer = usesDataApi();
+  if (!toServer && !options.serverHooks && (db.type === "firestore" || db.type === "firestore-lite")) {
+    throw new ReservationInputError("El servicio de reservas no está disponible. Conserva el borrador y vuelve a intentar cuando se restablezca.");
+  }
   if (options.auditRestore && !options.requireAtomic)
     throw new ReservationInputError("La restauración requiere una transacción atómica.");
-  if (options.activateSpaceIds?.length && !usesDataApi() && !options.serverHooks)
+  if (options.activateSpaceIds?.length && !toServer && !options.serverHooks)
     throw new ReservationInputError('La activación de espacios debe confirmarse mediante el servidor.');
   const items = input.map((r) => {
     try {
@@ -501,6 +498,7 @@ export async function writeReservations(
         r,
         options.serverHooks?.authorizedHolidayDates?.get(r.id),
         options.serverHooks?.manualHalfDays,
+        toServer,
       );
     } catch (error: any) {
       throw new ReservationInputError(
@@ -552,7 +550,7 @@ export async function writeReservations(
   )
     throw new ReservationInputError("Conflicto entre las reservas de la operación.");
   const previous = new Map<string, Reservation>();
-  if (usesDataApi()) {
+  if (toServer) {
     const operation: PendingOperation = {
       id: operationId,
       actor: options.actor,
@@ -586,10 +584,6 @@ export async function writeReservations(
             restoreLogId: original.auditRestore?.logId,
             distributionDate: original.distributionDate,
             activateSpaceIds: original.activateSpaceIds,
-            holidayAuthorizationKeys: Object.fromEntries(input.flatMap(row => {
-              const key = row.claveAutorizacionFeriado || row.claveAutorizacion;
-              return key ? [[row.id, key]] : [];
-            })),
           },
         },
         async (progress) => {

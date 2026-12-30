@@ -192,7 +192,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             onClick={() => onNewReservationWithSlot(space.name, dateStr, startH, endH)}
             aria-label={
               isHalfDayBlockedSlot && halfDayInfo
-                ? `Horario bloqueado por media jornada en ${space.name} a las ${startH} (requiere clave CCD)`
+                ? `Horario bloqueado por media jornada en ${space.name} a las ${startH} (requiere autorización)`
                 : isEarlySlot
                 ? `Reservar ${space.name} desde las 08:30`
                 : `Reservar ${space.name} a las ${startH}`
@@ -202,7 +202,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             }`}
             title={
               isHalfDayBlockedSlot && halfDayInfo
-                ? `Horario bloqueado por media jornada desde las ${halfDayInfo.cutoffTime}. Haz clic e ingresa la clave CCD para abrir el formulario.`
+                ? `Horario bloqueado por media jornada desde las ${halfDayInfo.cutoffTime}. Selecciona el horario para consultar la autorización.`
                 : isEarlySlot
                 ? `Haga clic para reservar en ${space.name} desde las 08:30 (ingreso manual si requiere antes)`
                 : `Haga clic para reservar en ${space.name} a las ${startH}`
@@ -211,7 +211,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
             {isHalfDayBlockedSlot ? (
               <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900 bg-amber-50/95 border border-amber-300/90 px-1.5 py-0.5 rounded shadow-2xs transition motion-reduce:transition-none pointer-events-none">
                 <Lock className="w-2.5 h-2.5 text-amber-700 shrink-0" aria-hidden="true" />
-                <span>Clave CCD</span>
+                <span>Autorización</span>
               </span>
             ) : (
               <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 text-[10px] font-semibold text-blue-700 bg-white/90 px-1.5 py-0.5 rounded shadow-2xs transition motion-reduce:transition-none pointer-events-none">

@@ -29,6 +29,7 @@ import {
   isAfter,
   getDay
 } from 'date-fns';
+import { endOfCalendarYear } from '../utils/recurrenceDates';
 import { es } from 'date-fns/locale';
 import { Reservation, SpaceInfo, ActivityTypeItem } from '../types';
 import { getEnabledSpaces } from '../utils/spaceAvailability';
@@ -430,13 +431,9 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
   const [newHoraInicio, setNewHoraInicio] = useState('10:00');
   const [newHoraFin, setNewHoraFin] = useState('11:30');
   const [newFechaInicio, setNewFechaInicio] = useState(todayStr);
-  const [newFechaFin, setNewFechaFin] = useState(() => {
-    try {
-      return format(addMonths(new Date(), 2), 'yyyy-MM-dd');
-    } catch {
-      return '2026-12-31';
-    }
-  });
+  const [newFechaFin, setNewFechaFin] = useState(() =>
+    format(addMonths(parseISO(todayStr), 2), 'yyyy-MM-dd')
+  );
   const [newSelectedDays, setNewSelectedDays] = useState<number[]>([new Date().getDay()]);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newSeriesError, setNewSeriesError] = useState<string | null>(null);
@@ -1005,7 +1002,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setNewEndDate('2026-12-31');
+                      setNewEndDate(endOfCalendarYear(newEndDate || modifyingSeries.fechaInicio));
                     }}
                     className="min-h-11 px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-[var(--border-control)] text-slate-700 font-bold cursor-pointer transition motion-reduce:transition-none"
                   >
@@ -1318,7 +1315,7 @@ export const AdminRecurringView: React.FC<AdminRecurringViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setNewFechaFin('2026-12-31');
+                      setNewFechaFin(endOfCalendarYear(newFechaInicio || todayStr));
                     }}
                     className="min-h-11 px-3 py-1 rounded-md bg-white hover:bg-blue-100 text-blue-800 font-bold border border-[var(--border-control)] cursor-pointer transition motion-reduce:transition-none"
                   >

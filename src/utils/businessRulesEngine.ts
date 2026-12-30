@@ -34,15 +34,13 @@ import { formatDateDDMMYYYY, getChileLocalDateString } from './dateUtils';
 import { findEquipmentShortage, resolveEquipment } from './equipmentAllocation';
 import {
   getChileanHolidayInfo,
-  isChileanHoliday,
-  verifyHolidayOverrideKey
+  isChileanHoliday
 } from './holidayUtils';
 import { getDisabledSpaceNames } from './spaceAvailability';
 import {
   checkLoanScheduleLimit,
   checkSpaceCapacityWarning,
-  validateTimeRange,
-  verifyExtensionAuthKey
+  validateTimeRange
 } from './validationUtils';
 
 export type ReservationLifecycleState =
@@ -85,8 +83,6 @@ export interface BusinessRulesValidationOptions {
   allowHolidayOverride?: boolean;
   allowExtensionOverride?: boolean;
   allowDeletedRestore?: boolean;
-  holidayOverrideKey?: string;
-  extensionOverrideKey?: string;
   excludeReservationIds?: ReadonlySet<string> | readonly string[];
   excludeSeriesId?: string;
 }
@@ -470,8 +466,6 @@ export function validateReservationBusinessRules(
     allowHolidayOverride = false,
     allowExtensionOverride = false,
     allowDeletedRestore = false,
-    holidayOverrideKey = '',
-    extensionOverrideKey = '',
     excludeReservationIds,
     excludeSeriesId
   } = options;
@@ -672,10 +666,7 @@ export function validateReservationBusinessRules(
           const hasValidExtensionAuth =
             allowExtensionOverride ||
             alreadyAuthorizedSameSchedule ||
-            Boolean(cand.horarioExtendidoAutorizado) ||
-            verifyExtensionAuthKey(
-              extensionOverrideKey || cand.claveAutorizacion || ''
-            );
+            Boolean(cand.horarioExtendidoAutorizado);
 
           if (!hasValidExtensionAuth) {
             errors.push({
@@ -712,9 +703,7 @@ export function validateReservationBusinessRules(
         const holidayInfo = getChileanHolidayInfo(cand.fecha);
         const holidayAuthorized =
           allowHolidayOverride ||
-          verifyHolidayOverrideKey(
-            holidayOverrideKey || cand.claveAutorizacionFeriado || ''
-          );
+          cand.feriadoAutorizado === true;
         if (!holidayAuthorized) {
           errors.push({
             code: 'HOLIDAY_BLOCKED',

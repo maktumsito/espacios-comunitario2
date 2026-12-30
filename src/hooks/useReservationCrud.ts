@@ -1045,7 +1045,7 @@ export function useReservationCrud({
           previousById: existingById,
           allowConflictOverride,
           allowBirthdayLimitOverride,
-          allowHolidayOverride: Boolean(batchUpdateInfo.replacementOriginal || reserva.claveAutorizacionFeriado),
+          allowHolidayOverride: Boolean(batchUpdateInfo.replacementOriginal || (reserva.feriadoAutorizado && isCoordinatorOrAdmin(currentUser))),
           excludeReservationIds: [...cleanAffectedIds, ...(batchUpdateInfo.deletedIds || [])]
         });
         if (!batchRuleCheck.valid) {

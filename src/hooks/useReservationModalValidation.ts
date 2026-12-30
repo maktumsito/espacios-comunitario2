@@ -13,7 +13,7 @@ import {
   validatePhone,
   validateTimeRange,
   checkLoanScheduleLimit,
-  verifyExtensionAuthKey,
+  EXTENDED_HOURS_APPROVAL,
   validateActivityDescription,
   checkSpaceCapacityWarning,
   MAX_ACTIVITY_DESCRIPTION_LENGTH,
@@ -257,8 +257,8 @@ export function useReservationModalValidation({
 
   const isExtensionAuthorized = useMemo(() => {
     if (!loanScheduleCheck.requiresAuthorization) return true;
-    return verifyExtensionAuthKey(extendedAuthKey);
-  }, [loanScheduleCheck.requiresAuthorization, extendedAuthKey]);
+    return isManagerUser && extendedAuthKey === EXTENDED_HOURS_APPROVAL;
+  }, [loanScheduleCheck.requiresAuthorization, extendedAuthKey, isManagerUser]);
 
   const descriptionValidation = useMemo<ActivityDescriptionValidationResult>(() => {
     return validateActivityDescription(formData.descripcion, MAX_ACTIVITY_DESCRIPTION_LENGTH);
@@ -824,7 +824,7 @@ export function useReservationModalValidation({
       if (singleDateHolidayInfo && !isHolidayAuthorized) {
         if (showAlert) {
           showFormFeedback(
-            `🚫 FECHA EN DÍA FERIADO NACIONAL: El día ${formatDateDDMMYYYY(targetDate)} es feriado (${singleDateHolidayInfo.name}). Para autorizarla debes ingresar la clave especial CCD.`,
+            `🚫 FECHA EN DÍA FERIADO NACIONAL: El día ${formatDateDDMMYYYY(targetDate)} es feriado (${singleDateHolidayInfo.name}). Para autorizarla debes solicitar autorización a un administrador o coordinador.`,
             'warning'
           );
         }
@@ -846,7 +846,7 @@ export function useReservationModalValidation({
         } else {
           if (specificHolidayAnalysis.validDates.length === 0) {
             if (showAlert) {
-              showFormFeedback(`🚫 Todas las fechas seleccionadas son días feriados en Chile (${specificHolidayAnalysis.omittedHolidays.map(h => `${formatDateDDMMYYYY(h.date)}: ${h.holiday.name}`).join(', ')}). Los feriados están bloqueados por defecto. Para autorizarlos debes ingresar la clave especial CCD.`, 'warning');
+              showFormFeedback(`🚫 Todas las fechas seleccionadas son días feriados en Chile (${specificHolidayAnalysis.omittedHolidays.map(h => `${formatDateDDMMYYYY(h.date)}: ${h.holiday.name}`).join(', ')}). Los feriados están bloqueados por defecto. Para autorizarlos debes solicitar autorización a un administrador o coordinador.`, 'warning');
             }
             return false;
           }
@@ -868,7 +868,7 @@ export function useReservationModalValidation({
     if (halfDayBlockedSlot && !isHolidayAuthorized) {
       if (showAlert) {
         showFormFeedback(
-          `🚫 MEDIA JORNADA (BLOQUEO DESDE ${halfDayBlockedSlot.halfDay.cutoffTime}): El día ${formatDateDDMMYYYY(halfDayBlockedSlot.fecha)} corresponde a ${halfDayBlockedSlot.halfDay.name}. Todo horario posterior a las ${halfDayBlockedSlot.halfDay.cutoffTime} está bloqueado. Para autorizarlo excepcionalmente ingresa la clave especial CCD.`,
+          `🚫 MEDIA JORNADA (BLOQUEO DESDE ${halfDayBlockedSlot.halfDay.cutoffTime}): El día ${formatDateDDMMYYYY(halfDayBlockedSlot.fecha)} corresponde a ${halfDayBlockedSlot.halfDay.name}. Todo horario posterior a las ${halfDayBlockedSlot.halfDay.cutoffTime} está bloqueado. Para autorizarlo excepcionalmente solicita autorización a un administrador o coordinador.`,
           'warning'
         );
       }

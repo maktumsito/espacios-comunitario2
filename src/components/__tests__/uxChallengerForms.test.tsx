@@ -137,7 +137,7 @@ describe('M4 Forms & Modals regression checks', () => {
     fireEvent.change(desc, { target: { value: 'Actividad Feriado' } });
     fireEvent.click(document.getElementById('wizard-step-tab-2')!);
     fireEvent.click(document.getElementById('wizard-step-tab-3')!);
-    expect(document.activeElement).toBe(document.getElementById('input-reserva-clave-ccd'));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Autorizar excepción' }));
     unmount();
 
     openReservationModal();

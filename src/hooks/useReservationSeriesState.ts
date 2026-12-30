@@ -8,8 +8,7 @@ import {
   getChileanHalfDayInfo,
   getChileanHolidayInfo,
   getManualHalfDaysVersion,
-  subscribeManualHalfDays,
-  verifyHolidayOverrideKey
+  subscribeManualHalfDays
 } from '../utils/holidayUtils';
 import { getResponsibleHistoryAlert } from '../services/ratingService';
 import { getDeletedIds } from '../services/reservationService';
@@ -30,7 +29,7 @@ interface UseReservationSeriesStateProps {
   specificDates: string[];
   formData: Partial<Reservation>;
   includeHolidaysInSeries: boolean;
-  holidayOverrideKey: string;
+  holidayApprovalRequested: boolean;
   ratings?: SpaceRating[];
 }
 
@@ -49,7 +48,7 @@ export function useReservationSeriesState({
   specificDates,
   formData,
   includeHolidaysInSeries,
-  holidayOverrideKey,
+  holidayApprovalRequested,
   ratings = []
 }: UseReservationSeriesStateProps) {
   const manualHalfDaysVersion = useSyncExternalStore(
@@ -204,10 +203,7 @@ export function useReservationSeriesState({
     return filterOutChileanHolidays(specificDates);
   }, [specificDates]);
 
-  // Validation of the special authorization key 'CCD'
-  const isHolidayAuthorized = useMemo(() => {
-    return verifyHolidayOverrideKey(holidayOverrideKey);
-  }, [holidayOverrideKey]);
+  const isHolidayAuthorized = holidayApprovalRequested === true;
 
   // Effective pattern dates: omits holidays unless user requested & entered valid CCD key
   const generatedDates = useMemo(() => {

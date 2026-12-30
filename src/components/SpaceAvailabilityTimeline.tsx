@@ -253,7 +253,7 @@ export const SpaceAvailabilityTimeline: React.FC<SpaceAvailabilityTimelineProps>
         ) : isAfterHalfDayCutoff && halfDayInfo ? (
           <div className="flex items-center space-x-1 text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-md border border-amber-300">
             <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-            <span>Media jornada: bloqueado desde las {halfDayInfo.cutoffTime} (requiere clave CCD)</span>
+            <span>Media jornada: bloqueado desde las {halfDayInfo.cutoffTime} (requiere autorización)</span>
           </div>
         ) : (
           <div className="flex items-center space-x-1 text-[11px] font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full border border-emerald-300">

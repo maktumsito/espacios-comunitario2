@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { buildReservationDateIndex } from '../src/utils/reservationIndex';
 import { fuzzySearchReservations } from '../src/utils/fuzzySearch';
 import { findReservationConflicts } from '../src/utils/conflictDetector';
@@ -37,5 +37,6 @@ for (const count of [500, 2500, 10000]) {
   await measure('validation', count, () => data.map(r => validateReservationWithZod(r)));
   await measure('pdf', count, () => generateDailySchedulePdf({ dateStr: '2026-10-05', reservations: data }));
 }
+mkdirSync('outputs', { recursive: true });
 writeFileSync(`outputs/${phase}-performance.json`, JSON.stringify({ phase, runtime: process.version, warmups: 3, runs: 30, results }, null, 2));
 console.log(results);

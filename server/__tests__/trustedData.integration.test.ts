@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import {
   initializeApp as clientApp,
   deleteApp as deleteClient,
@@ -429,6 +430,34 @@ describe.skipIf(!enabled)(
       const slot = await db.doc('schedule_slots/2026-10-13_SALA%202').get();
       expect(slot.data()?.bookings.map((booking: any) => booking.id)).toEqual([saved.docs[0].id]);
     }, 30000);
+    it('requires the server for reservations and slots, even for a verified manager', async () => {
+      const directApp = clientApp({ projectId: 'demo-espacios', apiKey: 'local-only' }, 'direct-permissions-test');
+      const directDb = clientDb(directApp);
+      const auth = getAuth(directApp);
+      connectFirestoreEmulator(directDb, '127.0.0.1', 8087);
+      connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      const email = `direct-${crypto.randomUUID()}@example.test`;
+      const profile = db.doc(`usuarios_sistema/${email.replace('@', '%40').replaceAll('.', '_')}`);
+      try {
+        const { user } = await createUserWithEmailAndPassword(auth, email, 'Synthetic-only-123!');
+        await getAdminAuth(app).updateUser(user.uid, { emailVerified: true });
+        await user.getIdToken(true);
+        await profile.set({ role: 'Coordinador', email, estado: 'Activo', canCreateReservations: true });
+        const booking = row('direct-permissions');
+        await db.doc('reservas/direct-permissions').set(booking);
+        expect((await getDoc(doc(directDb, 'reservas', booking.id))).exists()).toBe(true);
+        for (const collection of ['reservas', 'reservas_comunitarias_v2', 'schedule_slots']) {
+          await expect(setDoc(doc(directDb, collection, 'direct-write'), row('direct-write')))
+            .rejects.toMatchObject({ code: 'permission-denied' });
+        }
+        await expect(setDoc(doc(directDb, 'reservas', booking.id), { ...booking, descripcion: 'Cambio' }))
+          .rejects.toMatchObject({ code: 'permission-denied' });
+      } finally {
+        await terminate(directDb);
+        await deleteClient(directApp);
+      }
+    });
+
     it("denies anonymous SDK/REST, forged authors and reader writes, but allows signed reads", async () => {
       await expect(
         setDoc(doc(sdk, "reservas", "forged"), row("forged")),
@@ -692,11 +721,23 @@ describe.skipIf(!enabled)(
       expect((await auditRef.get()).updateTime?.isEqual(initialAudit.updateTime!)).toBe(true);
       expect((await slotRef.get()).updateTime?.isEqual(initialSlot.updateTime!)).toBe(true);
     });
+    it('rejects comments outside the Firestore limit before writing', async () => {
+      const response = await post('/api/reservations/commit', {
+        reservations: [{ ...row('long-comment'), comentarios: 'a'.repeat(2001) }],
+        options: { operationId: 'long-comment' },
+      });
+      expect(response.status).toBe(400);
+      expect(response.error).toMatch(/comentarios/);
+      expect((await db.doc('reservas/long-comment').get()).exists).toBe(false);
+    });
+
     it('retains large audit snapshots in parts and reconstructs them completely', async () => {
-      const comentarios = '\u00e1'.repeat(4000);
+      const comentarios = '\u00e1'.repeat(2000);
+      const descripcion = '\u00e1'.repeat(2000);
       const reservations = ['SALA 2', 'SALA 3', 'SALA 4'].map((espacio, index) => ({
         ...row('large-quota-' + index),
         espacio,
+        descripcion,
         comentarios,
       }));
       const created = await post('/api/reservations/commit', {
@@ -735,7 +776,10 @@ describe.skipIf(!enabled)(
       await db.doc('bloqueos_espacios/next-day').set({ espacio: 'SALA 2', fechaInicio: '2026-10-14',
         fechaFin: '2026-10-14', activo: true, todoElDia: true, motivo: 'Next day' });
       const night = await post('/api/reservations/commit', {
-        reservations: [{ ...row('night-quota'), horaInicio: '23:00', horaFin: '01:00', terminaDiaSiguiente: true }],
+        reservations: [{
+          ...row('night-quota'), horaInicio: '23:00', horaFin: '01:00',
+          terminaDiaSiguiente: true, horarioExtendidoAutorizado: true,
+        }],
         options: { operationId: 'night-quota' },
       });
       expect(night.error).toMatch(/mantenimiento/);
@@ -780,9 +824,9 @@ describe.skipIf(!enabled)(
     it("keeps authorized holiday reservations available and caches shared queries", async () => {
       const r = await post("/api/reservations/commit", {
         reservations: [
-          row("holiday", "2026-12-25"),
+          { ...row("holiday", "2026-12-25"), solicitaExcepcionCalendario: true },
         ],
-        options: { operationId: "holiday", holidayAuthorizationKeys: { holiday: "CCD" } },
+        options: { operationId: "holiday" },
       });
       expect(r.error).toBeUndefined();
       const storedHoliday = await db.doc("reservas/holiday").get();
@@ -790,21 +834,23 @@ describe.skipIf(!enabled)(
       expect(storedHoliday.get("claveAutorizacionFeriado")).toBeUndefined();
       const editedHoliday = await post("/api/reservations/commit", {
         reservations: [{ ...row("holiday", "2026-12-25"), version: 1, descripcion: "Editada" }],
-        options: { operationId: "holiday-edit", intent: "update", expectedVersions: { holiday: 1 }, holidayAuthorizationKeys: { holiday: "CCD" } },
+        options: { operationId: "holiday-edit", intent: "update", expectedVersions: { holiday: 1 } },
       });
       expect(editedHoliday.error).toBeUndefined();
       const movedHoliday = await post("/api/reservations/commit", {
         reservations: [{ ...row("holiday", "2027-01-01"), version: 2, feriadoAutorizado: true }],
         options: { operationId: "holiday-move", intent: "update", expectedVersions: { holiday: 2 } },
       });
-      expect(movedHoliday.status).toBe(403);
+      expect(movedHoliday.result?.confirmedIds).toEqual([]);
+      expect(movedHoliday.error).toMatch(/feriado requiere autorización/i);
       expect((await db.doc("reservas/holiday").get()).get("fecha")).toBe("2026-12-25");
       expect((await db.doc("reservas/holiday").get()).get("claveAutorizacionFeriado")).toBeUndefined();
       const deniedHoliday = await post("/api/reservations/commit", {
-        reservations: [row("holiday-denied", "2026-12-25")],
-        options: { operationId: "holiday-denied", holidayAuthorizationKeys: { "holiday-denied": "incorrecta" } },
+        reservations: [{ ...row("holiday-denied", "2026-12-25"), espacio: "SALA 3" }],
+        options: { operationId: "holiday-denied" },
       });
-      expect(deniedHoliday.error).toMatch(/autorización CCD/);
+      expect(deniedHoliday.error).toMatch(/feriado requiere autorización/i);
+      expect(storedHoliday.get("solicitaExcepcionCalendario")).toBeUndefined();
       const first = await post("/api/data/listen", {
         path: "reservas",
         kind: "query",
@@ -1111,6 +1157,64 @@ describe.skipIf(!enabled)(
         (await db.doc("configuracion_sistema/espacios").get()).get("data")[0]
           .name,
       ).toBe("Restored space");
+    });
+
+    it('checks the live role before approving a reservation in a manual half-day', async () => {
+      const fecha = '2099-11-20';
+      await db.doc('configuracion_sistema/horarios_funcionamiento').set({
+        data: [{ id: 'manual-test', date: fecha, name: 'Cierre de prueba', cutoffTime: '13:30' }],
+      });
+      const booking = {
+        ...row('halfday-managed', fecha), horaInicio: '14:00', horaFin: '15:00',
+        solicitaExcepcionCalendario: true,
+      };
+      const commit = (operationId: string) => post('/api/reservations/commit', {
+        reservations: [booking], options: { operationId },
+      });
+      await db.doc('usuarios_sistema/editor').update({
+        role: 'Recepción', isMasterAdmin: false, canCreateReservations: true,
+      });
+      const denied = await commit('halfday-reader');
+      expect(denied.result?.confirmedIds ?? []).toEqual([]);
+      expect((await db.doc('reservas/halfday-managed').get()).exists).toBe(false);
+
+      await db.doc('usuarios_sistema/editor').update({ role: 'Coordinador' });
+      const approved = await commit('halfday-manager');
+      expect(approved.result?.confirmedIds).toEqual(['halfday-managed']);
+      const stored = await db.doc('reservas/halfday-managed').get();
+      expect(stored.get('mediaJornadaAutorizada')).toBe(true);
+      expect(stored.get('solicitaExcepcionCalendario')).toBeUndefined();
+    });
+
+    it('requires a manager approval when booking across midnight', async () => {
+      const overnight = {
+        ...row('overnight-managed', '2099-11-20'),
+        horaInicio: '22:00',
+        horaFin: '02:00',
+        terminaDiaSiguiente: true,
+      };
+      const write = (reservation: typeof overnight & { horarioExtendidoAutorizado?: boolean }, operationId: string) =>
+        post('/api/reservations/commit', { reservations: [reservation], options: { operationId } });
+      const rejected = await write(overnight, 'overnight-no-approval');
+      expect(rejected.error).toMatch(/horario extendido/i);
+      expect((await db.doc('reservas/overnight-managed').get()).exists).toBe(false);
+      const approved = await write({ ...overnight, horarioExtendidoAutorizado: true }, 'overnight-approved');
+      expect(approved.result.confirmedIds).toEqual(['overnight-managed']);
+    });
+
+    it('serializes birthdays in separate rooms for the same day', async () => {
+      const fecha = '2099-11-20';
+      const spaces = ['SALA 2', 'SALA 3', 'SALA 4'];
+      const results = await Promise.all(spaces.map((espacio, index) => {
+        const id = `race-birthday-${index}`;
+        return post('/api/reservations/commit', {
+          reservations: [{ ...row(id, fecha), espacio, tipoActividad: 'CUMPLEAÑOS' }],
+          options: { operationId: id },
+        });
+      }));
+      expect(results.flatMap((response) => response.result?.confirmedIds ?? [])).toHaveLength(2);
+      const persisted = await db.collection('reservas').where('fecha', '==', fecha).get();
+      expect(persisted.size).toBe(2);
     });
 
     it('enforces max 2 active birthdays per day on commit and restricts overrides to managers', async () => {

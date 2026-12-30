@@ -718,7 +718,7 @@ const SelectedDayAgenda = memo<SelectedDayAgendaProps>(({
           {!holidayInfo && halfDayInfo && (
             <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
               <strong>{halfDayInfo.name}:</strong> horario bloqueado desde las{' '}
-              <span className="font-mono tabular-nums font-bold">{halfDayInfo.cutoffTime}</span>. Excepciones solo con clave CCD.
+              <span className="font-mono tabular-nums font-bold">{halfDayInfo.cutoffTime}</span>. Excepciones solo con autorización de un administrador o coordinador.
             </p>
           )}
         </div>
