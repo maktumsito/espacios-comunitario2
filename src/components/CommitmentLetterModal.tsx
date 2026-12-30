@@ -12,6 +12,11 @@ import {
   downloadCommitmentLetterPdf
 } from '../utils/commitmentLetterPdf';
 import {
+  COMMITMENT_LETTER_OATH,
+  getCommitmentLetterClauses,
+  isRecurringCommitmentReservation,
+} from '../utils/commitmentLetterClauses';
+import {
   X,
   Printer,
   Download,
@@ -93,6 +98,12 @@ export const CommitmentLetterModal: React.FC<CommitmentLetterModalProps> = ({
   }, [scheduleSlots, reservationData, localData]);
 
   const isMultiSlot = rangeInfo.isMultiSlot;
+
+  const isRecurring = useMemo(() => {
+    return isRecurringCommitmentReservation({ ...reservationData, ...localData }, scheduleSlots);
+  }, [reservationData, localData, scheduleSlots]);
+
+  const clauses = useMemo(() => getCommitmentLetterClauses(isRecurring), [isRecurring]);
 
   const point2Details = useMemo(() => {
     return computeCommitmentPoint2Details({ ...reservationData, ...localData }, rangeInfo);
@@ -204,6 +215,10 @@ export const CommitmentLetterModal: React.FC<CommitmentLetterModalProps> = ({
     const aforoStr = point2Details.aforoStr;
     const propositoStr = point2Details.propositoStr;
 
+    const clausesText = clauses
+      .map((clause) => `${clause.title}\n${clause.body}`)
+      .join('\n\n');
+
     const text = `CARTA DE COMPROMISO Y CONDICIONES DE USO DE ESPACIOS
 
 1. IDENTIFICACIÓN DEL SOLICITANTE / TITULAR RESPONSABLE
@@ -218,40 +233,9 @@ Aforo Estimado: ${aforoStr || '__________________________________________'} | Pr
 
 3. MARCO LEGAL, COMPROMISOS DE COMPORTAMIENTO Y CONDICIONES DE USO
 
-1. NATURALEZA JURÍDICA Y AUTORIZACIÓN PRECARIA DE USO:
-Este documento no es un arriendo ni un préstamo pagado: es una autorización precaria para usar un espacio municipal por un tiempo determinado (comodato precario, Arts. 2174, 2194 y 2195 Código Civil; Arts. 5° letra c) y 36 Ley N° 18.695). "Comodato" es un préstamo gratuito que se devuelve en las mismas condiciones; "precario" significa que se otorga por mera tolerancia, sin plazo garantizado, y puede terminarse antes si la Municipalidad lo decide.
+${clausesText}
 
-2. GRATUIDAD ABSOLUTA Y PROHIBICIÓN DE LUCRO:
-El uso del espacio es completamente gratuito (Art. 2174 inc. 1° Código Civil; Arts. 41 y 42 D.L. N° 3.063; Art. 36 Ley N° 18.695). Queda prohibido cobrar entradas, aportes u otro pago, o vender productos dentro del recinto sin autorización expresa del municipio.
-
-3. TRATO DIGNO Y RESPETO IRRESTRICTO A FUNCIONARIOS, VECINOS Y OTROS USUARIOS:
-El solicitante y sus invitados deben tratar con respeto a otros vecinos o usuarios del Centro Comunitario, a los funcionarios municipales, coordinadores, personal de aseo y personal de seguridad. Insultar, amenazar o agredir a un funcionario en ejercicio de sus funciones puede constituir delito (Arts. 261, 262, 264 y 296 Código Penal), en el marco de prevención institucional de la Ley N° 21.643 (Ley Karin). Una falta grave permite suspender la actividad, pedir auxilio de la fuerza pública, desalojar e inhabilitar al solicitante.
-
-4. CONDUCTO REGULAR Y CANALIZACIÓN EXCLUSIVA ANTE LA JEFATURA:
-Cualquier problema, reclamo o desperfecto debe informarse de manera formal EXCLUSIVAMENTE a la jefatura o administración del Centro Comunitario, y no discutirse con el personal de turno (Arts. 3°, 7° y 24 Ley N° 19.880; Arts. 52 y 53 Ley N° 18.575).
-
-5. MANTENER EL ESPACIO LIMPIO Y EN BUEN ESTADO:
-El solicitante debe mantener el espacio limpio y en buen estado durante toda la actividad, y devolverlo tal como lo recibió (Arts. 2178, 2179 y 2180 Código Civil).
-
-6. PUNTUALIDAD RIGUROSA Y HORARIO CONCEDIDO:
-El horario autorizado debe respetarse estrictamente, inicio y término (Arts. 1545 y 2180 N° 1 Código Civil; Art. 5° letra c) Ley N° 18.695; Ordenanza Comunal). Como el Centro Comunitario recibe muchas actividades en paralelo, si la actividad se extiende o corre riesgo de exceder el tiempo autorizado, el solicitante debe avisar de inmediato a la administración. No está permitido exigir directamente a la persona o grupo que esté usando la sala que la desocupe: cualquier situación de este tipo debe informarse a la administración, quien coordinará la solución.
-
-7. PROHIBICIÓN TOTAL DE ALCOHOL, TABACO Y SUSTANCIAS:
-No se permite portar, vender ni consumir alcohol (Arts. 25 y 26 Ley N° 19.925), ni fumar o usar cigarrillos electrónicos en espacios interiores o patios (Arts. 10 y 11 Leyes N° 20.660 y 21.575). Tampoco se permite portar ni consumir sustancias estupefacientes o psicotrópicas, sancionado como falta (Art. 50 Ley N° 20.000), sin perjuicio de responsabilidades penales mayores si la conducta excede el simple consumo personal.
-
-8. CONVIVENCIA, RUIDO MODERADO Y ORDEN PÚBLICO:
-Debe mantenerse un volumen moderado, sin molestar a los vecinos ni a otras actividades del Centro Comunitario (D.S. N° 38/2011 MMA; Arts. 495 N° 1 y 496 N° 1 y 5 Código Penal; Art. 4° letra h) Ley N° 18.695).
-
-9. ASEO, HIGIENE Y RETIRO DE RESIDUOS:
-Al finalizar, el solicitante debe retirar toda la basura, dejando el recinto limpio y las bolsas en los contenedores habilitados (Arts. 78, 79 y 80 Código Sanitario DFL N° 725; Art. 494 N° 3 Código Penal; Ordenanza Municipal).
-
-10. FACULTAD DE SUSPENSIÓN INMEDIATA Y DESALOJO POR INCUMPLIMIENTO DEL SOLICITANTE:
-Por ser un comodato precario, la administración y la autoridad municipal pueden suspender, revocar o dejar sin efecto de inmediato la autorización, y disponer el desalojo con auxilio de la fuerza pública, ante falta de respeto, incumplimiento o desórdenes graves (Arts. 2194 y 2195 Código Civil; Arts. 5°, 36 y 63 letras f) e i) Ley N° 18.695; Art. 61 Ley N° 19.880). No procede indemnización ni reclamo, y el solicitante puede quedar inhabilitado.
-
-11. FACULTAD DE LA MUNICIPALIDAD PARA REPROGRAMAR O CANCELAR EL PRÉSTAMO POR NECESIDAD SUPERIOR:
-Por ser una autorización gratuita y precaria, la Municipalidad puede disponer del espacio ante una necesidad superior o institucional (emergencia, actividad municipal prioritaria, reparación o contingencia de infraestructura), conforme a los Arts. 2194 y 2195 Código Civil, Arts. 5° letra c) y 36 Ley N° 18.695, y Art. 61 Ley N° 19.880 (revocación por mérito, oportunidad o conveniencia). Podrá modificar el horario, reprogramar o cancelar el préstamo, avisando al solicitante con la debida anticipación —salvo caso fortuito o fuerza mayor— y, de ser posible, ofreciendo una alternativa. No genera derecho a indemnización.
-
-Declaro bajo fe de juramento haber leído, comprendido y aceptado en su totalidad las condiciones precedentes, reconociendo el carácter gratuito de la facilitación, su naturaleza no contractual y la plena facultad legal de suspensión inmediata e inhabilitación ante cualquier incumplimiento normativo.
+${COMMITMENT_LETTER_OATH}
 
 __________________________________________________________________________________________
 FIRMA DEL SOLICITANTE                        ADMINISTRACIÓN CENTRO COMUNITARIO DIAGUITAS
@@ -648,90 +632,20 @@ RUT: ${rutStr || '____________________________________'}
                 3. MARCO LEGAL, COMPROMISOS DE COMPORTAMIENTO Y CONDICIONES DE USO
               </div>
 
-              {/* Complete clauses 1 to 11 occupying full page space */}
-              <div className="space-y-1.5 text-[10px] leading-relaxed text-slate-800">
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">1. NATURALEZA JURÍDICA Y AUTORIZACIÓN PRECARIA DE USO:</span>{' '}
-                  <span className="text-justify">
-                    Este documento no es un arriendo ni un préstamo pagado: es una autorización precaria para usar un espacio municipal por un tiempo determinado (comodato precario, Arts. 2174, 2194 y 2195 Código Civil; Arts. 5° letra c) y 36 Ley N° 18.695). «Comodato» es un préstamo gratuito que se devuelve en las mismas condiciones; «precario» significa que se otorga por mera tolerancia, sin plazo garantizado, y puede terminarse antes si la Municipalidad lo decide.
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">2. GRATUIDAD ABSOLUTA Y PROHIBICIÓN DE LUCRO:</span>{' '}
-                  <span className="text-justify">
-                    El uso del espacio es completamente gratuito (Art. 2174 inc. 1° Código Civil; Arts. 41 y 42 D.L. N° 3.063; Art. 36 Ley N° 18.695). Queda prohibido cobrar entradas, aportes u otro pago, o vender productos dentro del recinto sin autorización expresa del municipio.
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">3. TRATO DIGNO Y RESPETO IRRESTRICTO A FUNCIONARIOS, VECINOS Y OTROS USUARIOS:</span>{' '}
-                  <span className="text-justify">
-                    El solicitante y sus invitados deben tratar con respeto a otros vecinos o usuarios del Centro Comunitario, a los funcionarios municipales, coordinadores, personal de aseo y personal de seguridad. Insultar, amenazar o agredir a un funcionario en ejercicio de sus funciones puede constituir delito (Arts. 261, 262, 264 y 296 Código Penal), en el marco de prevención institucional de la Ley N° 21.643 (Ley Karin). Una falta grave permite suspender la actividad, pedir auxilio de la fuerza pública, desalojar e inhabilitar al solicitante.
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">4. CONDUCTO REGULAR Y CANALIZACIÓN EXCLUSIVA ANTE LA JEFATURA:</span>{' '}
-                  <span className="text-justify">
-                    Cualquier problema, reclamo o desperfecto debe informarse de manera formal EXCLUSIVAMENTE a la jefatura o administración del Centro Comunitario, y no discutirse con el personal de turno (Arts. 3°, 7° y 24 Ley N° 19.880; Arts. 52 y 53 Ley N° 18.575).
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">5. MANTENER EL ESPACIO LIMPIO Y EN BUEN ESTADO:</span>{' '}
-                  <span className="text-justify">
-                    El solicitante debe mantener el espacio limpio y en buen estado durante toda la actividad, y devolverlo tal como lo recibió (Arts. 2178, 2179 y 2180 Código Civil).
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">6. PUNTUALIDAD RIGUROSA Y HORARIO CONCEDIDO:</span>{' '}
-                  <span className="text-justify">
-                    El horario autorizado debe respetarse estrictamente, inicio y término (Arts. 1545 y 2180 N° 1 Código Civil; Art. 5° letra c) Ley N° 18.695; Ordenanza Comunal). Como el Centro Comunitario recibe muchas actividades en paralelo, si la actividad se extiende o corre riesgo de exceder el tiempo autorizado, el solicitante debe avisar de inmediato a la administración. No está permitido exigir directamente a la persona o grupo que esté usando la sala que la desocupe: cualquier situación de este tipo debe informarse a la administración, quien coordinará la solución.
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">7. PROHIBICIÓN TOTAL DE ALCOHOL, TABACO Y SUSTANCIAS:</span>{' '}
-                  <span className="text-justify">
-                    No se permite portar, vender ni consumir alcohol (Arts. 25 y 26 Ley N° 19.925), ni fumar o usar cigarrillos electrónicos en espacios interiores o patios (Arts. 10 y 11 Leyes N° 20.660 y 21.575). Tampoco se permite portar ni consumir sustancias estupefacientes o psicotrópicas, sancionado como falta (Art. 50 Ley N° 20.000), sin perjuicio de responsabilidades penales mayores si la conducta excede el simple consumo personal.
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">8. CONVIVENCIA, RUIDO MODERADO Y ORDEN PÚBLICO:</span>{' '}
-                  <span className="text-justify">
-                    Debe mantenerse un volumen moderado, sin molestar a los vecinos ni a otras actividades del Centro Comunitario (D.S. N° 38/2011 MMA; Arts. 495 N° 1 y 496 N° 1 y 5 Código Penal; Art. 4° letra h) Ley N° 18.695).
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">9. ASEO, HIGIENE Y RETIRO DE RESIDUOS:</span>{' '}
-                  <span className="text-justify">
-                    Al finalizar, el solicitante debe retirar toda la basura, dejando el recinto limpio y las bolsas en los contenedores habilitados (Arts. 78, 79 y 80 Código Sanitario DFL N° 725; Art. 494 N° 3 Código Penal; Ordenanza Municipal).
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">10. FACULTAD DE SUSPENSIÓN INMEDIATA Y DESALOJO POR INCUMPLIMIENTO DEL SOLICITANTE:</span>{' '}
-                  <span className="text-justify">
-                    Por ser un comodato precario, la administración y la autoridad municipal pueden suspender, revocar o dejar sin efecto de inmediato la autorización, y disponer el desalojo con auxilio de la fuerza pública, ante falta de respeto, incumplimiento o desórdenes graves (Arts. 2194 y 2195 Código Civil; Arts. 5°, 36 y 63 letras f) e i) Ley N° 18.695; Art. 61 Ley N° 19.880). No procede indemnización ni reclamo, y el solicitante puede quedar inhabilitado.
-                  </span>
-                </div>
-
-                <div>
-                  <span className="font-bold text-slate-950 uppercase">11. FACULTAD DE LA MUNICIPALIDAD PARA REPROGRAMAR O CANCELAR EL PRÉSTAMO POR NECESIDAD SUPERIOR:</span>{' '}
-                  <span className="text-justify">
-                    Por ser una autorización gratuita y precaria, la Municipalidad puede disponer del espacio ante una necesidad superior o institucional (emergencia, actividad municipal prioritaria, reparación o contingencia de infraestructura), conforme a los Arts. 2194 y 2195 Código Civil, Arts. 5° letra c) y 36 Ley N° 18.695, y Art. 61 Ley N° 19.880 (revocación por mérito, oportunidad o conveniencia). Podrá modificar el horario, reprogramar o cancelar el préstamo, avisando al solicitante con la debida anticipación —salvo caso fortuito o fuerza mayor— y, de ser posible, ofreciendo una alternativa. No genera derecho a indemnización.
-                  </span>
-                </div>
+              {/* Complete clauses 1 to 11 (plus Clause 12 for recurring reservations) */}
+              <div className={isRecurring ? 'space-y-1 text-[9.5px] leading-snug text-slate-800' : 'space-y-1.5 text-[10px] leading-relaxed text-slate-800'}>
+                {clauses.map((clause) => (
+                  <div key={clause.number}>
+                    <span className="font-bold text-slate-950 uppercase">{clause.title}</span>{' '}
+                    <span className="text-justify">{clause.body}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
             {/* Juramento Statement */}
             <div className="pt-1 text-[10px] italic text-slate-800 text-justify leading-relaxed">
-              Declaro bajo fe de juramento haber leído, comprendido y aceptado en su totalidad las condiciones precedentes, reconociendo el carácter gratuito de la facilitación, su naturaleza no contractual y la plena facultad legal de suspensión inmediata e inhabilitación ante cualquier incumplimiento normativo.
+              {COMMITMENT_LETTER_OATH}
             </div>
 
             {/* Separator Line */}
@@ -842,7 +756,7 @@ RUT: ${rutStr || '____________________________________'}
               </div>
 
               <div className="pt-4 text-right text-[10px] text-slate-500 font-mono">
-                {folioNumber} · Versión corregida | Página 3 (Anexo)
+                {folioNumber} · Anexo de Sesiones | Página 2 (Anexo)
               </div>
             </div>
           )}

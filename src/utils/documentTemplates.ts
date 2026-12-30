@@ -7,6 +7,10 @@ import {
   formatSantiagoTimestampPure,
   getSantiagoDateTimePartsPure,
 } from './reservationMetrics';
+import {
+  COMMITMENT_LETTER_OATH,
+  isRecurringCommitmentReservation,
+} from './commitmentLetterClauses';
 
 export type DocumentTemplateId =
   | 'carta_compromiso'
@@ -87,6 +91,7 @@ export interface AutocompletedDocumentContext {
     tipoPrestamo: string;
     descripcion: string;
     aforoLabel: string;
+    esRecurrente: boolean;
   };
   legalBacking: LegalBackingFields;
   guard: DocumentEmissionGuardResult;
@@ -364,6 +369,7 @@ export function autocompleteDocumentContext(
       tipoPrestamo: String(reservation.tipoPrestamo || '').trim().toUpperCase(),
       descripcion: String(reservation.descripcion || '').trim().toUpperCase(),
       aforoLabel,
+      esRecurrente: isRecurringCommitmentReservation(reservation),
     },
     legalBacking: guard.legalBacking.fields,
     guard,
@@ -410,8 +416,13 @@ export function renderGuardedDocumentText(context: AutocompletedDocumentContext)
     if (template.id === 'carta_compromiso') {
       lines.push(
         '4. COMPROMISO Y CONDICIONES DE USO',
-        'El uso del espacio se otorga como autorización precaria y gratuita sujeta al cumplimiento de horarios, aforo, respeto a funcionarios/vecinos, prohibición de alcohol/tabaco y devolución limpia del recinto.',
-        'Declaro bajo fe de juramento haber leído, comprendido y aceptado en su totalidad las condiciones precedentes.',
+        'El uso del espacio se otorga como permiso municipal gratuito y esencialmente precario sujeto al cumplimiento de las reglas de la carta y de las instrucciones impartidas por la administración, facultándose la cancelación inmediata del préstamo ante cualquier incumplimiento (Arts. 5° letra c), 36 y 63 letras f), g) e i) Ley N° 18.695; Arts. 2194 y 2195 inc. 1° Código Civil; Art. 61 Ley N° 19.880).',
+        ...(activity.esRecurrente
+          ? [
+              'Reserva recurrente: el Centro Comunitario Diaguitas priorizará el espacio señalado, pero podrá asignar otro espacio disponible o suspender una o más sesiones avisando con al menos 48 horas de anticipación por correo electrónico, teléfono, SMS o WhatsApp registrados (salvo caso fortuito o fuerza mayor, Art. 45 Código Civil).',
+            ]
+          : []),
+        COMMITMENT_LETTER_OATH,
         ''
       );
     } else if (template.id === 'constancia_uso_espacio') {

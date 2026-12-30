@@ -12,6 +12,11 @@ import {
 } from './reservationMetrics';
 import { formatDateDDMMYYYY, getDayOfWeekFromDateString } from './dateUtils';
 import { getRecommendedSpaceCapacity } from './validationUtils';
+import {
+  COMMITMENT_LETTER_OATH,
+  getCommitmentLetterClauses,
+  isRecurringCommitmentReservation,
+} from './commitmentLetterClauses';
 
 export interface CommitmentScheduleSlot {
   fecha: string;
@@ -491,6 +496,8 @@ export async function generateCommitmentLetterPdfDoc(
   const slots = extractScheduleSlots(reservation, options);
   const rangeInfo = computeCommitmentDateRangeAndDays(slots, reservation);
   const point2 = computeCommitmentPoint2Details(reservation, rangeInfo);
+  const isRecurring = isRecurringCommitmentReservation(reservation, slots);
+  const clauses = getCommitmentLetterClauses(isRecurring);
 
   // Format data from reservation to complete the template blanks
   const resp = String(reservation.responsable ?? '').trim().toUpperCase();
@@ -521,22 +528,6 @@ export async function generateCommitmentLetterPdfDoc(
     doc.setFontSize(8.9);
     doc.text(title, margin + 2.5, currentY + 3.7);
     return currentY + 5.2;
-  };
-
-  // Helper for drawing a clause occupying maximum text space with readable typography
-  const drawClauseItem = (title: string, text: string, currentY: number) => {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.4);
-    doc.setTextColor(15, 23, 42);
-    doc.text(title, margin, currentY);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.1);
-    doc.setTextColor(30, 41, 59);
-    const split = doc.splitTextToSize(text, contentWidth);
-    doc.text(split, margin, currentY + 3.3);
-
-    return currentY + 3.3 + split.length * 3.15 + 2.1;
   };
 
   // =========================================================================
@@ -637,103 +628,132 @@ export async function generateCommitmentLetterPdfDoc(
 
   // SECTION 3: MARCO LEGAL, COMPROMISOS DE COMPORTAMIENTO Y CONDICIONES DE USO
   y = drawBanner('3. MARCO LEGAL, COMPROMISOS DE COMPORTAMIENTO Y CONDICIONES DE USO', y);
-  y += 2.4;
+  y += 2.2;
 
-  // Clause 1
-  y = drawClauseItem(
-    '1. NATURALEZA JURÍDICA Y AUTORIZACIÓN PRECARIA DE USO:',
-    'Este documento no es un arriendo ni un préstamo pagado: es una autorización precaria para usar un espacio municipal por un tiempo determinado (comodato precario, Arts. 2174, 2194 y 2195 Código Civil; Arts. 5° letra c) y 36 Ley N° 18.695). «Comodato» es un préstamo gratuito que se devuelve en las mismas condiciones; «precario» significa que se otorga por mera tolerancia, sin plazo garantizado, y puede terminarse antes si la Municipalidad lo decide.',
-    y
-  );
+  // Adaptive vertical typography presets so 11 or 12 clauses + oath + signatures
+  // always fit cleanly on Page 1 (8.5" x 13" Oficio) above the footer at y = 323mm.
+  const maxPage1BottomY = 318;
+  const layoutPresets = [
+    {
+      titleSize: 8.2,
+      bodySize: 7.9,
+      titleGap: 3.15,
+      lineHeight: 3.05,
+      clauseGap: 1.9,
+      oathSize: 8.0,
+      oathLineHeight: 3.2,
+      preOathGap: 1.4,
+      postOathGap: 3.2,
+      sigTopGap: 4.2,
+      sigLineOffset: 12.0,
+      nameOffset: 16.0,
+      rutOffset: 20.2,
+    },
+    {
+      titleSize: 7.8,
+      bodySize: 7.5,
+      titleGap: 2.95,
+      lineHeight: 2.88,
+      clauseGap: 1.45,
+      oathSize: 7.6,
+      oathLineHeight: 3.0,
+      preOathGap: 1.1,
+      postOathGap: 2.6,
+      sigTopGap: 3.6,
+      sigLineOffset: 11.0,
+      nameOffset: 14.8,
+      rutOffset: 18.8,
+    },
+    {
+      titleSize: 7.45,
+      bodySize: 7.15,
+      titleGap: 2.75,
+      lineHeight: 2.72,
+      clauseGap: 1.15,
+      oathSize: 7.3,
+      oathLineHeight: 2.85,
+      preOathGap: 0.9,
+      postOathGap: 2.2,
+      sigTopGap: 3.2,
+      sigLineOffset: 10.0,
+      nameOffset: 13.6,
+      rutOffset: 17.4,
+    },
+    {
+      titleSize: 7.1,
+      bodySize: 6.8,
+      titleGap: 2.6,
+      lineHeight: 2.58,
+      clauseGap: 0.95,
+      oathSize: 7.0,
+      oathLineHeight: 2.7,
+      preOathGap: 0.7,
+      postOathGap: 1.8,
+      sigTopGap: 2.8,
+      sigLineOffset: 9.2,
+      nameOffset: 12.6,
+      rutOffset: 16.2,
+    },
+  ];
 
-  // Clause 2
-  y = drawClauseItem(
-    '2. GRATUIDAD ABSOLUTA Y PROHIBICIÓN DE LUCRO:',
-    'El uso del espacio es completamente gratuito (Art. 2174 inc. 1° Código Civil; Arts. 41 y 42 D.L. N° 3.063; Art. 36 Ley N° 18.695). Queda prohibido cobrar entradas, aportes u otro pago, o vender productos dentro del recinto sin autorización expresa del municipio.',
-    y
-  );
+  const measureSection3EndY = (preset: (typeof layoutPresets)[number]) => {
+    let cursorY = y;
+    for (const clause of clauses) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(preset.titleSize);
+      const splitTitle = doc.splitTextToSize(clause.title, contentWidth);
+      cursorY += (splitTitle.length - 1) * preset.lineHeight + preset.titleGap;
 
-  // Clause 3
-  y = drawClauseItem(
-    '3. TRATO DIGNO Y RESPETO IRRESTRICTO A FUNCIONARIOS, VECINOS Y OTROS USUARIOS:',
-    'El solicitante y sus invitados deben tratar con respeto a otros vecinos o usuarios del Centro Comunitario, a los funcionarios municipales, coordinadores, personal de aseo y personal de seguridad. Insultar, amenazar o agredir a un funcionario en ejercicio de sus funciones puede constituir delito (Arts. 261, 262, 264 y 296 Código Penal), en el marco de prevención institucional de la Ley N° 21.643 (Ley Karin). Una falta grave permite suspender la actividad, pedir auxilio de la fuerza pública, desalojar e inhabilitar al solicitante.',
-    y
-  );
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(preset.bodySize);
+      const splitBody = doc.splitTextToSize(clause.body, contentWidth);
+      cursorY += splitBody.length * preset.lineHeight + preset.clauseGap;
+    }
 
-  // Clause 4
-  y = drawClauseItem(
-    '4. CONDUCTO REGULAR Y CANALIZACIÓN EXCLUSIVA ANTE LA JEFATURA:',
-    'Cualquier problema, reclamo o desperfecto debe informarse de manera formal EXCLUSIVAMENTE a la jefatura o administración del Centro Comunitario, y no discutirse con el personal de turno (Arts. 3°, 7° y 24 Ley N° 19.880; Arts. 52 y 53 Ley N° 18.575).',
-    y
-  );
+    cursorY += preset.preOathGap;
+    doc.setFont('times', 'italic');
+    doc.setFontSize(preset.oathSize);
+    const splitOathMeasure = doc.splitTextToSize(COMMITMENT_LETTER_OATH, contentWidth);
+    cursorY += splitOathMeasure.length * preset.oathLineHeight + preset.postOathGap;
+    cursorY += preset.sigTopGap + preset.rutOffset;
+    return cursorY;
+  };
 
-  // Clause 5
-  y = drawClauseItem(
-    '5. MANTENER EL ESPACIO LIMPIO Y EN BUEN ESTADO:',
-    'El solicitante debe mantener el espacio limpio y en buen estado durante toda la actividad, y devolverlo tal como lo recibió (Arts. 2178, 2179 y 2180 Código Civil).',
-    y
-  );
+  const chosenPreset =
+    layoutPresets.find((preset) => measureSection3EndY(preset) <= maxPage1BottomY) ??
+    layoutPresets[layoutPresets.length - 1];
 
-  // Clause 6
-  y = drawClauseItem(
-    '6. PUNTUALIDAD RIGUROSA Y HORARIO CONCEDIDO:',
-    'El horario autorizado debe respetarse estrictamente, inicio y término (Arts. 1545 y 2180 N° 1 Código Civil; Art. 5° letra c) Ley N° 18.695; Ordenanza Comunal). Como el Centro Comunitario recibe muchas actividades en paralelo, si la actividad se extiende o corre riesgo de exceder el tiempo autorizado, el solicitante debe avisar de inmediato a la administración. No está permitido exigir directamente a la persona o grupo que esté usando la sala que la desocupe: cualquier situación de este tipo debe informarse a la administración, quien coordinará la solución.',
-    y
-  );
+  for (const clause of clauses) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(chosenPreset.titleSize);
+    doc.setTextColor(15, 23, 42);
+    const splitTitle = doc.splitTextToSize(clause.title, contentWidth);
+    doc.text(splitTitle, margin, y);
+    y += (splitTitle.length - 1) * chosenPreset.lineHeight + chosenPreset.titleGap;
 
-  // Clause 7
-  y = drawClauseItem(
-    '7. PROHIBICIÓN TOTAL DE ALCOHOL, TABACO Y SUSTANCIAS:',
-    'No se permite portar, vender ni consumir alcohol (Arts. 25 y 26 Ley N° 19.925), ni fumar o usar cigarrillos electrónicos en espacios interiores o patios (Arts. 10 y 11 Leyes N° 20.660 y 21.575). Tampoco se permite portar ni consumir sustancias estupefacientes o psicotrópicas, sancionado como falta (Art. 50 Ley N° 20.000), sin perjuicio de responsabilidades penales mayores si la conducta excede el simple consumo personal.',
-    y
-  );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(chosenPreset.bodySize);
+    doc.setTextColor(30, 41, 59);
+    const splitBody = doc.splitTextToSize(clause.body, contentWidth);
+    doc.text(splitBody, margin, y);
+    y += splitBody.length * chosenPreset.lineHeight + chosenPreset.clauseGap;
+  }
 
-  // Clause 8
-  y = drawClauseItem(
-    '8. CONVIVENCIA, RUIDO MODERADO Y ORDEN PÚBLICO:',
-    'Debe mantenerse un volumen moderado, sin molestar a los vecinos ni a otras actividades del Centro Comunitario (D.S. N° 38/2011 MMA; Arts. 495 N° 1 y 496 N° 1 y 5 Código Penal; Art. 4° letra h) Ley N° 18.695).',
-    y
-  );
-
-  // Clause 9
-  y = drawClauseItem(
-    '9. ASEO, HIGIENE Y RETIRO DE RESIDUOS:',
-    'Al finalizar, el solicitante debe retirar toda la basura, dejando el recinto limpio y las bolsas en los contenedores habilitados (Arts. 78, 79 y 80 Código Sanitario DFL N° 725; Art. 494 N° 3 Código Penal; Ordenanza Municipal).',
-    y
-  );
-
-  // Clause 10
-  y = drawClauseItem(
-    '10. FACULTAD DE SUSPENSIÓN INMEDIATA Y DESALOJO POR INCUMPLIMIENTO DEL SOLICITANTE:',
-    'Por ser un comodato precario, la administración y la autoridad municipal pueden suspender, revocar o dejar sin efecto de inmediato la autorización, y disponer el desalojo con auxilio de la fuerza pública, ante falta de respeto, incumplimiento o desórdenes graves (Arts. 2194 y 2195 Código Civil; Arts. 5°, 36 y 63 letras f) e i) Ley N° 18.695; Art. 61 Ley N° 19.880). No procede indemnización ni reclamo, y el solicitante puede quedar inhabilitado.',
-    y
-  );
-
-  // Clause 11
-  y = drawClauseItem(
-    '11. FACULTAD DE LA MUNICIPALIDAD PARA REPROGRAMAR O CANCELAR EL PRÉSTAMO POR NECESIDAD SUPERIOR:',
-    'Por ser una autorización gratuita y precaria, la Municipalidad puede disponer del espacio ante una necesidad superior o institucional (emergencia, actividad municipal prioritaria, reparación o contingencia de infraestructura), conforme a los Arts. 2194 y 2195 Código Civil, Arts. 5° letra c) y 36 Ley N° 18.695, y Art. 61 Ley N° 19.880 (revocación por mérito, oportunidad o conveniencia). Podrá modificar el horario, reprogramar o cancelar el préstamo, avisando al solicitante con la debida anticipación —salvo caso fortuito o fuerza mayor— y, de ser posible, ofreciendo una alternativa. No genera derecho a indemnización.',
-    y
-  );
-
-  y += 1.5;
+  y += chosenPreset.preOathGap;
 
   // Sworn Statement (Juramento)
   doc.setFont('times', 'italic');
-  doc.setFontSize(8.2);
+  doc.setFontSize(chosenPreset.oathSize);
   doc.setTextColor(30, 41, 59);
-  const splitOath = doc.splitTextToSize(
-    'Declaro bajo fe de juramento haber leído, comprendido y aceptado en su totalidad las condiciones precedentes, reconociendo el carácter gratuito de la facilitación, su naturaleza no contractual y la plena facultad legal de suspensión inmediata e inhabilitación ante cualquier incumplimiento normativo.',
-    contentWidth
-  );
+  const splitOath = doc.splitTextToSize(COMMITMENT_LETTER_OATH, contentWidth);
   doc.text(splitOath, margin, y);
-  y += splitOath.length * 3.3 + 3.5;
+  y += splitOath.length * chosenPreset.oathLineHeight + chosenPreset.postOathGap;
 
   // Horizontal line separating content from signatures
   doc.setDrawColor(navyBorder[0], navyBorder[1], navyBorder[2]);
   doc.setLineWidth(0.35);
   doc.line(margin, y, margin + contentWidth, y);
-  y += 4.5;
+  y += chosenPreset.sigTopGap;
 
   // Signatures 2 columns
   const col1X = margin;
@@ -753,18 +773,18 @@ export async function generateCommitmentLetterPdfDoc(
   // Guide lines for physical signing & stamping
   doc.setDrawColor(200, 210, 225);
   doc.setLineWidth(0.2);
-  doc.line(col1X, y + 12.5, col1X + signatureLineWidth, y + 12.5);
-  doc.line(col2X, y + 12.5, col2X + signatureLineWidth, y + 12.5);
+  doc.line(col1X, y + chosenPreset.sigLineOffset, col1X + signatureLineWidth, y + chosenPreset.sigLineOffset);
+  doc.line(col2X, y + chosenPreset.sigLineOffset, col2X + signatureLineWidth, y + chosenPreset.sigLineOffset);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.0);
-  doc.text(`Nombre: ${resp || '____________________________________'}`, col1X, y + 16.5);
-  doc.text(`RUT: ${rutStr || '____________________________________'}`, col1X, y + 21.0);
+  doc.text(`Nombre: ${resp || '____________________________________'}`, col1X, y + chosenPreset.nameOffset);
+  doc.text(`RUT: ${rutStr || '____________________________________'}`, col1X, y + chosenPreset.rutOffset);
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7.6);
   doc.setTextColor(100, 115, 135);
-  doc.text('Firma y Timbre de Autorización', col2X, y + 16.5);
+  doc.text('Firma y Timbre de Autorización', col2X, y + chosenPreset.nameOffset);
 
   // Footer tracking on Page 1 (at bottom of 8.5 x 13 sheet)
   doc.setFont('helvetica', 'normal');
