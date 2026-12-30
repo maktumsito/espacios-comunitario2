@@ -52,8 +52,8 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
       maxWidth="md"
       layer="nested"
       customHeader={headerElement}
-      containerClassName="rounded-2xl border border-slate-200 overflow-hidden text-slate-800"
-      bodyClassName="p-6"
+      containerClassName="overflow-hidden text-slate-800"
+      bodyClassName="p-6 sm:p-7"
     >
       {isOpen && <AccountSignIn onSuccess={onSuccess} submitLabel="Confirmar identidad"
         onPendingChange={pending => { pendingRef.current = pending; setIsLoading(pending); }} />}

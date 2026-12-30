@@ -65,6 +65,10 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   if (!isOpen) return null;
 
   const widthClass = MAX_WIDTH_MAP[maxWidth] || 'max-w-2xl';
+  const isCompactDialog = maxWidth === 'sm' || maxWidth === 'md' || maxWidth === 'lg';
+  const modalSurfaceClass = isCompactDialog
+    ? 'bg-white sm:bg-[var(--surface-modal-compact)] sm:backdrop-blur-sm ring-1 ring-white/50'
+    : 'bg-white ring-1 ring-white/35';
 
   return (
     <ModalOverlay
@@ -88,7 +92,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
       {/* Modal Container */}
       <div
         tabIndex={-1}
-        className={`relative w-full ${widthClass} bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh] my-auto z-10 animate-in fade-in zoom-in-95 duration-100 [animation-duration:110ms] motion-reduce:transition-none motion-reduce:animate-none ${containerClassName}`}
+        className={`relative w-full ${widthClass} ${modalSurfaceClass} rounded-2xl sm:rounded-[24px] shadow-[var(--shadow-modal-soft)] border border-[var(--border-modal-soft)] overflow-hidden flex flex-col max-h-[90vh] my-auto z-10 animate-in fade-in zoom-in-95 duration-150 [animation-duration:160ms] motion-reduce:transition-none motion-reduce:animate-none ${containerClassName}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -80,7 +80,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </p>
         </div>
 
-        <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl shadow-slate-950/45 border border-white/40 ring-1 ring-white/25 p-6 sm:p-8 text-slate-800">
+        <div className="bg-[var(--surface-glass-login)] backdrop-blur-md rounded-[28px] shadow-[var(--shadow-glass-login)] border border-white/55 ring-1 ring-white/30 p-6 sm:p-9 text-slate-800 transition-shadow duration-200 ease-out motion-reduce:transition-none">
           {(sessionExpired || sessionChanged) && (
             <p
               role="status"

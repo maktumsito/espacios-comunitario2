@@ -1929,7 +1929,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
 
   return (
     <ModalOverlay onClose={() => { if (!isSubmittingRef.current) onClose(); }} role="dialog" aria-modal="true" aria-label="Crear o editar reserva" className="fixed inset-0 bg-slate-900/55 flex items-center justify-center sm:p-4">
-      <div className="flex h-[100dvh] max-h-[100dvh] w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-[min(820px,calc(100dvh-2rem))] sm:rounded-2xl sm:border sm:border-slate-200">
+      <div className="flex h-[100dvh] max-h-[100dvh] w-full max-w-5xl flex-col overflow-hidden bg-white shadow-[var(--shadow-modal-soft)] sm:h-[min(820px,calc(100dvh-2rem))] sm:rounded-[24px] sm:border sm:border-[var(--border-modal-soft)] sm:ring-1 sm:ring-white/40">
         {/* Header */}
         <ReservationModalHeader
           draftMode={draftMode}
