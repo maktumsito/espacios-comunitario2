@@ -37,6 +37,9 @@ export default defineConfig(() => {
               return 'vendor-excel';
             }
             if (normalizedId.includes('node_modules/sonner')) return 'vendor-feedback';
+            if (normalizedId.includes('node_modules/motion') || normalizedId.includes('node_modules/framer-motion')) {
+              return 'vendor-motion';
+            }
             if (normalizedId.includes('node_modules/lucide-react')) {
               return 'vendor-lucide';
             }

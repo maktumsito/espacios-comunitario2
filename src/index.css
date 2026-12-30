@@ -15,6 +15,26 @@
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
   --z-dropdown: 40;
   --z-modal-backdrop: 45;
   --z-modal: 100;
@@ -86,6 +106,28 @@
   --border-modal-soft: rgba(226, 232, 240, 0.88);
   --shadow-modal-soft: 0 18px 48px -12px rgba(15, 23, 42, 0.22), 0 4px 14px -4px rgba(15, 23, 42, 0.08);
   --shadow-glass-login: 0 16px 44px -10px rgba(15, 23, 42, 0.34), 0 4px 16px -4px rgba(15, 23, 42, 0.16);
+
+  /* shadcn/ui semantic tokens mapped directly to Soft Institucional palette */
+  --background: var(--bg-main);
+  --foreground: var(--text-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-card);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--brand-primary);
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--surface-subtle);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--surface-subtle);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--brand-primary-soft);
+  --accent-foreground: var(--brand-primary-text);
+  --destructive: var(--color-accent-rose);
+  --destructive-foreground: #FFFFFF;
+  --border: var(--border-card);
+  --input: var(--border-control);
+  --ring: var(--focus-ring);
+  --radius: 0.75rem;
 }
 
 /* Soft Institucional utility classes */

@@ -3,6 +3,7 @@ import { Building2, Lock } from 'lucide-react';
 import type { AuthUser } from '../services/authService';
 import { AccountSignIn } from './common/AccountSignIn';
 import { LOGIN_ATRIUM_IMAGE } from '../data/spaceVisuals';
+import { AppMotionProvider, Card, MotionSurface } from './ui';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: AuthUser) => void;
@@ -67,56 +68,61 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(15,23,42,0.38),transparent_65%)]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-md">
-        <div className="text-center mb-7">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600/95 backdrop-blur-sm shadow-xl shadow-blue-950/40 mb-4 ring-1 ring-white/30">
-            <Building2 className="w-8 h-8 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl drop-shadow-sm">
-            Gestión de Espacios
-          </h1>
-          <p className="text-sm text-slate-200 mt-1 drop-shadow-sm">
-            Sistema de Reserva de Salas, Talleres y Cronogramas
-          </p>
-        </div>
-
-        <div className="bg-[var(--surface-glass-login)] backdrop-blur-md rounded-[28px] shadow-[var(--shadow-glass-login)] border border-white/55 ring-1 ring-white/30 p-6 sm:p-9 text-slate-800 transition-shadow duration-200 ease-out motion-reduce:transition-none">
-          {(sessionExpired || sessionChanged) && (
-            <p
-              role="status"
-              className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-            >
-              {sessionChanged
-                ? 'La sesión cambió o se cerró en otra pestaña. Inicia sesión nuevamente para continuar.'
-                : 'Tu sesión venció. Inicia sesión nuevamente para continuar.'}
-            </p>
-          )}
-
-          <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-100">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Lock className="w-4.5 h-4.5 text-blue-700" aria-hidden="true" />
-                Acceso Autenticado
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Selecciona tu nombre para iniciar sesión
-              </p>
+      <AppMotionProvider>
+        <MotionSurface className="relative z-10 w-full max-w-md" offsetY={10}>
+          <div className="text-center mb-7">
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600/95 backdrop-blur-sm shadow-xl shadow-blue-950/40 mb-4 ring-1 ring-white/30">
+              <Building2 className="w-8 h-8 text-white" />
             </div>
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl drop-shadow-sm">
+              Gestión de Espacios
+            </h1>
+            <p className="text-sm text-slate-200 mt-1 drop-shadow-sm">
+              Sistema de Reserva de Salas, Talleres y Cronogramas
+            </p>
           </div>
 
-          <AccountSignIn onSuccess={onLoginSuccess} submitLabel="Ingresar" />
-        </div>
-
-        <div className="mt-6 text-center text-xs text-slate-200/90 space-y-1 drop-shadow-sm">
-          <p>© {new Date().getFullYear()} Sistema Comunitario de Gestión de Espacios</p>
-          <a
-            href="/privacidad.html"
-            className="inline-flex min-h-11 items-center px-2 underline underline-offset-2 text-slate-100 hover:text-white rounded-md transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+          <Card
+            variant="glass"
+            className="p-6 sm:p-9 text-slate-800 transition-shadow duration-200 ease-out motion-reduce:transition-none"
           >
-            Política de privacidad
-          </a>
-        </div>
-      </div>
+            {(sessionExpired || sessionChanged) && (
+              <p
+                role="status"
+                className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+              >
+                {sessionChanged
+                  ? 'La sesión cambió o se cerró en otra pestaña. Inicia sesión nuevamente para continuar.'
+                  : 'Tu sesión venció. Inicia sesión nuevamente para continuar.'}
+              </p>
+            )}
+
+            <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-100">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Lock className="w-4.5 h-4.5 text-blue-700" aria-hidden="true" />
+                  Acceso Autenticado
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Selecciona tu nombre para iniciar sesión
+                </p>
+              </div>
+            </div>
+
+            <AccountSignIn onSuccess={onLoginSuccess} submitLabel="Ingresar" />
+          </Card>
+
+          <div className="mt-6 text-center text-xs text-slate-200/90 space-y-1 drop-shadow-sm">
+            <p>© {new Date().getFullYear()} Sistema Comunitario de Gestión de Espacios</p>
+            <a
+              href="/privacidad.html"
+              className="inline-flex min-h-11 items-center px-2 underline underline-offset-2 text-slate-100 hover:text-white rounded-md transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+            >
+              Política de privacidad
+            </a>
+          </div>
+        </MotionSurface>
+      </AppMotionProvider>
     </div>
   );
 };
