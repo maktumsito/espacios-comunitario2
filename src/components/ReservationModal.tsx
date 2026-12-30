@@ -134,6 +134,7 @@ interface ReservationModalProps {
   initialRut?: string;
   initialPhone?: string;
   initialEmail?: string;
+  initialHolidayOverrideKey?: string;
   currentUser?: AuthUser | null;
   isSeriesHydrating?: boolean;
 }
@@ -169,6 +170,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   initialRut,
   initialPhone,
   initialEmail,
+  initialHolidayOverrideKey = '',
   currentUser,
   isSeriesHydrating = false
 }) => {
@@ -609,36 +611,42 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   }, [initializationRevision]);
 
   // Feriados en Chile & Clave de autorización CCD
-  const [holidayOverrideKey, setHolidayOverrideKey] = useState<string>('');
+  const [holidayOverrideKey, setHolidayOverrideKey] = useState<string>(() =>
+    suppliedEditingReservation ? '' : initialHolidayOverrideKey || ''
+  );
   const [includeHolidaysInSeries, setIncludeHolidaysInSeries] = useState<boolean>(false);
 
-  // Invalidate holiday authorization if the target date or date pattern changes
-  const prevHolidayDateRef = useRef<string>(formData.fecha);
+  // Invalidate holiday authorization if the target date or date pattern changes after initialization
+  const prevHolidayDateRef = useRef<string>(formData.fecha || '');
   const prevHolidaySpecificRef = useRef<string>(specificDates.join(','));
   const prevHolidayPatternRef = useRef<string>(`${recurrenceStartDate}_${recurrenceEndDate}_${selectedDays.join(',')}`);
+  const lastHolidayInitRevisionRef = useRef<number>(initializationRevision);
 
   useEffect(() => {
-    if (prevHolidayDateRef.current !== formData.fecha) {
-      prevHolidayDateRef.current = formData.fecha;
-      setHolidayOverrideKey('');
-    }
-  }, [formData.fecha]);
-
-  useEffect(() => {
+    const currentDate = formData.fecha || '';
     const currentSpecific = specificDates.join(',');
-    if (prevHolidaySpecificRef.current !== currentSpecific) {
-      prevHolidaySpecificRef.current = currentSpecific;
-      setHolidayOverrideKey('');
-    }
-  }, [specificDates]);
-
-  useEffect(() => {
     const currentPattern = `${recurrenceStartDate}_${recurrenceEndDate}_${selectedDays.join(',')}`;
-    if (prevHolidayPatternRef.current !== currentPattern) {
+
+    if (lastHolidayInitRevisionRef.current !== initializationRevision) {
+      lastHolidayInitRevisionRef.current = initializationRevision;
+      prevHolidayDateRef.current = currentDate;
+      prevHolidaySpecificRef.current = currentSpecific;
+      prevHolidayPatternRef.current = currentPattern;
+      return;
+    }
+
+    const changed =
+      prevHolidayDateRef.current !== currentDate ||
+      prevHolidaySpecificRef.current !== currentSpecific ||
+      prevHolidayPatternRef.current !== currentPattern;
+
+    if (changed) {
+      prevHolidayDateRef.current = currentDate;
+      prevHolidaySpecificRef.current = currentSpecific;
       prevHolidayPatternRef.current = currentPattern;
       setHolidayOverrideKey('');
     }
-  }, [recurrenceStartDate, recurrenceEndDate, selectedDays]);
+  }, [formData.fecha, specificDates, recurrenceStartDate, recurrenceEndDate, selectedDays, initializationRevision]);
 
   // Clave de autorización para préstamo fuera de horario regular (ccd2026)
   const [extendedAuthKey, setExtendedAuthKey] = useState<string>('');
@@ -770,7 +778,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       pendingHydratedScheduleSyncRef.current = false;
       return;
     }
-    const key = JSON.stringify([editingReservation?.id || replacementSource?.id || 'new', isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime]);
+    const key = JSON.stringify([editingReservation?.id || replacementSource?.id || 'new', isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, initialHolidayOverrideKey || '']);
     if (initializedFormKey.current === key) return;
     initializedFormKey.current = key;
     prevSeriesHydratingRef.current = Boolean(isSeriesHydrating);
@@ -976,18 +984,19 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
         requiereCartaCompromiso: isCommitmentLetterEligible(defAct, defLoan),
         equipamientoSolicitado: []
       });
+      const initRecurrenceEnd = format(addMonths(new Date(), 3), 'yyyy-MM-dd');
       setBookingMode('single');
       setSpecificDates([initD]);
       setDateInputToAdd('');
       setRecurrenceStartDate(initD);
-      setRecurrenceEndDate(format(addMonths(new Date(), 3), 'yyyy-MM-dd'));
+      setRecurrenceEndDate(initRecurrenceEnd);
       setSelectedDays([initDayNum]);
       setGenerateFullSeries(true);
       setAllowConflictOverride(false);
       setAllowBirthdayLimitOverride(false);
       setShowConflictDialog(false);
       setExtendedAuthKey('');
-      setHolidayOverrideKey('');
+      setHolidayOverrideKey(initialHolidayOverrideKey || '');
       setEnableSingleSecondSpace(false);
       const defaultSecondSpace = availableSpaces.find((s) => s.name !== defaultSpace)?.name || availableSpaces[1]?.name || availableSpaces[0]?.name;
       setSingleSecondSpace(defaultSecondSpace);
@@ -998,7 +1007,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       const defaultDaySlot = { horaInicio: safeInitStartTime, horaFin: safeInitEndTime, espacio: defaultSpace, hasSecondSlot: false, secondHoraInicio: safeInitEndTime, secondHoraFin: formatMinutesToTime(Math.min(1439, timeToMinutes(safeInitEndTime) + 60)), secondEspacio: defaultSecondSpace };
       setDaySchedules(Object.fromEntries([1, 2, 3, 4, 5, 6, 0].map(d => [d, { ...defaultDaySlot }])));
     }
-  }, [editingReservation, isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, isOpen, availableSpaces, availableLoanTypes, availableActivityTypes]);
+  }, [editingReservation, isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, initialHolidayOverrideKey, isOpen, availableSpaces, availableLoanTypes, availableActivityTypes]);
 
   // Re-hydrate series dates/schedules if prepareReservationEditor asynchronously fetched remote series rows
   const hydratedSeriesCountRef = useRef<number>(0);

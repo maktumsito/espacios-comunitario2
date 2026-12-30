@@ -284,6 +284,9 @@ export default function App() {
     setPendingAuthAction,
     authActionDescription,
     setAuthActionDescription,
+    pendingHalfDayGate,
+    closeHalfDayGate,
+    confirmHalfDayGate,
     prefillDate,
     setPrefillDate,
     prefillSpace,
@@ -300,6 +303,7 @@ export default function App() {
     setPrefillPhone,
     prefillEmail,
     setPrefillEmail,
+    prefillHolidayOverrideKey,
     openCreateModal,
     closeReservationModal,
     isGmailDispatchModalOpen,
@@ -1154,6 +1158,7 @@ export default function App() {
     setSelectedReservation(null);
     setEditingReservation(null);
     setIsReservationModalOpen(false);
+    closeHalfDayGate();
     setIsDetailModalOpen(false);
     setIsImportExportModalOpen(false);
     setIsAuditLogOpen(false);
@@ -1170,7 +1175,7 @@ export default function App() {
     setIsSpaceAvailabilityOpen(false);
     setIsCommandPaletteOpen(false);
     setConflictReportData(previous => ({ ...previous, isOpen: false }));
-  }, [pendingSeriesMove, clearCrudErrorAlert, setPendingAuthAction, setSelectedReservation, setEditingReservation, setIsReservationModalOpen, setIsDetailModalOpen, setIsImportExportModalOpen, setIsAuditLogOpen, setIsDeleteModalOpen, setIsPendingDeletionsModalOpen, setIsChangePasswordOpen, setIsPasswordPromptOpen, setIsRatingModalOpen, setIsGlobalPrintModalOpen, setIsFilteredScheduleModalOpen, setIsNotificationCenterOpen, setIsGmailDispatchModalOpen, setConflictReportData]);
+  }, [pendingSeriesMove, clearCrudErrorAlert, setPendingAuthAction, setSelectedReservation, setEditingReservation, setIsReservationModalOpen, closeHalfDayGate, setIsDetailModalOpen, setIsImportExportModalOpen, setIsAuditLogOpen, setIsDeleteModalOpen, setIsPendingDeletionsModalOpen, setIsChangePasswordOpen, setIsPasswordPromptOpen, setIsRatingModalOpen, setIsGlobalPrintModalOpen, setIsFilteredScheduleModalOpen, setIsNotificationCenterOpen, setIsGmailDispatchModalOpen, setConflictReportData]);
 
   useSessionExpiry(Boolean(currentUser), reason => {
     if (closingSession.current) return;
@@ -1294,7 +1299,7 @@ export default function App() {
     replacementReservations, currentUser?.username,
     !isInitialLoading && !isReservationModalOpen && !isDetailModalOpen && !isDeleteModalOpen &&
     !isImportExportModalOpen && !isAuditLogOpen && !isPendingDeletionsModalOpen && !isChangePasswordOpen &&
-    !isPasswordPromptOpen && !isRatingModalOpen && !isGlobalPrintModalOpen && !isFilteredScheduleModalOpen && !isGmailDispatchModalOpen &&
+    !isPasswordPromptOpen && !pendingHalfDayGate && !isRatingModalOpen && !isGlobalPrintModalOpen && !isFilteredScheduleModalOpen && !isGmailDispatchModalOpen &&
     !isNotificationCenterOpen && !isSpaceAvailabilityOpen && !conflictReportData.isOpen && !pendingSeriesMove
   );
   useEffect(() => {
@@ -1314,20 +1319,19 @@ export default function App() {
         triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas.', 'error');
         return;
       }
-      setEditingReservation(null);
-      setIsDuplicating(false);
-      setPrefillDate(format(selectedDailyDateRef.current || new Date(), 'yyyy-MM-dd'));
       if (!enabledSpaces.length) {
         triggerSyncToast('No hay espacios activos. Activa o crea un espacio en Administración.', 'warning');
         return;
       }
       const initialSpace = enabledSpaces.some(space => space.name === filters.espacio) ? filters.espacio : enabledSpaces[0].name;
-      setPrefillSpace(initialSpace);
-      setPrefillStartTime('10:00');
-      setPrefillEndTime('11:00');
-      setIsReservationModalOpen(true);
+      openCreateModal({
+        date: format(selectedDailyDateRef.current || new Date(), 'yyyy-MM-dd'),
+        space: initialSpace,
+        startTime: '10:00',
+        endTime: '11:00',
+      });
     }, 'crear una nueva reserva');
-  }, [requireAuth, currentUser, triggerSyncToast, setEditingReservation, setIsDuplicating, setPrefillDate, enabledSpaces, filters.espacio, setPrefillSpace, setPrefillStartTime, setPrefillEndTime, setIsReservationModalOpen]);
+  }, [requireAuth, currentUser, triggerSyncToast, enabledSpaces, filters.espacio, openCreateModal]);
 
   const handleOpenQuickRequest = useCallback(() => {
     requireAuth(() => setIsQuickRequestOpen(true), 'crear una solicitud rápida desde texto');
@@ -2061,13 +2065,12 @@ export default function App() {
                     triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
                     return;
                   }
-                  setEditingReservation(null);
-                  setIsDuplicating(false);
-                  setPrefillSpace(spaceName);
-                  setPrefillDate(dateStr || format(new Date(), 'yyyy-MM-dd'));
-                  setPrefillStartTime(startTime || '10:00');
-                  setPrefillEndTime(endTime || '11:00');
-                  setIsReservationModalOpen(true);
+                  openCreateModal({
+                    space: spaceName,
+                    date: dateStr || format(new Date(), 'yyyy-MM-dd'),
+                    startTime: startTime || '10:00',
+                    endTime: endTime || '11:00',
+                  });
                 }, 'crear una reserva en este espacio');
               }}
               onSelectReservation={(r) => {
@@ -2215,17 +2218,16 @@ export default function App() {
                     triggerSyncToast('Permiso denegado: No tienes autorización para registrar nuevas reservas (gestión controlada por Cristian Shute).', 'error');
                     return;
                   }
-                  setEditingReservation(null);
-                  setIsDuplicating(false);
-                  setPrefillSpace(applicant.espaciosMasUsados?.[0]?.espacio || '');
-                  setPrefillDate(format(new Date(), 'yyyy-MM-dd'));
-                  setPrefillStartTime('10:00');
-                  setPrefillEndTime('11:00');
-                  setPrefillResponsable(applicant.responsable || '');
-                  setPrefillRut(applicant.rut || '');
-                  setPrefillPhone(applicant.telefonoContacto || '');
-                  setPrefillEmail(applicant.emailContacto || '');
-                  setIsReservationModalOpen(true);
+                  openCreateModal({
+                    space: applicant.espaciosMasUsados?.[0]?.espacio || '',
+                    date: format(new Date(), 'yyyy-MM-dd'),
+                    startTime: '10:00',
+                    endTime: '11:00',
+                    responsable: applicant.responsable || '',
+                    rut: applicant.rut || '',
+                    phone: applicant.telefonoContacto || '',
+                    email: applicant.emailContacto || '',
+                  });
                 }, 'crear una reserva para este solicitante');
               }}
               onOpenGmailDispatch={(date) => openGmailDispatchModal(date)}
@@ -2346,21 +2348,20 @@ export default function App() {
                 triggerSyncToast('No hay espacios activos. Activa o crea un espacio en Administración.', 'warning');
                 return;
               }
-              setEditingReservation(null);
-              setIsDuplicating(false);
-              setPrefillDate(date);
               const resolvedSpace =
                 (space && enabledSpaces.some((s) => s.name === space) ? space : undefined) ||
                 (enabledSpaces.some((s) => s.name === filters.espacio) ? filters.espacio : enabledSpaces[0]?.name || '');
-              setPrefillSpace(resolvedSpace);
               const isEarly = !startTime || startTime < '08:30';
               const safeStart = isEarly ? '08:30' : startTime;
               const safeEnd = isEarly
                 ? (endTime && endTime > '08:30' && endTime !== '09:00' ? endTime : '09:30')
                 : (endTime || '10:00');
-              setPrefillStartTime(safeStart);
-              setPrefillEndTime(safeEnd);
-              setIsReservationModalOpen(true);
+              openCreateModal({
+                date,
+                space: resolvedSpace,
+                startTime: safeStart,
+                endTime: safeEnd,
+              });
             }, 'crear una reserva en esta fecha');
           }}
           onNavigateToDay={(dateStr) => {
@@ -2471,6 +2472,7 @@ export default function App() {
             initialRut={prefillRut}
             initialPhone={prefillPhone}
             initialEmail={prefillEmail}
+            initialHolidayOverrideKey={prefillHolidayOverrideKey}
           />
         </Suspense>
       )}
@@ -2635,6 +2637,9 @@ export default function App() {
         authActionDescription={authActionDescription}
         onClosePasswordPrompt={handleClosePasswordPrompt}
         onAuthSuccess={handleAuthSuccess}
+        pendingHalfDayGate={pendingHalfDayGate}
+        onCloseHalfDayGate={closeHalfDayGate}
+        onConfirmHalfDayGate={confirmHalfDayGate}
         isChangePasswordOpen={isChangePasswordOpen}
         passwordTargetUser={passwordTargetUser}
         onCloseChangePassword={handleCloseChangePassword}

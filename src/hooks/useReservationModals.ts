@@ -1,7 +1,17 @@
-import { useState, useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useState, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import { Reservation, SpaceRating } from '../types';
 import { AuthUser } from '../services/authService';
 import { DetectedConflictDetail } from '../utils/conflictDetector';
+import {
+  isReservationBlockedByHalfDay,
+  verifyHolidayOverrideKey,
+  type ChileanHalfDay,
+} from '../utils/holidayUtils';
+
+export interface PendingHalfDayGate {
+  context: ReservationCreateContext;
+  halfDay: ChileanHalfDay;
+}
 
 export interface UseReservationModalsReturn {
   // Modal visibility states
@@ -79,6 +89,11 @@ export interface UseReservationModalsReturn {
   authActionDescription: string;
   setAuthActionDescription: (desc: string) => void;
 
+  // Half-day CCD key pre-form gate
+  pendingHalfDayGate: PendingHalfDayGate | null;
+  closeHalfDayGate: () => void;
+  confirmHalfDayGate: (validatedKey: string) => void;
+
   // Modal Prefills
   prefillDate: string;
   setPrefillDate: (val: string) => void;
@@ -96,6 +111,8 @@ export interface UseReservationModalsReturn {
   setPrefillPhone: (val: string) => void;
   prefillEmail: string;
   setPrefillEmail: (val: string) => void;
+  prefillHolidayOverrideKey: string;
+  setPrefillHolidayOverrideKey: (val: string) => void;
 
   // Helper actions
   closeReservationModal: () => void;
@@ -111,6 +128,7 @@ export interface ReservationCreateContext {
   rut?: string;
   phone?: string;
   email?: string;
+  holidayOverrideKey?: string;
 }
 
 export function useReservationModals(): UseReservationModalsReturn {
@@ -159,6 +177,11 @@ export function useReservationModals(): UseReservationModalsReturn {
   const [pendingAuthAction, setPendingAuthAction] = useState<(() => void) | null>(null);
   const [authActionDescription, setAuthActionDescription] = useState('modificar o crear reservas');
 
+  // Half-day CCD key pre-form gate
+  const [pendingHalfDayGate, setPendingHalfDayGate] = useState<PendingHalfDayGate | null>(null);
+  const pendingHalfDayGateRef = useRef<PendingHalfDayGate | null>(null);
+  pendingHalfDayGateRef.current = pendingHalfDayGate;
+
   // Modal prefills
   const [prefillDate, setPrefillDate] = useState<string>('');
   const [prefillSpace, setPrefillSpace] = useState<string>('');
@@ -168,6 +191,7 @@ export function useReservationModals(): UseReservationModalsReturn {
   const [prefillRut, setPrefillRut] = useState<string>('');
   const [prefillPhone, setPrefillPhone] = useState<string>('');
   const [prefillEmail, setPrefillEmail] = useState<string>('');
+  const [prefillHolidayOverrideKey, setPrefillHolidayOverrideKey] = useState<string>('');
 
   const closeReservationModal = useCallback(() => {
     setIsReservationModalOpen(false);
@@ -181,9 +205,10 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillRut('');
     setPrefillPhone('');
     setPrefillEmail('');
+    setPrefillHolidayOverrideKey('');
   }, []);
 
-  const openCreateModal = useCallback((params?: ReservationCreateContext) => {
+  const mountCreateModal = useCallback((params?: ReservationCreateContext) => {
     setEditingReservation(null);
     setIsDuplicating(false);
     setPrefillDate(params?.date || '');
@@ -197,8 +222,61 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillRut(params?.rut || '');
     setPrefillPhone(params?.phone || '');
     setPrefillEmail(params?.email || '');
+    setPrefillHolidayOverrideKey(params?.holidayOverrideKey?.trim() || '');
     setIsReservationModalOpen(true);
   }, []);
+
+  const openCreateModal = useCallback((params?: ReservationCreateContext) => {
+    const resolvedDate = params?.date || '';
+    const rawStart = params?.startTime || '08:30';
+    const safeStart = rawStart < '08:30' ? '08:30' : rawStart;
+    const safeEnd = params?.endTime || '09:30';
+
+    const blockedHalfDay = resolvedDate
+      ? isReservationBlockedByHalfDay({
+          fecha: resolvedDate,
+          horaInicio: safeStart,
+          horaFin: safeEnd,
+        })
+      : null;
+
+    if (blockedHalfDay && !verifyHolidayOverrideKey(params?.holidayOverrideKey || '')) {
+      setPendingHalfDayGate({
+        context: {
+          ...params,
+          date: resolvedDate,
+          startTime: safeStart,
+          endTime: safeEnd,
+        },
+        halfDay: blockedHalfDay,
+      });
+      return;
+    }
+
+    setPendingHalfDayGate(null);
+    mountCreateModal({
+      ...params,
+      date: resolvedDate,
+      startTime: safeStart,
+      endTime: safeEnd,
+    });
+  }, [mountCreateModal]);
+
+  const closeHalfDayGate = useCallback(() => {
+    setPendingHalfDayGate(null);
+  }, []);
+
+  const confirmHalfDayGate = useCallback((validatedKey: string) => {
+    const cleaned = validatedKey.trim();
+    const current = pendingHalfDayGateRef.current;
+    if (!current || !verifyHolidayOverrideKey(cleaned)) return;
+    pendingHalfDayGateRef.current = null;
+    setPendingHalfDayGate(null);
+    mountCreateModal({
+      ...current.context,
+      holidayOverrideKey: cleaned,
+    });
+  }, [mountCreateModal]);
 
   const openGmailDispatchModal = useCallback((
     initialDate?: string,
@@ -267,6 +345,9 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPendingAuthAction,
     authActionDescription,
     setAuthActionDescription,
+    pendingHalfDayGate,
+    closeHalfDayGate,
+    confirmHalfDayGate,
     prefillDate,
     setPrefillDate,
     prefillSpace,
@@ -283,6 +364,8 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillPhone,
     prefillEmail,
     setPrefillEmail,
+    prefillHolidayOverrideKey,
+    setPrefillHolidayOverrideKey,
     closeReservationModal,
     openCreateModal
   };

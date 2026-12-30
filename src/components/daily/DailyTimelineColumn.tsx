@@ -1,11 +1,12 @@
 import React from 'react';
-import { Copy, Edit2, Eye, Flame, GripVertical, Hammer, RotateCcw, Trash2 } from 'lucide-react';
+import { Copy, Edit2, Eye, Flame, GripVertical, Hammer, Lock, RotateCcw, Trash2 } from 'lucide-react';
 import type { Reservation, SpaceBlock, SpaceInfo } from '../../types';
 import { normalizeSpaceName } from '../../data/spacesData';
 import { timeToMinutes } from '../../utils/conflictDetector';
 import { formatDisplayTitle } from '../../utils/reservationVisuals';
 import { canReplaceOccurrence } from '../../utils/reservationReplacement';
 import { intersectsViewport } from '../../hooks/useTimelineViewport';
+import { isScheduleAfterHalfDayCutoff, type ChileanHalfDay } from '../../utils/holidayUtils';
 import type { HoveredCardInfo } from './DailyHoverPreview';
 
 export interface BookingInterval {
@@ -44,6 +45,7 @@ interface DailyTimelineColumnProps {
   space: SpaceInfo;
   columnWidth: number | undefined;
   dateStr: string;
+  halfDayInfo?: ChileanHalfDay | null;
   hourSlots: number[];
   totalHours: number;
   hourHeight: number;
@@ -90,6 +92,7 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
   space,
   columnWidth,
   dateStr,
+  halfDayInfo = null,
   hourSlots,
   totalHours,
   hourHeight,
@@ -158,6 +161,9 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
         const isEarlySlot = h <= 8;
         const startH = isEarlySlot ? '08:30' : `${String(h).padStart(2, '0')}:00`;
         const endH = isEarlySlot ? '09:30' : `${String(h + 1).padStart(2, '0')}:00`;
+        const isHalfDayBlockedSlot = Boolean(
+          halfDayInfo && isScheduleAfterHalfDayCutoff(startH, endH, false, halfDayInfo.cutoffMinutes)
+        );
 
         return (
           <button
@@ -184,17 +190,34 @@ export const DailyTimelineColumn = React.memo(function DailyTimelineColumn({
               }
             }}
             onClick={() => onNewReservationWithSlot(space.name, dateStr, startH, endH)}
-            aria-label={isEarlySlot ? `Reservar ${space.name} desde las 08:30` : `Reservar ${space.name} a las ${startH}`}
-            className="absolute inset-x-0 w-full text-left bg-transparent border-0 cursor-pointer hover:bg-blue-50/30 transition-colors motion-reduce:transition-none z-5 flex items-center justify-center group/cell p-0"
+            aria-label={
+              isHalfDayBlockedSlot && halfDayInfo
+                ? `Horario bloqueado por media jornada en ${space.name} a las ${startH} (requiere clave CCD)`
+                : isEarlySlot
+                ? `Reservar ${space.name} desde las 08:30`
+                : `Reservar ${space.name} a las ${startH}`
+            }
+            className={`absolute inset-x-0 w-full text-left bg-transparent border-0 cursor-pointer transition-colors motion-reduce:transition-none z-5 flex items-center justify-center group/cell p-0 ${
+              isHalfDayBlockedSlot ? 'hover:bg-amber-100/45' : 'hover:bg-blue-50/30'
+            }`}
             title={
-              isEarlySlot
+              isHalfDayBlockedSlot && halfDayInfo
+                ? `Horario bloqueado por media jornada desde las ${halfDayInfo.cutoffTime}. Haz clic e ingresa la clave CCD para abrir el formulario.`
+                : isEarlySlot
                 ? `Haga clic para reservar en ${space.name} desde las 08:30 (ingreso manual si requiere antes)`
                 : `Haga clic para reservar en ${space.name} a las ${startH}`
             }
           >
-            <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 text-[10px] font-semibold text-blue-700 bg-white/90 px-1.5 py-0.5 rounded shadow-2xs transition motion-reduce:transition-none pointer-events-none">
-              + Reservar
-            </span>
+            {isHalfDayBlockedSlot ? (
+              <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900 bg-amber-50/95 border border-amber-300/90 px-1.5 py-0.5 rounded shadow-2xs transition motion-reduce:transition-none pointer-events-none">
+                <Lock className="w-2.5 h-2.5 text-amber-700 shrink-0" aria-hidden="true" />
+                <span>Clave CCD</span>
+              </span>
+            ) : (
+              <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 text-[10px] font-semibold text-blue-700 bg-white/90 px-1.5 py-0.5 rounded shadow-2xs transition motion-reduce:transition-none pointer-events-none">
+                + Reservar
+              </span>
+            )}
           </button>
         );
       })}

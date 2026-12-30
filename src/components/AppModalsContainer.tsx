@@ -4,6 +4,8 @@ import { Reservation, SpaceInfo, SpaceRating, ViewMode, ActivityTypeItem, LoanTy
 import { AuthUser, isCoordinatorOrAdmin } from '../services/authService';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { ModalLoadingFallback } from './common/LoadingSkeleton';
+import { HalfDayOverrideKeyModal } from './HalfDayOverrideKeyModal';
+import type { PendingHalfDayGate } from '../hooks/useReservationModals';
 
 // Lazy-loaded auxiliary modals
 const SpaceRatingModal = lazyWithRetry(
@@ -139,6 +141,11 @@ export interface AppModalsContainerProps {
   onClosePasswordPrompt: () => void;
   onAuthSuccess: (user: AuthUser) => void;
 
+  // Half-Day CCD Key Gate
+  pendingHalfDayGate: PendingHalfDayGate | null;
+  onCloseHalfDayGate: () => void;
+  onConfirmHalfDayGate: (validatedKey: string) => void;
+
   // Change Password
   isChangePasswordOpen: boolean;
   passwordTargetUser: AuthUser | null;
@@ -217,6 +224,10 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = React.memo(
   authActionDescription,
   onClosePasswordPrompt,
   onAuthSuccess,
+
+  pendingHalfDayGate,
+  onCloseHalfDayGate,
+  onConfirmHalfDayGate,
 
   isChangePasswordOpen,
   passwordTargetUser,
@@ -375,6 +386,20 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = React.memo(
             actionDescription={authActionDescription}
           />
         </Suspense>
+      )}
+
+      {/* Modal de Clave Especial CCD para Horarios Bloqueados en Media Jornada */}
+      {pendingHalfDayGate && (
+        <HalfDayOverrideKeyModal
+          isOpen={Boolean(pendingHalfDayGate)}
+          halfDay={pendingHalfDayGate.halfDay}
+          dateStr={pendingHalfDayGate.context.date || ''}
+          spaceName={pendingHalfDayGate.context.space}
+          startTime={pendingHalfDayGate.context.startTime}
+          endTime={pendingHalfDayGate.context.endTime}
+          onClose={onCloseHalfDayGate}
+          onAuthorized={onConfirmHalfDayGate}
+        />
       )}
 
       {/* Modal de Cambio de Contraseña */}

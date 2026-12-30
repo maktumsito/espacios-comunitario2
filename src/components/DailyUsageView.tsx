@@ -1876,6 +1876,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                       space={space}
                       columnWidth={columnWidths.get(space.id)}
                       dateStr={deferredDateStr}
+                      halfDayInfo={halfDayInfo}
                       hourSlots={hourSlots}
                       totalHours={TOTAL_HOURS}
                       hourHeight={HOUR_HEIGHT}
