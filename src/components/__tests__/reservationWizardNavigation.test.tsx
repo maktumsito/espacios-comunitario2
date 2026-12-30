@@ -107,7 +107,7 @@ describe('changing the main reservation space', () => {
       ] });
     expect(document.getElementById('btn-scope-single')!.className).toContain('bg-indigo-600');
     fireEvent.change(screen.getByRole('combobox', { name: 'Espacio Requerido' }), { target: { value: 'SALA DE AUDIO' } });
-    fireEvent.change(screen.getByLabelText(/Clave de autorizaci.n de horario extendido/), { target: { value: 'ccd2026' } });
+    fireEvent.click(screen.getByRole('button', { name: /Autorizar con perfil/i }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar y guardar reserva de espacio' })); });
     expect(onSave).toHaveBeenCalledOnce();
     const batch = onSave.mock.calls[0][4];

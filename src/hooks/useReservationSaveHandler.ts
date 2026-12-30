@@ -35,7 +35,6 @@ import { AuthUser } from '../services/authService';
 import {
   filterOutChileanHolidays,
   isReservationBlockedByHalfDay,
-  verifyHolidayOverrideKey,
 } from '../utils/holidayUtils';
 import { getSeriesEditStartDate } from '../utils/recurringEdits';
 import { getChileLocalDateString } from '../utils/dateUtils';
@@ -99,7 +98,6 @@ interface UseReservationSaveHandlerProps {
   };
   includeHolidaysInSeries: boolean;
   isHolidayAuthorized: boolean;
-  holidayOverrideKey: string;
   patternHolidayAnalysis: {
     validDates: readonly string[] | string[];
     omittedHolidays: ReadonlyArray<{ date: string; holiday: { name: string } }>;
@@ -189,7 +187,6 @@ export function useReservationSaveHandler({
   specificHolidayAnalysis,
   includeHolidaysInSeries,
   isHolidayAuthorized,
-  holidayOverrideKey,
   patternHolidayAnalysis,
   generatedDates,
   recurrenceStartDate,
@@ -430,7 +427,7 @@ export function useReservationSaveHandler({
         } else {
           if (selectedDateHolidayAnalysis.validDates.length === 0) {
             abortWithFeedback(
-              `🚫 Todas las fechas seleccionadas son días feriados en Chile (${selectedDateHolidayAnalysis.omittedHolidays.map((h) => `${formatDateDDMMYYYY(h.date)}: ${h.holiday.name}`).join(', ')}).\n\nLos feriados están bloqueados por defecto. Para autorizarlos debes ingresar la clave especial CCD.`
+              `🚫 Todas las fechas seleccionadas son días feriados en Chile (${selectedDateHolidayAnalysis.omittedHolidays.map((h) => `${formatDateDDMMYYYY(h.date)}: ${h.holiday.name}`).join(', ')}).\n\nLos feriados están bloqueados por defecto. Para autorizarlos debes solicitar autorización a un administrador o coordinador.`
             );
             return;
           }
@@ -455,7 +452,7 @@ export function useReservationSaveHandler({
           effectivePatternHolidayAnalysis.omittedHolidays.length === effectiveRawPatternDates.length
         ) {
           abortWithFeedback(
-            '🚫 Todas las fechas coincidentes con el patrón son feriados en Chile y fueron omitidas. Para autorizarlas debes ingresar la clave especial CCD.'
+            '🚫 Todas las fechas coincidentes con el patrón son feriados en Chile y fueron omitidas. Para autorizarlas debes solicitar autorización a un administrador o coordinador.'
           );
         } else {
           abortWithFeedback(
@@ -476,10 +473,10 @@ export function useReservationSaveHandler({
       // Check single date holiday: if editing an already-active reservation on the same holiday date,
       // its holiday authorization was already verified when created (keys are stripped before persisting).
       const existingHolidayAuthorization = !isDuplicating && editingReservation?.fecha === targetSingleDate &&
-        (verifyHolidayOverrideKey(editingReservation.claveAutorizacionFeriado || '') || isReservationActiveForAvailability(editingReservation));
+        isReservationActiveForAvailability(editingReservation) && editingReservation.feriadoAutorizado === true;
       if (singleDateHolidayInfo && !isHolidayAuthorized && !existingHolidayAuthorization) {
         abortWithFeedback(
-          `🚫 FECHA EN DÍA FERIADO NACIONAL: El día ${formatDateDDMMYYYY(targetSingleDate)} es feriado (${singleDateHolidayInfo.name}). Para autorizarla debes ingresar la clave CCD.`
+          `🚫 FECHA EN DÍA FERIADO NACIONAL: El día ${formatDateDDMMYYYY(targetSingleDate)} es feriado (${singleDateHolidayInfo.name}). Para autorizarla debes solicitar autorización a un administrador o coordinador.`
         );
         return;
       }
@@ -714,18 +711,11 @@ export function useReservationSaveHandler({
       horarioExtendidoAutorizado: loanScheduleCheck.requiresAuthorization
         ? true
         : Boolean(effectiveFormData.horarioExtendidoAutorizado),
-      mediaJornadaAutorizada: Boolean(
-        isReservationBlockedByHalfDay({
-          fecha: effectiveFormData.fecha || finalDates[0],
-          horaInicio: effectiveFormData.horaInicio,
-          horaFin: effectiveFormData.horaFin,
-          terminaDiaSiguiente: Boolean(effectiveFormData.terminaDiaSiguiente),
-        }) &&
-        (isHolidayAuthorized || (!isDuplicating && editingReservation?.mediaJornadaAutorizada))
-      ) || undefined,
-      claveAutorizacionFeriado: isHolidayAuthorized ? holidayOverrideKey : effectiveFormData.claveAutorizacionFeriado,
+      solicitaExcepcionCalendario: (isHolidayAuthorized && isManagerUser) || undefined,
+      mediaJornadaAutorizada: (isHolidayAuthorized && isManagerUser) || undefined,
+      feriadoAutorizado: (isHolidayAuthorized && isManagerUser) || undefined,
       claveAutorizacion: loanScheduleCheck.requiresAuthorization
-        ? 'ccd2026'
+        ? undefined
         : effectiveFormData.claveAutorizacion || '',
       autorizadoPor: loanScheduleCheck.requiresAuthorization
         ? currentUser?.name || currentUser?.username || 'Administrador/Coordinador'
@@ -775,7 +765,8 @@ export function useReservationSaveHandler({
             horarioExtendidoAutorizado: finalReserva.horarioExtendidoAutorizado,
             mediaJornadaAutorizada: finalReserva.mediaJornadaAutorizada,
             claveAutorizacion: finalReserva.claveAutorizacion,
-            claveAutorizacionFeriado: finalReserva.claveAutorizacionFeriado,
+            solicitaExcepcionCalendario: finalReserva.solicitaExcepcionCalendario,
+            feriadoAutorizado: finalReserva.feriadoAutorizado,
             autorizadoPor: finalReserva.autorizadoPor,
             serieRecurrente: editingReservation.serieRecurrente,
             recurrenteId: editingReservation.recurrenteId,
@@ -794,6 +785,7 @@ export function useReservationSaveHandler({
           if (sameScheduleSlot(editingReservation, updatedReserva)) {
             updatedReserva.horarioExtendidoAutorizado = editingReservation.horarioExtendidoAutorizado;
             updatedReserva.mediaJornadaAutorizada = editingReservation.mediaJornadaAutorizada;
+            updatedReserva.feriadoAutorizado = editingReservation.feriadoAutorizado;
             updatedReserva.claveAutorizacion = editingReservation.claveAutorizacion;
             updatedReserva.autorizadoPor = editingReservation.autorizadoPor;
           }
@@ -946,9 +938,11 @@ export function useReservationSaveHandler({
                 horarioExtendidoAutorizado: loanScheduleCheck.requiresAuthorization
                   ? true
                   : Boolean(effectiveFormData.horarioExtendidoAutorizado),
-                claveAutorizacionFeriado: finalReserva.claveAutorizacionFeriado,
+                solicitaExcepcionCalendario: finalReserva.solicitaExcepcionCalendario,
+                feriadoAutorizado: finalReserva.feriadoAutorizado,
+                mediaJornadaAutorizada: finalReserva.mediaJornadaAutorizada,
                 claveAutorizacion: loanScheduleCheck.requiresAuthorization
-                  ? 'ccd2026'
+                  ? undefined
                   : effectiveFormData.claveAutorizacion || match.claveAutorizacion || '',
                 autorizadoPor: loanScheduleCheck.requiresAuthorization
                   ? currentUser?.name || currentUser?.username || 'Administrador/Coordinador'
@@ -1012,9 +1006,11 @@ export function useReservationSaveHandler({
                 horarioExtendidoAutorizado: loanScheduleCheck.requiresAuthorization
                   ? true
                   : Boolean(effectiveFormData.horarioExtendidoAutorizado),
-                claveAutorizacionFeriado: finalReserva.claveAutorizacionFeriado,
+                solicitaExcepcionCalendario: finalReserva.solicitaExcepcionCalendario,
+                feriadoAutorizado: finalReserva.feriadoAutorizado,
+                mediaJornadaAutorizada: finalReserva.mediaJornadaAutorizada,
                 claveAutorizacion: loanScheduleCheck.requiresAuthorization
-                  ? 'ccd2026'
+                  ? undefined
                   : effectiveFormData.claveAutorizacion || '',
                 autorizadoPor: loanScheduleCheck.requiresAuthorization
                   ? currentUser?.name || currentUser?.username || 'Administrador/Coordinador'
@@ -1069,7 +1065,7 @@ export function useReservationSaveHandler({
               r.mediaJornadaAutorizada = existing.mediaJornadaAutorizada;
               r.claveAutorizacion = existing.claveAutorizacion;
               r.autorizadoPor = existing.autorizadoPor;
-              r.claveAutorizacionFeriado = existing.claveAutorizacionFeriado;
+              r.feriadoAutorizado = existing.feriadoAutorizado;
               if (metadataOnly || seriesMembershipUnchanged) {
                 r.fechaInicioRecurrencia = existing.fechaInicioRecurrencia;
                 r.fechaFinRecurrencia = existing.fechaFinRecurrencia;

@@ -1,6 +1,8 @@
 import { applyIndependentReservationGroup } from "../src/services/migrations/groupIndependentReservations";
 import type { Express, Request, Response } from "express";
-import type { Firestore } from "firebase-admin/firestore";
+import { z } from "zod";
+import { ReservationCommentsSchema } from "../src/schemas/reservationSchema";
+import type { DocumentReference, Firestore } from "firebase-admin/firestore";
 import { randomUUID, createHash } from "node:crypto";
 import type { AppSessions } from "./appSession";
 import { redactAutomationText } from "./automationAudit";
@@ -36,7 +38,6 @@ import {
   isChileanHoliday,
   isReservationBlockedByHalfDay,
   normalizeManualHalfDays,
-  verifyHolidayOverrideKey,
   type ManualHalfDayConfig,
 } from "../src/utils/holidayUtils";
 import { prepareEquipmentAllocation } from './equipmentAllocation';
@@ -48,7 +49,7 @@ import {
 import { adjustCakeStock, cakeOperationNeedsAtomic, prepareCakeAllocation, readCakeStock } from './reservationCakes';
 import { registerDistributionPlanningApi, validateDistributionDate } from './distributionPlanning';
 import { SPACES_LIST } from '../src/data/spacesData';
-import { REGULAR_LOAN_START_MINUTES, REGULAR_LOAN_END_MINUTES } from '../src/utils/validationUtils';
+import { checkLoanScheduleLimit, REGULAR_LOAN_START_MINUTES, REGULAR_LOAN_END_MINUTES } from '../src/utils/validationUtils';
 import { getDisabledSpaceNames } from '../src/utils/spaceAvailability';
 import { getConstituentSpaces } from '../src/utils/conflictDetector';
 import {
@@ -56,6 +57,18 @@ import {
   formatBirthdayLimitMessage,
   isBirthdayActivityType,
 } from '../src/utils/birthdayLimit';
+
+const reservationIdSchema = z.string().min(1).max(128).regex(/^[^/]+$/);
+const reservationCommitBody = z.object({
+  reservations: z.array(z.looseObject({
+    id: reservationIdSchema,
+    solicitaExcepcionCalendario: z.boolean().optional(),
+    comentarios: ReservationCommentsSchema.optional(),
+  })).max(10_000),
+  options: z.looseObject({
+    deletedIds: z.array(reservationIdSchema).max(10_000).optional(),
+  }).nullish(),
+});
 
 const clean = (value: any): any => JSON.parse(JSON.stringify(value));
 const hash = (value: any) =>
@@ -213,51 +226,15 @@ export async function commitTrusted(
       // Fall back to official Chilean half-days if config document is unavailable
     }
   }
-  const specialRows = remaining.filter(
-    (r) =>
-      isReservationActiveForAvailability(r, new Set()) &&
-      (isChileanHoliday(r.fecha) || Boolean(isReservationBlockedByHalfDay(r, manualHalfDays))),
-  );
-  const priorHolidayMarkers = new Map<string, boolean>();
-  const priorHalfDayMarkers = new Map<string, boolean>();
-  if (specialRows.length > 0) {
-    const specialRefs = specialRows.map((row) => db.doc(`reservas/${row.id}`));
-    const specialSnaps = typeof db.getAll === "function"
-      ? await db.getAll(...specialRefs)
-      : await Promise.all(specialRefs.map((ref) => ref.get()));
-    specialRows.forEach((row, idx) => {
-      const prior = specialSnaps[idx];
-      priorHolidayMarkers.set(
-        row.id,
-        Boolean(prior?.exists && prior.get("fecha") === row.fecha && prior.get("feriadoAutorizado") === true),
-      );
-      priorHalfDayMarkers.set(
-        row.id,
-        Boolean(prior?.exists && prior.get("fecha") === row.fecha && prior.get("mediaJornadaAutorizada") === true),
-      );
-    });
-  }
   const authorizedHolidayDates = new Map<string, string>();
+  const approvalRequests = new Set(remaining.filter(row => row.solicitaExcepcionCalendario === true).map(row => row.id));
   const trustedRows = await Promise.all(remaining.map(async (r) => {
-    const holidayKey = r.claveAutorizacionFeriado || r.claveAutorizacion || '';
     const activeForAvailability = isReservationActiveForAvailability(r, new Set());
     const requiresHolidayAuthorization = isChileanHoliday(r.fecha) && activeForAvailability;
     const halfDayBlock = activeForAvailability
       ? isReservationBlockedByHalfDay(r, manualHalfDays)
       : null;
     const requiresHalfDayAuthorization = Boolean(halfDayBlock);
-    const validKey = verifyHolidayOverrideKey(holidayKey);
-    const priorHolidayAuthorization = priorHolidayMarkers.get(r.id) === true;
-    const priorHalfDayAuthorization = priorHalfDayMarkers.get(r.id) === true;
-    if (requiresHolidayAuthorization && !options.auditRestore && !validKey && !priorHolidayAuthorization)
-      throw new ApiFailure(403, `La fecha ${r.fecha} es feriado y requiere autorización CCD válida.`);
-    if (requiresHalfDayAuthorization && !options.auditRestore && !validKey && !priorHalfDayAuthorization)
-      throw new ApiFailure(
-        403,
-        `La fecha ${r.fecha} es media jornada (${halfDayBlock!.name}) con bloqueo desde las ${halfDayBlock!.cutoffTime} y requiere autorización CCD válida.`,
-      );
-    if (holidayKey && !validKey)
-      throw new ApiFailure(403, `La fecha ${r.fecha} requiere autorización CCD válida.`);
     if (requiresHolidayAuthorization || requiresHalfDayAuthorization)
       authorizedHolidayDates.set(r.id, r.fecha);
     const trusted = {
@@ -269,6 +246,7 @@ export async function commitTrusted(
     } as any;
     delete trusted.claveAutorizacion;
     delete trusted.claveAutorizacionFeriado;
+    delete trusted.solicitaExcepcionCalendario;
     if (!requiresHolidayAuthorization) delete trusted.feriadoAutorizado;
     if (!requiresHalfDayAuthorization) delete trusted.mediaJornadaAutorizada;
     if (
@@ -346,6 +324,20 @@ export async function commitTrusted(
         const active = saved.filter((r) =>
           isReservationActiveForAvailability(r, new Set()),
         );
+        for (const row of active) {
+          if (options.auditRestore) continue;
+          const prior = current.get(row.id);
+          const sameSlot = !hasReservationOccupancyChange(prior, row);
+          const requested = approvalRequests.has(row.id);
+          if (row.feriadoAutorizado && !(sameSlot && prior?.feriadoAutorizado === true)) {
+            if (!requested) throw new ApiFailure(403, 'El feriado requiere autorización de un Administrador o Coordinador.');
+            requireManager(fresh);
+          }
+          if (row.mediaJornadaAutorizada && !(sameSlot && prior?.mediaJornadaAutorizada === true)) {
+            if (!requested) throw new ApiFailure(403, 'La media jornada requiere autorización de un Administrador o Coordinador.');
+            requireManager(fresh);
+          }
+        }
         const birthdayCandidates = active.filter((r) => {
           const orig = current.get(r.id);
           return (
@@ -356,8 +348,21 @@ export async function commitTrusted(
               orig.fecha !== r.fecha)
           );
         });
+        const birthdayGuards: Array<{ ref: DocumentReference; revision: number }> = [];
+        if (birthdayCandidates.length > 0) {
+          const dates = [...new Set(birthdayCandidates.map((r) => r.fecha))];
+          for (const date of dates.sort()) {
+            const ref = db.doc(`birthday_day_guards/${date}`);
+            const snapshot = await tx.get(ref);
+            birthdayGuards.push({ ref, revision: Number(snapshot.get('revision') || 0) + 1 });
+          }
+        }
         if (birthdayCandidates.length > 0 && !options.allowBirthdayLimitOverride) {
           const birthdayDates = [...new Set(birthdayCandidates.map((r) => r.fecha))];
+          const affectedDates = new Set(birthdayDates);
+          const resultingBirthdays = active.filter((r) =>
+            affectedDates.has(r.fecha) && isBirthdayActivityType(r.tipoActividad),
+          );
           const existingBirthdayRows: Reservation[] = [];
           for (let i = 0; i < birthdayDates.length; i += 30) {
             const slice = birthdayDates.slice(i, i + 30);
@@ -367,7 +372,7 @@ export async function commitTrusted(
             });
           }
           const birthdayViolations = findDailyBirthdayLimitViolations(
-            birthdayCandidates,
+            resultingBirthdays,
             existingBirthdayRows,
             { excludeReservationIds: new Set([...chunk, ...deletions]) },
           );
@@ -399,12 +404,19 @@ export async function commitTrusted(
           if (disabledSpaces.has(normalizeSpace(row.espacio)) || getConstituentSpaces(row.espacio).some(name => disabledSpaces.has(name)))
             throw new ApiFailure(409, 'El espacio está desactivado. Elige un espacio activo para reservar o cambiar el horario.');
         }
+        for (const row of activeChangedOccupancy) {
+          if (!row.horarioExtendidoAutorizado &&
+              checkLoanScheduleLimit(row.horaInicio, row.horaFin, row.terminaDiaSiguiente).requiresAuthorization) {
+            throw new ApiFailure(403, "El horario extendido requiere autorización de un Administrador o Coordinador.");
+          }
+        }
         if (
           active.some((r) => {
             const orig = current.get(r.id);
             const changedSlot = hasReservationOccupancyChange(orig, r);
             return (
-              (changedSlot && isChileanHoliday(r.fecha)) ||
+              (r.feriadoAutorizado && (changedSlot || !orig?.feriadoAutorizado)) ||
+              (r.mediaJornadaAutorizada && (changedSlot || !orig?.mediaJornadaAutorizada)) ||
               (r.horarioExtendidoAutorizado &&
                 (changedSlot || !orig?.horarioExtendidoAutorizado))
             );
@@ -563,6 +575,7 @@ export async function commitTrusted(
             "La operación contiene demasiados registros. Divide la importación.",
           );
         return () => {
+          for (const { ref, revision } of birthdayGuards) tx.set(ref, { revision });
           commitEquipment();
           commitCakes?.();
           if (activatedSpaces.length) tx.set(db.doc('configuracion_sistema/espacios'), {
@@ -733,27 +746,17 @@ export function registerReservationApi(
       const reply = (body: any) =>
         streaming ? res.end(JSON.stringify(body) + "\n") : res.json(body);
       try {
-        const input = req.body.options || {},
-          actor = (req as any).user,
-          token = req.get("authorization") || "";
-        const rows = req.body.reservations;
-        if (
-          !Array.isArray(rows) ||
-          rows.length > 10000 ||
-          !Array.isArray(input.deletedIds || []) ||
-          (input.deletedIds || []).length > 10000
-        )
-          throw new ApiFailure(400, "Operación no válida.");
-        if (
-          [...rows.map((r: any) => r.id), ...(input.deletedIds || [])].some(
-            (id) =>
-              typeof id !== "string" ||
-              !id ||
-              id.includes("/") ||
-              id.length > 128,
-          )
-        )
-          throw new ApiFailure(400, "ID de reserva no válido.");
+        const parsed = reservationCommitBody.safeParse(req.body);
+        if (!parsed.success) {
+          const field = parsed.error.issues[0]?.path.join('.');
+          const message = parsed.error.issues[0]?.message;
+          throw new ApiFailure(400, field ? `Revisa ${field}. ${message}` : "Operación no válida.");
+        }
+        const { reservations: rows } = parsed.data;
+        // Existing options still pass through their operation-specific validation below.
+        const input = req.body.options || {};
+        const actor = (req as any).user;
+        const token = req.get("authorization") || "";
         let options: CommitWriteOptions = {
           operationId: input.operationId,
           deletedIds: input.deletedIds,
@@ -767,12 +770,7 @@ export function registerReservationApi(
           actorType: parseAuditActorType(input.actorType),
           automationRuleId: parseAutomationRuleId(input.automationRuleId),
         };
-        const holidayKeys = input.holidayAuthorizationKeys && typeof input.holidayAuthorizationKeys === 'object'
-          ? input.holidayAuthorizationKeys : {};
-        let targets = rows.map((row: any) => ({
-          ...row,
-          ...(typeof holidayKeys[row.id] === 'string' ? { claveAutorizacionFeriado: holidayKeys[row.id] } : {}),
-        }));
+        let targets = rows as unknown as Reservation[];
         if (input.restoreLogId) {
           requireManager(actor);
           if (!/^[\w-]{1,180}$/.test(input.restoreLogId))

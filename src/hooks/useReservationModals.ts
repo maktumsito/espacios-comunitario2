@@ -4,7 +4,6 @@ import { AuthUser } from '../services/authService';
 import { DetectedConflictDetail } from '../utils/conflictDetector';
 import {
   isReservationBlockedByHalfDay,
-  verifyHolidayOverrideKey,
   type ChileanHalfDay,
 } from '../utils/holidayUtils';
 
@@ -92,7 +91,7 @@ export interface UseReservationModalsReturn {
   // Half-day CCD key pre-form gate
   pendingHalfDayGate: PendingHalfDayGate | null;
   closeHalfDayGate: () => void;
-  confirmHalfDayGate: (validatedKey: string) => void;
+  confirmHalfDayGate: () => void;
 
   // Modal Prefills
   prefillDate: string;
@@ -111,8 +110,8 @@ export interface UseReservationModalsReturn {
   setPrefillPhone: (val: string) => void;
   prefillEmail: string;
   setPrefillEmail: (val: string) => void;
-  prefillHolidayOverrideKey: string;
-  setPrefillHolidayOverrideKey: (val: string) => void;
+  prefillHolidayApprovalRequested: boolean;
+  setPrefillHolidayApprovalRequested: (val: boolean) => void;
 
   // Helper actions
   closeReservationModal: () => void;
@@ -128,10 +127,10 @@ export interface ReservationCreateContext {
   rut?: string;
   phone?: string;
   email?: string;
-  holidayOverrideKey?: string;
+  holidayApprovalRequested?: boolean;
 }
 
-export function useReservationModals(): UseReservationModalsReturn {
+export function useReservationModals(canApproveScheduleException = false): UseReservationModalsReturn {
   // Modal visibility
   const [isReservationModalOpen, setIsReservationModalOpen] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -191,7 +190,7 @@ export function useReservationModals(): UseReservationModalsReturn {
   const [prefillRut, setPrefillRut] = useState<string>('');
   const [prefillPhone, setPrefillPhone] = useState<string>('');
   const [prefillEmail, setPrefillEmail] = useState<string>('');
-  const [prefillHolidayOverrideKey, setPrefillHolidayOverrideKey] = useState<string>('');
+  const [prefillHolidayApprovalRequested, setPrefillHolidayApprovalRequested] = useState(false);
 
   const closeReservationModal = useCallback(() => {
     setIsReservationModalOpen(false);
@@ -205,7 +204,7 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillRut('');
     setPrefillPhone('');
     setPrefillEmail('');
-    setPrefillHolidayOverrideKey('');
+    setPrefillHolidayApprovalRequested(false);
   }, []);
 
   const mountCreateModal = useCallback((params?: ReservationCreateContext) => {
@@ -222,9 +221,9 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillRut(params?.rut || '');
     setPrefillPhone(params?.phone || '');
     setPrefillEmail(params?.email || '');
-    setPrefillHolidayOverrideKey(params?.holidayOverrideKey?.trim() || '');
+    setPrefillHolidayApprovalRequested(canApproveScheduleException && params?.holidayApprovalRequested === true);
     setIsReservationModalOpen(true);
-  }, []);
+  }, [canApproveScheduleException]);
 
   const openCreateModal = useCallback((params?: ReservationCreateContext) => {
     const resolvedDate = params?.date || '';
@@ -240,7 +239,7 @@ export function useReservationModals(): UseReservationModalsReturn {
         })
       : null;
 
-    if (blockedHalfDay && !verifyHolidayOverrideKey(params?.holidayOverrideKey || '')) {
+    if (blockedHalfDay && !(canApproveScheduleException && params?.holidayApprovalRequested)) {
       setPendingHalfDayGate({
         context: {
           ...params,
@@ -260,23 +259,22 @@ export function useReservationModals(): UseReservationModalsReturn {
       startTime: safeStart,
       endTime: safeEnd,
     });
-  }, [mountCreateModal]);
+  }, [canApproveScheduleException, mountCreateModal]);
 
   const closeHalfDayGate = useCallback(() => {
     setPendingHalfDayGate(null);
   }, []);
 
-  const confirmHalfDayGate = useCallback((validatedKey: string) => {
-    const cleaned = validatedKey.trim();
+  const confirmHalfDayGate = useCallback(() => {
     const current = pendingHalfDayGateRef.current;
-    if (!current || !verifyHolidayOverrideKey(cleaned)) return;
+    if (!current || !canApproveScheduleException) return;
     pendingHalfDayGateRef.current = null;
     setPendingHalfDayGate(null);
     mountCreateModal({
       ...current.context,
-      holidayOverrideKey: cleaned,
+      holidayApprovalRequested: true,
     });
-  }, [mountCreateModal]);
+  }, [canApproveScheduleException, mountCreateModal]);
 
   const openGmailDispatchModal = useCallback((
     initialDate?: string,
@@ -364,8 +362,8 @@ export function useReservationModals(): UseReservationModalsReturn {
     setPrefillPhone,
     prefillEmail,
     setPrefillEmail,
-    prefillHolidayOverrideKey,
-    setPrefillHolidayOverrideKey,
+    prefillHolidayApprovalRequested,
+    setPrefillHolidayApprovalRequested,
     closeReservationModal,
     openCreateModal
   };

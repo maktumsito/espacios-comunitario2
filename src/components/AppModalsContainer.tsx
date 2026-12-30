@@ -144,7 +144,7 @@ export interface AppModalsContainerProps {
   // Half-Day CCD Key Gate
   pendingHalfDayGate: PendingHalfDayGate | null;
   onCloseHalfDayGate: () => void;
-  onConfirmHalfDayGate: (validatedKey: string) => void;
+  onConfirmHalfDayGate: () => void;
 
   // Change Password
   isChangePasswordOpen: boolean;
@@ -398,6 +398,7 @@ export const AppModalsContainer: React.FC<AppModalsContainerProps> = React.memo(
           startTime={pendingHalfDayGate.context.startTime}
           endTime={pendingHalfDayGate.context.endTime}
           onClose={onCloseHalfDayGate}
+          canApprove={isCoordinatorOrAdmin(currentUser)}
           onAuthorized={onConfirmHalfDayGate}
         />
       )}

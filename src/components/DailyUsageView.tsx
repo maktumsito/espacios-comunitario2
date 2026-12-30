@@ -1229,7 +1229,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-rose-800">
-                Por normativa, no se programan reservas estándar en días feriados. Cualquier reserva en esta fecha requiere autorización con clave especial CCD.
+                Por normativa, no se programan reservas estándar en días feriados. Cualquier reserva en esta fecha requiere autorización autorizadas por un administrador o coordinador.
               </p>
             </div>
           </div>
@@ -1258,7 +1258,7 @@ const DailyUsageViewComponent: React.FC<DailyUsageViewProps> = ({
                 {halfDayInfo.source === 'manual'
                   ? 'Fecha de media jornada configurada manualmente.'
                   : `${halfDayInfo.legalReference}.`}{' '}
-                El horario desde las <span className="font-mono tabular-nums font-semibold">{halfDayInfo.cutoffTime}</span> permanece bloqueado; solo se permiten reservas excepcionales con clave especial CCD.
+                El horario desde las <span className="font-mono tabular-nums font-semibold">{halfDayInfo.cutoffTime}</span> permanece bloqueado; solo se permiten reservas excepcionales autorizadas por un administrador o coordinador.
               </p>
             </div>
           </div>

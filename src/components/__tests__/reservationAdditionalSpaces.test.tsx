@@ -110,7 +110,7 @@ it('keeps daytime additional slots valid when the primary slot crosses midnight'
   const save = open({ initialStartTime: '18:00', initialEndTime: '19:00' }); scheduleStep();
   fireEvent.change(screen.getByLabelText('Hora de término de la reserva'), { target: { value: '01:00' } });
   fireEvent.click(screen.getByLabelText(/La actividad finaliza al día siguiente/));
-  fireEvent.change(screen.getByLabelText(/Clave de autorizaci.n de horario extendido/), { target: { value: 'ccd2026' } });
+  fireEvent.click(screen.getByRole('button', { name: /Autorizar con perfil/i }));
   add(2);
   fireEvent.click(document.getElementById('wizard-step-tab-5')!);
   expect(screen.getByText('3 Reservas para Registrar')).toBeTruthy();

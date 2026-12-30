@@ -156,7 +156,6 @@ import {
   userCanDeleteReservations,
   subscribeToFirebaseAuth
 } from './services/authService';
-import { testConnection } from './firebase/config';
 import { LoginScreen } from './components/LoginScreen';
 import { AppFooter } from './components/AppFooter';
 import { Wifi, WifiOff, Clock, ShieldCheck, AlertTriangle, RotateCcw } from 'lucide-react';
@@ -186,7 +185,6 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    void testConnection();
     return subscribeToFirebaseAuth(({ authReady: ready, user }) => {
       setAuthReady(ready);
       setCurrentUser(user);
@@ -303,7 +301,7 @@ export default function App() {
     setPrefillPhone,
     prefillEmail,
     setPrefillEmail,
-    prefillHolidayOverrideKey,
+    prefillHolidayApprovalRequested,
     openCreateModal,
     closeReservationModal,
     isGmailDispatchModalOpen,
@@ -315,7 +313,7 @@ export default function App() {
     gmailDispatchReservationId,
     setGmailDispatchReservationId,
     openGmailDispatchModal
-  } = useReservationModals();
+  } = useReservationModals(isCoordinatorOrAdmin(currentUser));
 
   const [isQuickRequestOpen, setIsQuickRequestOpen] = useState(false);
 
@@ -2472,7 +2470,7 @@ export default function App() {
             initialRut={prefillRut}
             initialPhone={prefillPhone}
             initialEmail={prefillEmail}
-            initialHolidayOverrideKey={prefillHolidayOverrideKey}
+            initialHolidayApprovalRequested={prefillHolidayApprovalRequested}
           />
         </Suspense>
       )}

@@ -208,10 +208,10 @@ it('applies a conflict-resolution schedule even if the form schedule was initial
 });
 it('retains holiday authorization when editing an existing session on the same date',async()=>{
   const save=vi.fn().mockResolvedValue(true),p=conversionProps(save);
-  const source={...base,fecha:'2026-10-12',actividadRecurrente:'Sí',serieRecurrente:'existing',claveAutorizacionFeriado:'CCD'};
+  const source={...base,fecha:'2026-10-12',actividadRecurrente:'Sí',serieRecurrente:'existing',feriadoAutorizado:true};
   p.editingReservation=source;p.formData={...source,descripcion:'Nombre nuevo'};p.bookingMode='single';p.isEditingRecurring=true;p.isEditingSingleOccurrence=true;p.updateScope='single';p.allReservations=[source];p.excludeReservationIds=[source.id];p.singleDateHolidayInfo={name:'Feriado'};
   const {result}=renderHook(()=>useReservationSaveHandler(p));await act(()=>result.current.executeSave());
-  expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][0].claveAutorizacionFeriado).toBe('CCD');
+  expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][0].feriadoAutorizado).toBe(true);
 });
 it('uses unique stable IDs for new occurrences even when the source ID is very long',async()=>{
   const save=vi.fn().mockResolvedValue(false),p=conversionProps(save);

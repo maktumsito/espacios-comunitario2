@@ -1,3 +1,4 @@
+import { CalendarExceptionApproval } from './common/CalendarExceptionApproval';
 import { availableRecurringEditSlots } from '../utils/recurringAvailability';
 import { applicantKey } from '../utils/smartAutofill';
 import { resolveLoanTypeForActivity } from '../utils/reservationReadiness';
@@ -90,7 +91,7 @@ import { belongsToSeries, isDateInSeriesScope, schedulesFromReservations } from 
 import { CAKE_CAPACITY, CAKE_STOCK_CHANGED, isCakeDate, isMunicipalActivity, type CakeStock } from '../utils/reservationCakes';
 import { readCakeStockClient } from '../services/cakeStockService';
 import { isReservationActiveForAvailability } from '../utils/conflictDetector';
-import { validateTimeRange } from '../utils/validationUtils';
+import { EXTENDED_HOURS_APPROVAL, validateTimeRange } from '../utils/validationUtils';
 
 import type { SeriesItemSlot } from '../hooks/useReservationSaveHandler';
 import type { ReservationDateRange } from '../utils/reservationReadScope';
@@ -134,7 +135,7 @@ interface ReservationModalProps {
   initialRut?: string;
   initialPhone?: string;
   initialEmail?: string;
-  initialHolidayOverrideKey?: string;
+  initialHolidayApprovalRequested?: boolean;
   currentUser?: AuthUser | null;
   isSeriesHydrating?: boolean;
 }
@@ -170,7 +171,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   initialRut,
   initialPhone,
   initialEmail,
-  initialHolidayOverrideKey = '',
+  initialHolidayApprovalRequested = false,
   currentUser,
   isSeriesHydrating = false
 }) => {
@@ -611,8 +612,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   }, [initializationRevision]);
 
   // Feriados en Chile & Clave de autorización CCD
-  const [holidayOverrideKey, setHolidayOverrideKey] = useState<string>(() =>
-    suppliedEditingReservation ? '' : initialHolidayOverrideKey || ''
+  const [holidayApprovalRequested, setHolidayApprovalRequested] = useState(() => !suppliedEditingReservation && initialHolidayApprovalRequested
   );
   const [includeHolidaysInSeries, setIncludeHolidaysInSeries] = useState<boolean>(false);
 
@@ -644,11 +644,9 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       prevHolidayDateRef.current = currentDate;
       prevHolidaySpecificRef.current = currentSpecific;
       prevHolidayPatternRef.current = currentPattern;
-      setHolidayOverrideKey('');
+      setHolidayApprovalRequested(false);
     }
   }, [formData.fecha, specificDates, recurrenceStartDate, recurrenceEndDate, selectedDays, initializationRevision]);
-
-  // Clave de autorización para préstamo fuera de horario regular (ccd2026)
   const [extendedAuthKey, setExtendedAuthKey] = useState<string>('');
 
   // Carta de Compromiso Modal State & Ticket Switch
@@ -683,7 +681,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       prevHolidayDateRef.current = draft.formData.fecha || '';
       prevHolidaySpecificRef.current = (draft.specificDates || []).join(',');
       prevHolidayPatternRef.current = `${draft.recurrenceStartDate}_${draft.recurrenceEndDate}_${draft.selectedDays.join(',')}`;
-      setHolidayOverrideKey(draft.settings.holidayOverrideKey);
+      setHolidayApprovalRequested(false);
       setExtendedAuthKey(draft.settings.extendedAuthKey);
       setIncludeHolidaysInSeries(draft.settings.includeHolidaysInSeries);
       setGenerateFullSeries(draft.settings.generateFullSeries);
@@ -709,7 +707,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     clearDraft
   } = useReservationAutosave({
     editScope: useMemo(()=>({updateScope,rangeStartDate,rangeEndDate,selectedOccurrenceIds:[...selectedOccurrenceIds]}),[updateScope,rangeStartDate,rangeEndDate,selectedOccurrenceIds]),
-    settings: useMemo(()=>({holidayOverrideKey,extendedAuthKey,includeHolidaysInSeries,generateFullSeries}),[holidayOverrideKey,extendedAuthKey,includeHolidaysInSeries,generateFullSeries]),
+    settings: useMemo(()=>({holidayApprovalRequested,extendedAuthKey,includeHolidaysInSeries,generateFullSeries}),[holidayApprovalRequested,extendedAuthKey,includeHolidaysInSeries,generateFullSeries]),
     isOpen: isOpen && !replacementSource,
     editingReservation,
     isDuplicating,
@@ -764,7 +762,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     specificDates,
     formData,
     includeHolidaysInSeries,
-    holidayOverrideKey,
+    holidayApprovalRequested,
     ratings
   });
   const excludeReservationIds = replacementSource ? [replacementSource.id] : seriesExcludeReservationIds;
@@ -778,7 +776,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       pendingHydratedScheduleSyncRef.current = false;
       return;
     }
-    const key = JSON.stringify([editingReservation?.id || replacementSource?.id || 'new', isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, initialHolidayOverrideKey || '']);
+    const key = JSON.stringify([editingReservation?.id || replacementSource?.id || 'new', isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, initialHolidayApprovalRequested || '']);
     if (initializedFormKey.current === key) return;
     initializedFormKey.current = key;
     prevSeriesHydratingRef.current = Boolean(isSeriesHydrating);
@@ -996,7 +994,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       setAllowBirthdayLimitOverride(false);
       setShowConflictDialog(false);
       setExtendedAuthKey('');
-      setHolidayOverrideKey(initialHolidayOverrideKey || '');
+      setHolidayApprovalRequested(initialHolidayApprovalRequested);
       setEnableSingleSecondSpace(false);
       const defaultSecondSpace = availableSpaces.find((s) => s.name !== defaultSpace)?.name || availableSpaces[1]?.name || availableSpaces[0]?.name;
       setSingleSecondSpace(defaultSecondSpace);
@@ -1007,7 +1005,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       const defaultDaySlot = { horaInicio: safeInitStartTime, horaFin: safeInitEndTime, espacio: defaultSpace, hasSecondSlot: false, secondHoraInicio: safeInitEndTime, secondHoraFin: formatMinutesToTime(Math.min(1439, timeToMinutes(safeInitEndTime) + 60)), secondEspacio: defaultSecondSpace };
       setDaySchedules(Object.fromEntries([1, 2, 3, 4, 5, 6, 0].map(d => [d, { ...defaultDaySlot }])));
     }
-  }, [editingReservation, isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, initialHolidayOverrideKey, isOpen, availableSpaces, availableLoanTypes, availableActivityTypes]);
+  }, [editingReservation, isDuplicating, initialDate, initialSpace, initialStartTime, initialEndTime, initialHolidayApprovalRequested, isOpen, availableSpaces, availableLoanTypes, availableActivityTypes]);
 
   // Re-hydrate series dates/schedules if prepareReservationEditor asynchronously fetched remote series rows
   const hydratedSeriesCountRef = useRef<number>(0);
@@ -1543,7 +1541,6 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
     specificHolidayAnalysis,
     includeHolidaysInSeries,
     isHolidayAuthorized,
-    holidayOverrideKey,
     patternHolidayAnalysis,
     generatedDates,
     recurrenceStartDate,
@@ -1641,7 +1638,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             Boolean(formData.terminaDiaSiguiente) && slot.horaFin <= slot.horaInicio
           ).isValid
       );
-      const needsHolidayKey =
+      const needsHolidayApproval =
         (bookingMode === 'single' && Boolean(singleDateHolidayInfo) && !isHolidayAuthorized) ||
         (Boolean(halfDayBlockedSlot) && !isHolidayAuthorized) ||
         (bookingMode === 'specific' && specificHolidayAnalysis.omittedHolidays.length > 0 && !isHolidayAuthorized) ||
@@ -1660,9 +1657,9 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       } else if (primaryTimeInvalid) {
         focusFirst(['input-reserva-fin', 'input-reserva-inicio']);
       } else if (loanScheduleCheck.requiresAuthorization && !isExtensionAuthorized) {
-        focusFirst(['input-clave-extension', 'input-reserva-fin']);
-      } else if (needsHolidayKey) {
-        focusFirst(['input-reserva-clave-ccd'], '#wizard-step-section-2 input[type="password"]');
+        focusFirst(['approve-extended-hours', 'input-reserva-fin']);
+      } else if (needsHolidayApproval) {
+        focusFirst(['approve-holiday', 'approve-half-day', 'input-reserva-fecha']);
       } else if (invalidAdditionalIndex >= 0) {
         const tryFocusAdditional = () => {
           const section = document.getElementById('wizard-step-section-2');
@@ -2137,12 +2134,26 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                   />
                 </label>
               </div>
-              {loanScheduleCheck.requiresAuthorization && <label className="block">Clave de autorización de horario extendido
-                <input type="password" value={extendedAuthKey} onChange={e => setExtendedAuthKey(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-[var(--border-control)] bg-white p-2" />
-              </label>}
-              {(singleDateHolidayInfo || halfDayBlockedSlot) && <label className="block">Clave de autorización {singleDateHolidayInfo ? 'de feriado' : 'de media jornada (13:30)'} (CCD)
-                <input type="password" value={holidayOverrideKey} onChange={e => setHolidayOverrideKey(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-[var(--border-control)] bg-white p-2" />
-              </label>}
+              {loanScheduleCheck.requiresAuthorization && (
+                isManagerUser ? (
+                  <button
+                    type="button"
+                    aria-pressed={isExtensionAuthorized}
+                    onClick={() => setExtendedAuthKey(EXTENDED_HOURS_APPROVAL)}
+                    className="min-h-11 rounded-lg border border-[var(--border-control)] bg-white px-3 font-semibold"
+                  >
+                    {isExtensionAuthorized ? 'Horario extendido autorizado' : 'Autorizar horario extendido'}
+                  </button>
+                ) : <p>Solicita a un administrador o coordinador que autorice el horario extendido.</p>
+              )}
+              {(singleDateHolidayInfo || halfDayBlockedSlot) && <div className="block">Autorizar {singleDateHolidayInfo ? 'feriado' : 'media jornada'}
+                <CalendarExceptionApproval
+                  id="approve-holiday"
+                  canApprove={isManagerUser}
+                  approved={holidayApprovalRequested}
+                  onChange={setHolidayApprovalRequested}
+                />
+              </div>}
             </div>
           )) : (!isWizardMode || wizardStep === 2) ? <ReservationStep2DateTime
             suggestedMinutes={resolveLoanTypeForActivity(formData.tipoActividad, availableLoanTypes, formData.descripcion, formData.tipoPrestamo).defaultDurationMinutes}
@@ -2184,7 +2195,6 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             setShowConflictDialog={setShowConflictDialog}
             loanScheduleCheck={loanScheduleCheck}
             currentUser={currentUser}
-            extendedAuthKey={extendedAuthKey}
             setExtendedAuthKey={setExtendedAuthKey}
             isExtensionAuthorized={isExtensionAuthorized}
             enableSingleSecondSpace={enableSingleSecondSpace}
@@ -2201,8 +2211,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             singleSecondSpaceConflicts={singleSecondSpaceConflicts}
             handleFindNextSlotForSecondSpace={handleFindNextSlotForSecondSpace}
             handleSwitchSecondSpaceToAvailable={handleSwitchSecondSpaceToAvailable}
-            holidayOverrideKey={holidayOverrideKey}
-            setHolidayOverrideKey={setHolidayOverrideKey}
+            holidayApprovalRequested={holidayApprovalRequested}
+            setHolidayApprovalRequested={setHolidayApprovalRequested}
             isHolidayAuthorized={isHolidayAuthorized}
             bookingMode={bookingMode}
             setBookingMode={handleBookingModeChange}

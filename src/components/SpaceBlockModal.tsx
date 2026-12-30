@@ -5,6 +5,7 @@ import { SpaceBlock, SpaceInfo, Reservation } from '../types';
 import { evaluateMaintenanceBlockImpact } from '../utils/businessRulesEngine';
 import { SPACES_LIST } from '../data/spacesData';
 import { X, AlertTriangle, Check, Hammer, Repeat } from 'lucide-react';
+import { endOfCalendarYear } from '../utils/recurrenceDates';
 import { format, parseISO, addMonths, addDays, getDay, isAfter } from 'date-fns';
 import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
 import { generateSecureId } from '../utils/dataNormalization';
@@ -85,11 +86,7 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
   );
   const [fechaFinRecurrencia, setFechaFinRecurrencia] = useState<string>(() => {
     if (editingBlock?.fechaFinRecurrencia) return editingBlock.fechaFinRecurrencia;
-    try {
-      return format(addMonths(new Date(), 2), 'yyyy-MM-dd');
-    } catch {
-      return '2026-12-31';
-    }
+    return format(addMonths(parseISO(fechaInicio || getChileLocalDateString()), 2), 'yyyy-MM-dd');
   });
 
   const [isSaving, setIsSaving] = useState(false);
@@ -476,7 +473,7 @@ export const SpaceBlockModal: React.FC<SpaceBlockModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setFechaFinRecurrencia('2026-12-31');
+                        setFechaFinRecurrencia(endOfCalendarYear(fechaInicio || getChileLocalDateString()));
                       }}
                       className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 font-bold border border-amber-300 cursor-pointer"
                     >

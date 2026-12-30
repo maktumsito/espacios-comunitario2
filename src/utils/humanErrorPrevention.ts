@@ -427,7 +427,7 @@ export function sanitizeDraftForLocalStorage<
   T extends {
     formData: Partial<Reservation>;
     settings?: {
-      holidayOverrideKey: string;
+      holidayApprovalRequested: boolean;
       extendedAuthKey: string;
       includeHolidaysInSeries: boolean;
       generateFullSeries: boolean;
@@ -448,7 +448,7 @@ export function sanitizeDraftForLocalStorage<
       ? {
           settings: {
             ...draft.settings,
-            holidayOverrideKey: '',
+            holidayApprovalRequested: false,
             extendedAuthKey: ''
           }
         }

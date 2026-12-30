@@ -74,7 +74,7 @@ function readJsonBody(req) {
 
   let activeRows = [];
   const browser = await chromium.launch({
-    executablePath: process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    executablePath: process.env.EDGE_PATH || undefined,
     headless: true,
   });
 
@@ -183,9 +183,15 @@ function readJsonBody(req) {
             canEditReservations: true,
             canDeleteReservations: true,
           }));
-          localStorage.setItem('espacios_auth_token_v2', 'benchpayload.benchsig');
+          const sessionStart = String(Date.now());
+          const sessionId = 'benchmark-local';
           localStorage.setItem('espacios_auth_session_expiry_v1', String(Date.now() + 2 * 60 * 60 * 1000));
-          localStorage.setItem('espacios_auth_session_start_v1', String(Date.now()));
+          localStorage.setItem('espacios_auth_session_start_v1', sessionStart);
+          localStorage.setItem('espacios_auth_session_id_v1', sessionId);
+          sessionStorage.setItem('espacios_auth_credential_v1', JSON.stringify({
+            identity: JSON.stringify(['local-test', sessionStart, sessionId]),
+            token: 'benchpayload.benchsig',
+          }));
           sessionStorage.setItem('gestindeespacios_preferred_view_mode', 'calendar');
           window.__benchCount = seedCount;
           window.__mutations = 0;

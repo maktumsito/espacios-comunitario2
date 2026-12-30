@@ -50,13 +50,17 @@ service cloud.firestore {
       return get(userDocPath()).data;
     }
 
+    function hasActiveUserRecord() {
+      return hasUserRecord() && userRecord().get('estado', '') != 'Inactivo';
+    }
+
     function isRegisteredUser() {
-      return isBootstrapAdmin() || hasUserRecord();
+      return isBootstrapAdmin() || hasActiveUserRecord();
     }
 
     function isAdmin() {
       return isBootstrapAdmin()
-        || (hasUserRecord()
+        || (hasActiveUserRecord()
             && (('isMasterAdmin' in userRecord() && userRecord().isMasterAdmin == true)
                 || ('role' in userRecord()
                     && userRecord().role in ['Administrador', 'Admin', 'Coordinador', 'Superadmin'])));
@@ -68,26 +72,27 @@ service cloud.firestore {
         && userRecord().role in ['Lectura', 'Solo Lectura', 'Consulta', 'Invitado'];
     }
 
-    function canCreateRes() {
-      return isAdmin()
-        || (hasUserRecord()
-            && !isReadOnlyRole()
-            && (!('canCreateReservations' in userRecord()) || userRecord().canCreateReservations == true));
+    function profileCanWriteReservation(profile, permission) {
+      let role = profile.get('role', '');
+      return profile.get('estado', '') != 'Inactivo'
+        && (profile.get('isMasterAdmin', false) == true
+          || role in ['Administrador', 'Admin', 'Coordinador', 'Superadmin']
+          || (!(role in ['Lectura', 'Solo Lectura', 'Consulta', 'Invitado'])
+            && profile.get(permission, false) == true));
+    }
+
+    function canWriteReservation(permission) {
+      return isVerifiedUser()
+        && (verifiedEmail() == 'cristianshute@gmail.com'
+          || (exists(userDocPath()) && profileCanWriteReservation(get(userDocPath()).data, permission)));
     }
 
     function canWriteRes() {
-      return isAdmin()
-        || (hasUserRecord()
-            && !isReadOnlyRole()
-            && (!('canEditReservations' in userRecord()) || userRecord().canEditReservations == true));
+      return canWriteReservation('canEditReservations');
     }
 
     function canDeleteRes() {
-      return isAdmin()
-        || (hasUserRecord()
-            && !isReadOnlyRole()
-            && 'canDeleteReservations' in userRecord()
-            && userRecord().canDeleteReservations == true);
+      return canWriteReservation('canDeleteReservations');
     }
 
     // =========================================================================
@@ -113,35 +118,27 @@ service cloud.firestore {
         && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
-    function isValidTimeStr(t) {
-      return t is string
-        && t.size() == 5
-        && t.matches('^\\d{2}:\\d{2}$');
-    }
-
     function isOptStr(data, key, maxLen) {
-      return !(key in data)
-        || (data[key] is string && data[key].size() <= maxLen);
+      let value = data.get(key, '');
+      return value is string && value.size() <= maxLen;
     }
 
     function isOptBool(data, key) {
-      return !(key in data) || data[key] is bool;
+      return data.get(key, false) is bool;
     }
 
     function isOptNum(data, key, minVal, maxVal) {
-      return !(key in data)
-        || ((data[key] is int || data[key] is float)
-            && data[key] >= minVal
-            && data[key] <= maxVal);
+      let value = data.get(key, minVal);
+      return value is number && value >= minVal && value <= maxVal;
     }
 
     function isOptMap(data, key) {
-      return !(key in data) || data[key] is map;
+      return data.get(key, {}) is map;
     }
 
     function isOptList(data, key, maxLen) {
-      return !(key in data)
-        || (data[key] is list && data[key].size() <= maxLen);
+      let value = data.get(key, []);
+      return value is list && value.size() <= maxLen;
     }
 
     function isOptMapOrList(data, key) {
@@ -156,7 +153,7 @@ service cloud.firestore {
           'username', 'name', 'passwordHash', 'role', 'initials', 'avatarColor',
           'email', 'phone', 'createdAt', 'isCustom', 'isMasterAdmin',
           'canCreateReservations', 'canEditReservations', 'canDeleteReservations',
-          'canViewReports'
+          'canViewReports', 'estado'
         ])
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 100
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
@@ -173,96 +170,8 @@ service cloud.firestore {
         && isOptBool(data, 'canEditReservations')
         && isOptBool(data, 'canDeleteReservations')
         && isOptBool(data, 'canViewReports')
-        && (!('isMasterAdmin' in data) || data.isMasterAdmin != true || isBootstrapAdmin());
-    }
-
-    function isValidReserva(data, reservaId) {
-      return data.keys().hasOnly([
-          'id', 'fecha', 'horaInicio', 'horaFin', 'espacio', 'responsable',
-          'telefonoContacto', 'emailContacto', 'tipoActividad', 'tipoPrestamo',
-          'unidadMunicipal', 'descripcion', 'actividadRecurrente', 'comentarios',
-          'editadoPor', 'fechaEdicion', 'serieRecurrente', 'recurrenteId',
-          'indiceEnSerie', 'totalEnSerie', 'tipoRecurrencia', 'diasSemana',
-          'fechaInicioRecurrencia', 'fechaFinRecurrencia', 'cantidadParticipantes',
-          'cantidadTortas', 'realizada', 'checkInRegistro', 'rut', 'domicilio',
-          'informeSemanal', 'googleEventId', 'importante', 'requiereCartaCompromiso',
-          'descargarCartaAlCrear', 'cartaCompromisoDescargada', 'cartaCompromisoAdjunta',
-          'equipamientoSolicitado', 'terminaDiaSiguiente', 'horarioExtendidoAutorizado',
-          'feriadoAutorizado', 'mediaJornadaAutorizada', 'autorizadoPor', 'actoAutorizaUso', 'normativaUsoAplicable',
-          'fundamentoGratuidad', 'delegacionFacultades', 'solicitudEliminacion',
-          'estado', 'createdAt', 'updatedAt', 'createdBy', 'version',
-          'restoredStateVersion', 'lastOperationId', 'montaje',
-          'reemplazaReservaId', 'reemplazadaPorReservaId', 'motivoReemplazo',
-          'diasAvisoReemplazo'
-        ])
-        && data.id == reservaId
-        && isValidDateStr(data.fecha)
-        && isValidTimeStr(data.horaInicio)
-        && isValidTimeStr(data.horaFin)
-        && data.espacio is string && data.espacio.size() >= 1 && data.espacio.size() <= 200
-        && data.responsable is string && data.responsable.size() >= 1 && data.responsable.size() <= 200
-        && data.tipoActividad is string && data.tipoActividad.size() >= 1 && data.tipoActividad.size() <= 100
-        && data.descripcion is string && data.descripcion.size() <= 2000
-        && isOptStr(data, 'telefonoContacto', 50)
-        && isOptStr(data, 'emailContacto', 150)
-        && isOptStr(data, 'tipoPrestamo', 100)
-        && isOptStr(data, 'unidadMunicipal', 150)
-        && isOptStr(data, 'actividadRecurrente', 30)
-        && isOptStr(data, 'comentarios', 2000)
-        && isOptStr(data, 'editadoPor', 100)
-        && isOptStr(data, 'fechaEdicion', 50)
-        && isOptStr(data, 'serieRecurrente', 128)
-        && isOptStr(data, 'recurrenteId', 128)
-        && isOptNum(data, 'indiceEnSerie', 0, 5000)
-        && isOptNum(data, 'totalEnSerie', 0, 5000)
-        && isOptStr(data, 'tipoRecurrencia', 50)
-        && isOptStr(data, 'diasSemana', 50)
-        && isOptStr(data, 'fechaInicioRecurrencia', 10)
-        && isOptStr(data, 'fechaFinRecurrencia', 10)
-        && isOptNum(data, 'cantidadParticipantes', 0, 50000)
-        && isOptNum(data, 'cantidadTortas', 0, 500)
-        && isOptStr(data, 'realizada', 20)
-        && isOptMap(data, 'checkInRegistro')
-        && isOptStr(data, 'rut', 25)
-        && isOptStr(data, 'domicilio', 300)
-        && isOptStr(data, 'informeSemanal', 100)
-        && isOptStr(data, 'googleEventId', 150)
-        && isOptStr(data, 'importante', 10)
-        && isOptBool(data, 'requiereCartaCompromiso')
-        && isOptBool(data, 'descargarCartaAlCrear')
-        && isOptBool(data, 'cartaCompromisoDescargada')
-        && isOptMap(data, 'cartaCompromisoAdjunta')
-        && isOptList(data, 'equipamientoSolicitado', 100)
-        && isOptBool(data, 'terminaDiaSiguiente')
-        && isOptBool(data, 'horarioExtendidoAutorizado')
-        && isOptBool(data, 'feriadoAutorizado')
-        && isOptBool(data, 'mediaJornadaAutorizada')
-        && isOptStr(data, 'autorizadoPor', 100)
-        && isOptStr(data, 'actoAutorizaUso', 200)
-        && isOptStr(data, 'normativaUsoAplicable', 200)
-        && isOptStr(data, 'fundamentoGratuidad', 200)
-        && isOptStr(data, 'delegacionFacultades', 200)
-        && isOptMap(data, 'solicitudEliminacion')
         && isOptStr(data, 'estado', 30)
-        && isOptStr(data, 'createdAt', 50)
-        && isOptStr(data, 'updatedAt', 50)
-        && isOptStr(data, 'createdBy', 100)
-        && isOptNum(data, 'version', 0, 1000000)
-        && isOptNum(data, 'restoredStateVersion', 0, 1000000)
-        && isOptStr(data, 'lastOperationId', 128)
-        && isOptMap(data, 'montaje')
-        && isOptStr(data, 'reemplazaReservaId', 128)
-        && isOptStr(data, 'reemplazadaPorReservaId', 128)
-        && isOptStr(data, 'motivoReemplazo', 500)
-        && isOptNum(data, 'diasAvisoReemplazo', 0, 3650);
-    }
-
-    function isValidScheduleSlot(data) {
-      return data.keys().hasOnly(['fecha', 'espacio', 'bookings', 'updatedAt'])
-        && isValidDateStr(data.fecha)
-        && data.espacio is string && data.espacio.size() >= 1 && data.espacio.size() <= 150
-        && data.bookings is list && data.bookings.size() <= 500
-        && isOptStr(data, 'updatedAt', 50);
+        && (!('isMasterAdmin' in data) || data.isMasterAdmin != true || isBootstrapAdmin());
     }
 
     function isValidBloqueoEspacio(data, bloqueoId) {
@@ -543,44 +452,19 @@ service cloud.firestore {
         && userId != emailDocId();
     }
 
-    // Primary and legacy reservations collections
+    // All reservation and slot mutations must use the trusted reservation API.
     match /reservas/{reservaId} {
       allow get, list: if isRegisteredUser();
-      allow create: if isValidId(reservaId)
-        && canCreateRes()
-        && isValidReserva(request.resource.data, reservaId);
-      allow update: if isValidId(reservaId)
-        && canWriteRes()
-        && isValidReserva(request.resource.data, reservaId)
-        && request.resource.data.id == resource.data.id
-        && (!('createdAt' in resource.data)
-            || !('createdAt' in request.resource.data)
-            || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isValidId(reservaId) && canDeleteRes();
     }
 
     match /reservas_comunitarias_v2/{reservaId} {
       allow get, list: if isRegisteredUser();
-      allow create: if isValidId(reservaId)
-        && canCreateRes()
-        && isValidReserva(request.resource.data, reservaId);
-      allow update: if isValidId(reservaId)
-        && canWriteRes()
-        && isValidReserva(request.resource.data, reservaId)
-        && request.resource.data.id == resource.data.id;
-      allow delete: if isValidId(reservaId) && canDeleteRes();
     }
 
-    // Atomic concurrency schedule slots
     match /schedule_slots/{slotId} {
       allow get, list: if isRegisteredUser();
-      allow create, update: if isValidEncodedId(slotId)
-        && (canCreateRes() || canWriteRes())
-        && isValidScheduleSlot(request.resource.data);
-      allow delete: if isValidEncodedId(slotId) && isAdmin();
     }
 
-    // Space maintenance blocks
     match /bloqueos_espacios/{bloqueoId} {
       allow get, list: if isRegisteredUser();
       allow create, update: if isValidId(bloqueoId)

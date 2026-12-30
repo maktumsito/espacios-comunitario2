@@ -845,7 +845,7 @@ const MobileAgendaViewComponent: React.FC<MobileAgendaViewProps> = ({
           <div className="min-w-0">
             <span className="font-bold">Media jornada ({selectedDayHalfDayInfo.name})</span>
             <span className="text-amber-900">
-              {' '}· Bloqueado desde las <span className="font-mono tabular-nums font-bold">{selectedDayHalfDayInfo.cutoffTime}</span>. Excepciones solo con clave CCD.
+              {' '}· Bloqueado desde las <span className="font-mono tabular-nums font-bold">{selectedDayHalfDayInfo.cutoffTime}</span>. Excepciones solo con autorización de un administrador o coordinador.
             </span>
           </div>
         </div>

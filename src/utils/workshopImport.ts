@@ -1,5 +1,5 @@
 import type { Reservation, SpaceInfo } from '../types';
-import { getChileanHolidayInfo, verifyHolidayOverrideKey } from './holidayUtils';
+import { getChileanHolidayInfo } from './holidayUtils';
 import { getEnabledSpaces } from './spaceAvailability';
 import { DateStringSchema, ReservationSchema } from '../schemas/reservationSchema';
 
@@ -156,7 +156,7 @@ export async function buildWorkshopImport(rows: readonly WorkshopRow[], assignme
         if (used.has(key)) throw new Error(`Fila ${row.row}: hay sesiones repetidas.`);
         used.add(key);
         const holiday = getChileanHolidayInfo(item.fecha);
-        if (holiday && !verifyHolidayOverrideKey(item.claveAutorizacionFeriado || item.claveAutorizacion || '')) {
+        if (holiday) {
           const omitted = holidays.get(item.fecha) || { date: item.fecha, name: holiday.name, sessions: 0 };
           omitted.sessions++; holidays.set(item.fecha, omitted); continue;
         }

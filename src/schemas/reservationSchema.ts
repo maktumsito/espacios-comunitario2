@@ -80,6 +80,10 @@ export const TimeStringSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Formato de hora inválido (debe ser HH:mm).' });
 
+export const ReservationCommentsSchema = z.string().max(
+  2000, 'Los comentarios exceden el máximo de 2000 caracteres.',
+);
+
 export const ALLOWED_RESERVATION_STATUSES = ['activa', 'cancelada', 'rechazada', 'eliminada'] as const;
 
 export const CommitmentLetterAttachmentSchema = z.object({
@@ -134,7 +138,7 @@ export const ReservationSchema = z
     estado: z.enum(ALLOWED_RESERVATION_STATUSES, {
       message: 'Estado de reserva inválido. Debe ser activa, cancelada, rechazada o eliminada.'
     }).default('activa'),
-    comentarios: z.string().max(4000, 'Los comentarios exceden el máximo de 4000 caracteres.').optional(),
+    comentarios: ReservationCommentsSchema.optional(),
     editadoPor: z.string().max(200).optional(),
     fechaEdicion: z.string().max(64).optional(),
     importante: z.string().max(50).optional(),

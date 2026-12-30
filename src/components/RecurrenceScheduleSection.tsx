@@ -1,3 +1,4 @@
+import { CalendarExceptionApproval } from './common/CalendarExceptionApproval';
 import { AdditionalSpacesEditor } from './AdditionalSpacesEditor';
 import { additionalScheduleSlots, scheduleSlotsForDate } from '../utils/recurringSchedule';
 import type { AdditionalSpaceSlot } from '../types';
@@ -59,8 +60,9 @@ export interface RecurrenceScheduleSectionProps {
   handleToggleSpecificDate: (dateStr: string) => void;
   handleAddRelativeDays: (days: number) => void;
   specificHolidayAnalysis: HolidayFilterResult;
-  holidayOverrideKey: string;
-  setHolidayOverrideKey: (val: string) => void;
+  canApproveHoliday: boolean;
+  holidayApprovalRequested: boolean;
+  setHolidayApprovalRequested: (val: boolean) => void;
   isHolidayAuthorized: boolean;
   useCustomSchedulesPerDate: boolean;
   setUseCustomSchedulesPerDate: (val: boolean) => void;
@@ -114,8 +116,9 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
   handleToggleSpecificDate,
   handleAddRelativeDays,
   specificHolidayAnalysis,
-  holidayOverrideKey,
-  setHolidayOverrideKey,
+  canApproveHoliday,
+  holidayApprovalRequested,
+  setHolidayApprovalRequested,
   isHolidayAuthorized,
   useCustomSchedulesPerDate,
   setUseCustomSchedulesPerDate,
@@ -363,7 +366,7 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
                     {specificHolidayAnalysis.omittedHolidays.map(h => `${formatDateDDMMYYYY(h.date)} (${h.holiday.name})`).join(', ')}.
                   </p>
                   <p className="text-[10px] text-rose-700 font-medium">
-                    Por normativa, los feriados se omiten automáticamente a menos que se autoricen con la clave especial <strong>CCD</strong>.
+                    Por normativa, los feriados se omiten automáticamente a menos que se autoricen por un administrador o coordinador.
                   </p>
                 </div>
               </div>
@@ -371,15 +374,13 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
               <div className="pt-2 border-t border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center space-x-2">
                   <KeyRound className="w-3.5 h-3.5 text-rose-700" />
-                  <span className="text-[11px] font-bold text-rose-900">Autorizar feriados con clave CCD:</span>
+                  <span className="text-[11px] font-bold text-rose-900">Autorizar feriados</span>
                 </div>
                 <div className="flex items-center space-x-2">
-                  <input
-                    type="password"
-                    placeholder="Clave CCD"
-                    value={holidayOverrideKey}
-                    onChange={(e) => setHolidayOverrideKey(e.target.value)}
-                    className="px-2.5 py-1 bg-white border border-rose-300 rounded-lg text-xs font-mono font-bold tracking-wider w-32 focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                  <CalendarExceptionApproval
+                    canApprove={canApproveHoliday}
+                    approved={holidayApprovalRequested}
+                    onChange={setHolidayApprovalRequested}
                   />
                   {isHolidayAuthorized ? (
                     <span className="text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-lg text-[10px] font-bold border border-emerald-300">
@@ -907,7 +908,7 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
                   <div className="flex items-center justify-between">
                     <span className="font-bold">
                       {includeHolidaysInSeries && isHolidayAuthorized
-                        ? `✓ Feriados incluidos con clave CCD (${patternHolidayAnalysis.omittedHolidays.length} feriados)`
+                        ? `✓ Feriados incluidos con autorización (${patternHolidayAnalysis.omittedHolidays.length} feriados)`
                         : `Omitiendo ${patternHolidayAnalysis.omittedHolidays.length} día(s) feriado(s) en este período`}
                     </span>
                     <label className="flex items-center space-x-1.5 cursor-pointer text-[11px] font-semibold text-rose-900">
@@ -917,7 +918,7 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
                         onChange={(e) => setIncludeHolidaysInSeries(e.target.checked)}
                         className="rounded text-rose-600 focus:ring-rose-500 w-3.5 h-3.5"
                       />
-                      <span>Incluir feriados (requiere clave CCD)</span>
+                      <span>Incluir feriados (requiere autorización)</span>
                     </label>
                   </div>
                   <p className="text-[11px] text-rose-800">
@@ -930,15 +931,13 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
                 <div className="pt-2 border-t border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
                     <KeyRound className="w-3.5 h-3.5 text-rose-700" />
-                    <span className="text-[11px] font-bold text-rose-900">Ingresa la clave CCD para confirmar:</span>
+                    <span className="text-[11px] font-bold text-rose-900">Confirma la excepción para los feriados</span>
                   </div>
                   <div className="flex items-center space-x-2">
-                    <input
-                      type="password"
-                      placeholder="Clave CCD"
-                      value={holidayOverrideKey}
-                      onChange={(e) => setHolidayOverrideKey(e.target.value)}
-                      className="px-2.5 py-1 bg-white border border-rose-300 rounded-lg text-xs font-mono font-bold tracking-wider w-32 focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                    <CalendarExceptionApproval
+                      canApprove={canApproveHoliday}
+                      approved={holidayApprovalRequested}
+                      onChange={setHolidayApprovalRequested}
                     />
                     {isHolidayAuthorized ? (
                       <span className="text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-lg text-[10px] font-bold border border-emerald-300">
@@ -946,7 +945,7 @@ export const RecurrenceScheduleSection: React.FC<RecurrenceScheduleSectionProps>
                       </span>
                     ) : (
                       <span className="text-[10px] text-rose-700 bg-rose-100 px-2 py-0.5 rounded-md font-semibold">
-                        Clave Requerida
+                        Autorización requerida
                       </span>
                     )}
                   </div>

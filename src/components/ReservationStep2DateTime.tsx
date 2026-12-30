@@ -1,3 +1,4 @@
+import { CalendarExceptionApproval } from './common/CalendarExceptionApproval';
 import { AdditionalSpacesEditor } from './AdditionalSpacesEditor';
 import { additionalScheduleSlots } from '../utils/recurringSchedule';
 import type { AdditionalSpaceSlot } from '../types';
@@ -11,7 +12,6 @@ import {
   Clock,
   AlertTriangle,
   KeyRound,
-  CheckCircle2,
   Check,
   ShieldCheck,
   Repeat,
@@ -33,6 +33,7 @@ const SpaceAvailabilityTimeline = lazyWithRetry(
 );
 import { ReservationConflictBanner } from './ReservationConflictBanner';
 import { ConflictRecommendation } from '../utils/conflictRecommender';
+import { EXTENDED_HOURS_APPROVAL } from '../utils/validationUtils';
 import { AuthUser, isCoordinatorOrAdmin } from '../services/authService';
 import { computeSuggestedEndTime } from '../utils/smartAutofill';
 
@@ -78,7 +79,6 @@ interface ReservationStep2DateTimeProps {
   // Schedule Unlock outside regular hours
   loanScheduleCheck: { requiresAuthorization: boolean; reason?: string };
   currentUser?: AuthUser | null;
-  extendedAuthKey: string;
   setExtendedAuthKey: (key: string) => void;
   isExtensionAuthorized: boolean;
   // Multi-space optional (2nd space)
@@ -97,8 +97,8 @@ interface ReservationStep2DateTimeProps {
   handleFindNextSlotForSecondSpace: () => void;
   handleSwitchSecondSpaceToAvailable: () => void;
   // Holiday Authorization
-  holidayOverrideKey: string;
-  setHolidayOverrideKey: (key: string) => void;
+  holidayApprovalRequested: boolean;
+  setHolidayApprovalRequested: (approved: boolean) => void;
   isHolidayAuthorized: boolean;
   // Booking mode & Recurrence
   bookingMode: 'single' | 'specific' | 'pattern';
@@ -179,7 +179,6 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   setShowConflictDialog,
   loanScheduleCheck,
   currentUser,
-  extendedAuthKey,
   setExtendedAuthKey,
   isExtensionAuthorized,
   enableSingleSecondSpace,
@@ -195,8 +194,8 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
   singleSecondSpaceConflicts,
   handleFindNextSlotForSecondSpace,
   handleSwitchSecondSpaceToAvailable,
-  holidayOverrideKey,
-  setHolidayOverrideKey,
+  holidayApprovalRequested,
+  setHolidayApprovalRequested,
   isHolidayAuthorized,
   bookingMode,
   setBookingMode,
@@ -675,37 +674,6 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
             <div className="pt-2 border-t border-amber-200/80 space-y-2.5">
               {isCoordinatorOrAdmin(currentUser) ? (
                 <>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label htmlFor="input-clave-extension" className="text-xs font-semibold text-amber-950 flex items-center space-x-1.5">
-                      <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-                      <span>Clave de autorización de horario extendido *:</span>
-                    </label>
-                    <div className="flex items-center space-x-2">
-                      <input
-                        id="input-clave-extension"
-                        type="password"
-                        placeholder="Ingresa clave de autorización"
-                        value={extendedAuthKey}
-                        onChange={(e) => setExtendedAuthKey(e.target.value)}
-                        className={`min-h-11 px-3 py-1.5 text-xs font-mono bg-white border rounded-lg focus:outline-none focus:ring-2 w-44 shadow-2xs ${
-                          isExtensionAuthorized
-                            ? 'border-emerald-600 ring-1 ring-emerald-600 text-emerald-950 font-bold'
-                            : 'border-[var(--border-control)] focus:ring-amber-600 text-slate-900'
-                        }`}
-                      />
-                      {isExtensionAuthorized ? (
-                        <span className="text-emerald-800 bg-emerald-100 border border-emerald-300 text-[11px] font-bold px-2 py-1 rounded-md flex items-center space-x-1 shadow-2xs">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Autorizado</span>
-                        </span>
-                      ) : (
-                        <span className="text-amber-800 bg-amber-100 border border-amber-300 text-[11px] font-semibold px-2 py-1 rounded-md">
-                          Autorización requerida
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
                   {isExtensionAuthorized ? (
                     <p className="text-[11px] text-emerald-700 font-semibold flex items-center space-x-1 bg-emerald-50/80 p-2 rounded-lg border border-emerald-200">
                       <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -720,7 +688,8 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                       </p>
                       <button
                         type="button"
-                        onClick={() => setExtendedAuthKey('ccd2026')}
+                        id="approve-extended-hours"
+                        onClick={() => setExtendedAuthKey(EXTENDED_HOURS_APPROVAL)}
                         className="min-h-11 text-xs text-indigo-800 bg-white hover:bg-indigo-50 border border-[var(--border-control)] font-bold px-3 py-1.5 rounded-lg transition motion-reduce:transition-none shadow-2xs cursor-pointer whitespace-nowrap"
                       >
                         Autorizar con perfil {currentUser?.role || 'Admin'}
@@ -790,26 +759,23 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
               <p className="text-xs text-rose-800 leading-relaxed">
                 La fecha seleccionada ({formatDateDDMMYYYY(formData.fecha || editingReservation?.fecha || '')}) es un día feriado en Chile.
                 Por defecto las reservas en días feriados están <strong>bloqueadas/omitidas</strong>.
-                Para autorizar el uso excepcional de este espacio en feriado, debes ingresar la clave especial <strong>CCD</strong>.
+                Para autorizar el uso excepcional de este espacio en feriado, debes ingresar la autorización de un administrador o coordinador.
               </p>
             </div>
           </div>
 
-          {/* Clave CCD Authorization Input */}
+          {/* Autorización Authorization Input */}
           <div className="pt-2 border-t border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center space-x-2 text-xs font-bold text-rose-900">
               <KeyRound className="w-4 h-4 text-rose-700 shrink-0" />
-              <span>Clave de Autorización para Feriados (CCD):</span>
+              <span>Autorización de feriado</span>
             </div>
             <div className="flex items-center space-x-2">
-              <input
-                id="input-reserva-clave-ccd"
-                type="password"
-                placeholder="Ingresa clave CCD"
-                value={holidayOverrideKey}
-                onChange={(e) => setHolidayOverrideKey(e.target.value)}
-                aria-describedby="holiday-feedback-status"
-                className="min-h-11 px-3 py-1.5 bg-white border border-[var(--border-control)] rounded-xl text-xs font-mono font-bold tracking-wider text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500 w-44 shadow-2xs"
+              <CalendarExceptionApproval
+                id="approve-holiday"
+                canApprove={isCoordinatorOrAdmin(currentUser)}
+                approved={holidayApprovalRequested}
+                onChange={setHolidayApprovalRequested}
               />
               {isHolidayAuthorized ? (
                 <span id="holiday-feedback-status" className="flex items-center space-x-1 text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-xl text-[11px] font-bold border border-emerald-300 shadow-2xs">
@@ -818,7 +784,7 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
                 </span>
               ) : (
                 <span id="holiday-feedback-status" className="text-[10px] text-rose-700 bg-rose-100 px-2 py-1 rounded-lg font-semibold border border-rose-200">
-                  🚫 Clave requerida para avanzar
+                  🚫 Autorización requerida
                 </span>
               )}
             </div>
@@ -845,11 +811,11 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
               <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
                 {halfDayBlockedSlot ? (
                   <>
-                    El día <strong>{formatDateDDMMYYYY(halfDayBlockedSlot.fecha)}</strong> opera con media jornada hasta las <strong className="tabular-nums">{halfDayBlockedSlot.halfDay.cutoffTime}</strong>. Todo horario posterior está bloqueado por defecto; ajusta la hora de término a las <strong className="tabular-nums">13:30</strong> o ingresa la clave especial <strong>CCD</strong> para autorizar esta excepción.
+                    El día <strong>{formatDateDDMMYYYY(halfDayBlockedSlot.fecha)}</strong> opera con media jornada hasta las <strong className="tabular-nums">{halfDayBlockedSlot.halfDay.cutoffTime}</strong>. Todo horario posterior está bloqueado por defecto; ajusta la hora de término a las <strong className="tabular-nums">13:30</strong> o solicita autorización a un administrador o coordinador para autorizar esta excepción.
                   </>
                 ) : (
                   <>
-                    Esta fecha opera con media jornada ({singleDateHalfDayInfo?.legalReference || 'organismos públicos de Chile'}). Puedes agendar normalmente hasta las <strong className="tabular-nums">{singleDateHalfDayInfo?.cutoffTime || '13:30'}</strong>; los horarios posteriores requieren clave especial <strong>CCD</strong>.
+                    Esta fecha opera con media jornada ({singleDateHalfDayInfo?.legalReference || 'organismos públicos de Chile'}). Puedes agendar normalmente hasta las <strong className="tabular-nums">{singleDateHalfDayInfo?.cutoffTime || '13:30'}</strong>; los horarios posteriores requieren autorización de un administrador o coordinador.
                   </>
                 )}
               </p>
@@ -860,26 +826,23 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
             <div className="pt-2.5 border-t border-amber-200/90 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-950 dark:text-amber-100">
                 <KeyRound className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
-                <span>Clave de Autorización Especial (CCD):</span>
+                <span>Autorización de media jornada</span>
               </div>
               <div className="flex items-center gap-2">
-                <input
-                  id="input-reserva-clave-ccd"
-                  type="password"
-                  placeholder="Ingresa clave CCD"
-                  value={holidayOverrideKey}
-                  onChange={(e) => setHolidayOverrideKey(e.target.value)}
-                  aria-describedby="halfday-feedback-status"
-                  className="min-h-11 px-3 py-1.5 bg-white dark:bg-slate-900 border border-[var(--border-control)] rounded-lg text-xs font-mono font-bold tracking-wider text-slate-900 dark:text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 w-44"
+                <CalendarExceptionApproval
+                  id="approve-half-day"
+                  canApprove={isCoordinatorOrAdmin(currentUser)}
+                  approved={holidayApprovalRequested}
+                  onChange={setHolidayApprovalRequested}
                 />
                 {isHolidayAuthorized ? (
                   <span id="halfday-feedback-status" className="flex items-center gap-1 text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>Autorizado (CCD)</span>
+                    <span>Autorización solicitada</span>
                   </span>
                 ) : (
                   <span id="halfday-feedback-status" className="text-xs text-amber-800 dark:text-amber-300 font-medium">
-                    Clave requerida para pasar las 13:30
+                    Autorización requerida para extender el horario
                   </span>
                 )}
               </div>
@@ -961,8 +924,9 @@ export const ReservationStep2DateTime: React.FC<ReservationStep2DateTimeProps> =
         handleToggleSpecificDate={handleToggleSpecificDate}
         handleAddRelativeDays={handleAddRelativeDays}
         specificHolidayAnalysis={specificHolidayAnalysis}
-        holidayOverrideKey={holidayOverrideKey}
-        setHolidayOverrideKey={setHolidayOverrideKey}
+        canApproveHoliday={isCoordinatorOrAdmin(currentUser)}
+        holidayApprovalRequested={holidayApprovalRequested}
+        setHolidayApprovalRequested={setHolidayApprovalRequested}
         isHolidayAuthorized={isHolidayAuthorized}
         useCustomSchedulesPerDate={useCustomSchedulesPerDate}
         setUseCustomSchedulesPerDate={setUseCustomSchedulesPerDate}

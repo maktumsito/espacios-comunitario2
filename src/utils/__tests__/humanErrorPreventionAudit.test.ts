@@ -200,7 +200,7 @@ describe('Auditoría de Prevención de Errores Humanos, Poka-Yoke y UX (300 Esce
             cartaCompromisoAdjunta: { name: 'doc.pdf', type: 'application/pdf', size: 999, dataUrl: 'data:application/pdf;base64,AAA', uploadedAt: '2026-10-01' }
           },
           settings: {
-            holidayOverrideKey: 'CCD',
+            holidayApprovalRequested: true,
             extendedAuthKey: 'ccd2026',
             includeHolidaysInSeries: false,
             generateFullSeries: false
@@ -211,7 +211,7 @@ describe('Auditoría de Prevención de Errores Humanos, Poka-Yoke y UX (300 Esce
         expect(safe.formData.claveAutorizacion).toBeUndefined();
         expect(safe.formData.claveAutorizacionFeriado).toBeUndefined();
         expect(safe.formData.cartaCompromisoAdjunta).toBeUndefined();
-        expect(safe.settings?.holidayOverrideKey).toBe('');
+        expect(safe.settings?.holidayApprovalRequested).toBe(false);
         expect(safe.settings?.extendedAuthKey).toBe('');
       } else if (mode === 1) {
         // Contextual confirmation avoids generic phrasing and states target, count, consequence & reversibility
