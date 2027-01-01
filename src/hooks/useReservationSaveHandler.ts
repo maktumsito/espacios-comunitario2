@@ -1171,19 +1171,25 @@ export function useReservationSaveHandler({
     }
 
       if (omittedDates.size) toast.success(`Guardadas ${new Set(plannedSlots.map(slot => slot.fecha)).size} fechas. Omitidas ${omittedDates.size} fechas con topes; sus sesiones se conservaron sin cambios.`);
+      toast.success('Reserva guardada correctamente', {
+        action: {
+          label: 'Ver reserva',
+          onClick: () => onClose()
+        }
+      });
       clearDraft();
       onClose();
     } catch (err: any) {
       console.error('Error al guardar la reserva:', err);
       showFormFeedback(
-        `⚠️ Error al guardar la reserva: ${err?.message || 'Ocurrió un error inesperado al persistir los datos'}. El formulario se mantendrá abierto para que no pierdas los datos ingresados.`
+        `⚠️ Error al guardar la reserva: ${err?.message || 'error al persistir los datos'}. El formulario se mantendrá abierto para que no pierdas los datos ingresados.`
       );
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
     } catch (err: any) {
-      showFormFeedback(err?.message || 'No se pudo preparar el guardado. Tus datos se conservaron.', 'error');
+      showFormFeedback(err?.message || 'Hubo un problema al procesar el guardado. Tus datos se conservaron sin cambios.', 'error');
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
