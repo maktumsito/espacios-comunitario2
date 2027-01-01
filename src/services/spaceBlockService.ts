@@ -15,9 +15,10 @@ import { SpaceBlock } from '../types';
 import { normalizeSpaceName } from '../data/spacesData';
 import { validateStrictCalendarDate, validateTimeRange } from '../utils/validationUtils';
 import { generateSecureId, normalizeMultilineText, normalizePersonOrEntityName, normalizeSingleLineText } from '../utils/dataNormalization';
+import { SPACE_BLOCKS_CACHE_KEY } from '../utils/cacheKeys';
 
 const COLLECTION_NAME = 'bloqueos_espacios';
-const LOCAL_STORAGE_KEY = 'ccd_bloqueos_espacios_cache_v1';
+const LOCAL_STORAGE_KEY = SPACE_BLOCKS_CACHE_KEY;
 
 const isBrowser = typeof window !== 'undefined' && typeof localStorage !== 'undefined';
 

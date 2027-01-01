@@ -240,7 +240,7 @@ function registerInventoryApi(app: Express, db: Firestore, sessions: AppSessions
   const locations = () => db.collection('inventario_lugares');
   const managerRoute = (path: string, handler: (req: Request, res: Response) => Promise<unknown>) =>
     app.post(`/api/inventario/${path}`, sessions.requireAuth, wrap(async (req, res) => {
-      requireManager((req as any).user);
+      requireManager(req.user);
       res.set('Cache-Control', 'no-store');
       await handler(req, res);
     }));
@@ -489,7 +489,7 @@ export function registerDataApi(
     "/api/data/read",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const user = (req as any).user;
+      const user = req.user;
       const readLimit = readLimiter.check(`read:${user.username}`, 120, 60_000);
       if (!readLimit.allowed) {
         res.set('Retry-After', String(readLimit.retryAfterSeconds));
@@ -774,7 +774,7 @@ export function registerDataApi(
     "/api/data/listen",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const { view, message, isSlice } = await readView(req.body, (req as any).user);
+      const { view, message, isSlice } = await readView(req.body, req.user);
       let content: Buffer;
       let precompressed: Buffer | undefined;
       if ('docs' in message && !isSlice) {
@@ -812,7 +812,7 @@ export function registerDataApi(
     }
     const results = await Promise.all(queries.map(async query => {
       try {
-        const { message } = await readView(query, (req as any).user);
+        const { message } = await readView(query, req.user);
         return message;
       }
       catch (error: any) {
@@ -844,7 +844,7 @@ export function registerDataApi(
     "/api/data/write",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const user = (req as any).user,
+      const user = req.user,
         writes = req.body.writes;
       if (!Array.isArray(writes) || !writes.length || writes.length > 450)
         throw new ApiFailure(400, "Lote no válido.");
@@ -1027,7 +1027,7 @@ export function registerDataApi(
           target: [...configDocsTouched].join(','),
           outcome: 'success',
           ip: extractClientIp(req),
-          correlationId: (req as any).correlationId,
+          correlationId: req.correlationId,
         });
       }
       res.json({ success: true });
@@ -1037,7 +1037,7 @@ export function registerDataApi(
     "/api/users/save",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const actor = (req as any).user;
+      const actor = req.user;
       requireManager(actor);
       const parsed = UserAccountSaveSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1139,7 +1139,7 @@ export function registerDataApi(
         target: username,
         outcome: 'success',
         ip: extractClientIp(req),
-        correlationId: (req as any).correlationId,
+        correlationId: req.correlationId,
         details: { role: input.role, renamedFrom: oldName !== username ? oldName : undefined, passwordChanged: Boolean(newHash) },
       });
       res.json({
@@ -1152,7 +1152,7 @@ export function registerDataApi(
     "/api/users/delete",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      const actor = (req as any).user;
+      const actor = req.user;
       requireManager(actor);
       const username = String(req.body.username || "")
         .trim()
@@ -1179,7 +1179,7 @@ export function registerDataApi(
         target: username,
         outcome: 'success',
         ip: extractClientIp(req),
-        correlationId: (req as any).correlationId,
+        correlationId: req.correlationId,
       });
       res.json({
         success: true,
@@ -1193,7 +1193,7 @@ export function registerDataApi(
     wrap(async (req, res) => {
       const parsed = UserPasswordChangeSchema.safeParse(req.body);
       if (!parsed.success) throw new ApiFailure(400, 'Indica el usuario y una contraseña nueva de 8 a 256 caracteres.');
-      const actor = (req as any).user;
+      const actor = req.user;
       const token = req.get('authorization') || req.get('x-auth-session') || '';
       const { username, newPassword } = parsed.data;
       const currentPassword = parsed.data.currentPassword?.trim() || '';
@@ -1237,7 +1237,7 @@ export function registerDataApi(
         target: username,
         outcome: 'success',
         ip: extractClientIp(req),
-        correlationId: (req as any).correlationId,
+        correlationId: req.correlationId,
       });
       res.json({
         success: true,
@@ -1250,7 +1250,7 @@ export function registerDataApi(
     "/api/backups/claim",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      requireManager((req as any).user);
+      requireManager(req.user);
       const parsed = backupClaimConfigSchema.safeParse(req.body?.config || {});
       if (!parsed.success) throw new ApiFailure(400, "Configuración de respaldo no válida.");
       res.json({
@@ -1263,7 +1263,7 @@ export function registerDataApi(
     "/api/backups/finish",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      requireManager((req as any).user);
+      requireManager(req.user);
       const parsed = backupFinishSchema.safeParse(req.body || {});
       if (!parsed.success) throw new ApiFailure(400, "Confirmación de respaldo no válida.");
       await finishScheduledBackup(db as any, parsed.data.claim as any, parsed.data.backup as any);
@@ -1274,7 +1274,7 @@ export function registerDataApi(
     "/api/security/audit-logs",
     sessions.requireAuth,
     wrap(async (req, res) => {
-      requireManager((req as any).user);
+      requireManager(req.user);
       const snapshot = await db
         .collection("security_audit_logs")
         .orderBy("timestamp", "desc")

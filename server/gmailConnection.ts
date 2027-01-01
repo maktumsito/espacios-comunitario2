@@ -166,12 +166,12 @@ export class GmailConnection {
         this.setCookie(res, SESSION_COOKIE, { email, accessToken: req.body.accessToken, expiresAt: Date.now() + maxAge }, maxAge);
         void this.options.securityAudit?.log({
           eventType: 'GMAIL_CONNECTED',
-          actor: ((req as any).user?.username || email),
-          actorRole: (req as any).user?.role,
+          actor: (req.user?.username || email),
+          actorRole: req.user?.role,
           target: email,
           outcome: 'success',
           ip: extractClientIp(req),
-          correlationId: (req as any).correlationId || extractCorrelationId(req),
+          correlationId: req.correlationId || extractCorrelationId(req),
           details: { mode: 'temporary_session' },
         });
         res.json({ success: true, persistent: false });
@@ -231,12 +231,12 @@ export class GmailConnection {
         res.clearCookie(SESSION_COOKIE, { path: '/api/email' });
         void this.options.securityAudit?.log({
           eventType: 'GMAIL_DISCONNECTED',
-          actor: ((req as any).user?.username || this.options.sender),
-          actorRole: (req as any).user?.role,
+          actor: (req.user?.username || this.options.sender),
+          actorRole: req.user?.role,
           target: this.options.sender,
           outcome: 'success',
           ip: extractClientIp(req),
-          correlationId: (req as any).correlationId || extractCorrelationId(req),
+          correlationId: req.correlationId || extractCorrelationId(req),
         });
         res.json({ success: true });
       } catch { res.status(503).json({ error: 'No se pudo desconectar Gmail. Intenta nuevamente.' }); }

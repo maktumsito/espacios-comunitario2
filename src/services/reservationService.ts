@@ -36,30 +36,40 @@ import {
 } from '../utils/indexedDbStorage';
 import { validateStrictCalendarDate } from '../utils/validationUtils';
 import { recordFirestoreRead } from '../utils/firestoreTracker';
+import {
+  DELETED_IDS_KEY,
+  getDeletedIds,
+  getDeletedRevision,
+  getReadonlyDeletedIds,
+  recordDeletedId,
+  recordDeletedIds,
+  unrecordDeletedId,
+  unrecordDeletedIds
+} from '../utils/deletedReservationsStore';
+import { readStorageJson, readStorageString, removeStorageItem, writeStorageJson, writeStorageString } from '../utils/safeStorage';
+import {
+  RESERVATION_CACHE_KEY,
+  RESERVATION_CACHE_META_KEY,
+  RESERVATION_CACHE_VERSION,
+  RESERVATION_LEGACY_CACHE_KEYS,
+} from '../utils/cacheKeys';
 
 // ============================================================================
 // CACHE VERSIONING & CONFIGURATION
 // ============================================================================
 
-export const CURRENT_CACHE_VERSION = 6;
+export const CURRENT_CACHE_VERSION = RESERVATION_CACHE_VERSION;
 export const CACHE_SCHEMA_VERSION = '2.2.0';
 export const SLOTS_COLLECTION = 'schedule_slots';
 
 const COLLECTION_NAME = 'reservas';
-const LOCAL_STORAGE_KEY = `reservas_comunitarias_cache_v${CURRENT_CACHE_VERSION}`;
-const CACHE_METADATA_KEY = `reservas_comunitarias_meta_v${CURRENT_CACHE_VERSION}`;
+const LOCAL_STORAGE_KEY = RESERVATION_CACHE_KEY;
+const CACHE_METADATA_KEY = RESERVATION_CACHE_META_KEY;
 
 const isBrowser = typeof window !== 'undefined' && typeof localStorage !== 'undefined';
 
 // Legacy keys to clean up and migrate automatically
-const LEGACY_STORAGE_KEYS = [
-  'reservas_comunitarias_cache_v5',
-  'reservas_comunitarias_cache_v4',
-  'reservas_comunitarias_cache_v3',
-  'reservas_comunitarias_cache',
-  'colegio_reservas_cache_meta_v2',
-  'colegio_reservas_cache_meta_v1'
-];
+const LEGACY_STORAGE_KEYS = [...RESERVATION_LEGACY_CACHE_KEYS];
 
 export interface CacheVersionMetadata {
   version: number;
@@ -82,6 +92,26 @@ let pendingLocalStorageWrite: { payload: Reservation[] } | null = null;
 let pendingLocalStorageTimer: ReturnType<typeof setTimeout> | null = null;
 let localStorageFlushListenerAttached = false;
 
+/**
+ * Drops every in-memory reservation artifact without touching persistent
+ * writes or the pending-operations journal. Used on logout/account switch so
+ * a new session can never hydrate from the previous user's memory cache.
+ */
+export function clearReservationMemoryCache(): void {
+  inMemoryReservationsCache = null;
+  inMemoryDataHash = null;
+  inMemoryLastFirestoreHash = null;
+  cachedFilteredCache = null;
+  cachedFilteredSource = null;
+  cachedFilteredDeletedRev = -1;
+  pendingLocalStorageWrite = null;
+  if (pendingLocalStorageTimer) {
+    clearTimeout(pendingLocalStorageTimer);
+    pendingLocalStorageTimer = null;
+  }
+  dateRangeSyncTimes.clear();
+}
+
 export function flushLocalCachePersistence(): void {
   if (!pendingLocalStorageWrite) return;
   const { payload } = pendingLocalStorageWrite;
@@ -91,15 +121,10 @@ export function flushLocalCachePersistence(): void {
     pendingLocalStorageTimer = null;
   }
   if (!isBrowser) return;
-  try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    cleanupLegacyStorageKeys();
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      console.warn('LocalStorage quota limit reached; dataset safely stored in IndexedDB and in-memory.');
-    }
+  if (writeStorageJson(LOCAL_STORAGE_KEY, payload)) return;
+  cleanupLegacyStorageKeys();
+  if (!writeStorageJson(LOCAL_STORAGE_KEY, payload)) {
+    console.warn('LocalStorage quota limit reached; dataset safely stored in IndexedDB and in-memory.');
   }
 }
 
@@ -189,17 +214,6 @@ export function compareReservationsByDate(a: Reservation, b: Reservation): numbe
 // ============================================================================
 // DELETED IDS TRACKER (PREVENTS PHANTOM RESURRECTIONS)
 // ============================================================================
-
-import {
-  DELETED_IDS_KEY,
-  getDeletedIds,
-  getDeletedRevision,
-  getReadonlyDeletedIds,
-  recordDeletedId,
-  recordDeletedIds,
-  unrecordDeletedId,
-  unrecordDeletedIds
-} from '../utils/deletedReservationsStore';
 
 export {
   DELETED_IDS_KEY,
@@ -300,29 +314,37 @@ export function normalizeReservationStatus(data: any): 'activa' | 'cancelada' | 
 }
 
 /**
+ * Shared canonicalization of reservation identity fields used by both the
+ * Firestore read path and the write path, so both layers agree on stored values.
+ */
+function canonicalReservationFields(raw: Partial<Reservation>, id: string): Partial<Reservation> {
+  const canonicalSeriesId = (raw.serieRecurrente || raw.recurrenteId || '').trim();
+  return {
+    id,
+    fecha: toDateString(raw.fecha),
+    horaInicio: normalizeTimeFormat(raw.horaInicio),
+    horaFin: normalizeTimeFormat(raw.horaFin),
+    espacio: normalizeSpaceName(raw.espacio),
+    responsable: (raw.responsable || '').trim() || 'No especificado',
+    tipoActividad: (raw.tipoActividad || '').trim() || 'OTROS',
+    descripcion: (raw.descripcion || '').trim(),
+    estado: normalizeReservationStatus(raw),
+    serieRecurrente: canonicalSeriesId || undefined,
+    recurrenteId: canonicalSeriesId || undefined,
+  };
+}
+
+/**
  * Converts a raw Firestore document snapshot into a canonical Reservation instance.
  * Guarantees docSnap.id is the source of truth, normalizes all timestamps, spaces, and recurrence IDs.
  */
 export function normalizeReservationFromFirestore(docSnapId: string, raw: any): Reservation {
   const effectiveId = (docSnapId || raw?.id || '').trim();
-  const canonicalSeriesId = (raw?.serieRecurrente || raw?.recurrenteId || '').trim();
-  const canonicalSpace = normalizeSpaceName(raw?.espacio);
-  const canonicalStatus = normalizeReservationStatus(raw);
 
   return {
     ...raw,
-    id: effectiveId,
-    fecha: toDateString(raw?.fecha),
-    horaInicio: normalizeTimeFormat(raw?.horaInicio),
-    horaFin: normalizeTimeFormat(raw?.horaFin),
-    espacio: canonicalSpace,
-    responsable: (raw?.responsable || '').trim() || 'No especificado',
-    tipoActividad: (raw?.tipoActividad || '').trim() || 'OTROS',
-    descripcion: (raw?.descripcion || '').trim(),
-    estado: canonicalStatus,
+    ...canonicalReservationFields(raw || {}, effectiveId),
     terminaDiaSiguiente: Boolean(raw?.terminaDiaSiguiente),
-    serieRecurrente: canonicalSeriesId || undefined,
-    recurrenteId: canonicalSeriesId || undefined,
     createdAt: toIsoString(raw?.createdAt) || undefined,
     updatedAt: toIsoString(raw?.updatedAt) || undefined,
     fechaInicioRecurrencia: raw?.fechaInicioRecurrencia ? toDateString(raw.fechaInicioRecurrencia) : undefined,
@@ -337,23 +359,10 @@ export function normalizeReservationFromFirestore(docSnapId: string, raw: any): 
  * 3. Strips non-serializable fields, symbols, and undefined values.
  */
 export function cleanReservationForFirestore(reservation: Reservation): Record<string, any> {
-  const canonicalSeriesId = (reservation.serieRecurrente || reservation.recurrenteId || '').trim();
-  const canonicalSpace = normalizeSpaceName(reservation.espacio);
-  const canonicalStatus = normalizeReservationStatus(reservation);
-
+  const effectiveId = (reservation.id || '').trim() || generateSecureId('RSV');
   const normalized: Reservation = {
     ...reservation,
-    id: (reservation.id || '').trim() || generateSecureId('RSV'),
-    fecha: toDateString(reservation.fecha),
-    horaInicio: normalizeTimeFormat(reservation.horaInicio),
-    horaFin: normalizeTimeFormat(reservation.horaFin),
-    espacio: canonicalSpace,
-    responsable: (reservation.responsable || '').trim() || 'No especificado',
-    tipoActividad: (reservation.tipoActividad || '').trim() || 'OTROS',
-    descripcion: (reservation.descripcion || '').trim(),
-    estado: canonicalStatus,
-    serieRecurrente: canonicalSeriesId || undefined,
-    recurrenteId: canonicalSeriesId || undefined,
+    ...canonicalReservationFields(reservation, effectiveId),
     updatedAt: reservation.updatedAt || new Date().toISOString()
   };
 
@@ -369,17 +378,7 @@ export function cleanReservationForFirestore(reservation: Reservation): Record<s
  */
 function cleanupLegacyStorageKeys(): void {
   if (!isBrowser) return;
-  try {
-    LEGACY_STORAGE_KEYS.forEach(key => {
-      try {
-        localStorage.removeItem(key);
-      } catch {
-        // Ignore removal error
-      }
-    });
-  } catch {
-    // Ignore error
-  }
+  LEGACY_STORAGE_KEYS.forEach(key => { removeStorageItem(key); });
 }
 
 /**
@@ -433,16 +432,9 @@ export function setLastSyncTime(timestamp: number = Date.now()): void {
  */
 export function getLocalCacheMetadata(): CacheVersionMetadata | null {
   if (!isBrowser) return null;
-  try {
-    const raw = localStorage.getItem(CACHE_METADATA_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as CacheVersionMetadata;
-      if (parsed && typeof parsed.version === 'number' && parsed.dataHash) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore read error
+  const parsed = readStorageJson<CacheVersionMetadata | null>(CACHE_METADATA_KEY, null);
+  if (parsed && typeof parsed.version === 'number' && parsed.dataHash) {
+    return parsed;
   }
   return null;
 }
@@ -452,21 +444,20 @@ export function getLocalCacheMetadata(): CacheVersionMetadata | null {
  */
 function setLocalCacheMetadata(meta: CacheVersionMetadata): void {
   if (!isBrowser) return;
-  try {
-    localStorage.setItem(CACHE_METADATA_KEY, JSON.stringify(meta));
-    window.dispatchEvent(
-      new CustomEvent('cache-sync-updated', {
-        detail: {
-          lastSyncTime: meta.lastSyncTime,
-          timestamp: meta.timestamp,
-          count: meta.count,
-          dataHash: meta.dataHash
-        }
-      })
-    );
-  } catch (err) {
-    console.warn('Could not persist cache metadata to localStorage:', err);
+  if (!writeStorageJson(CACHE_METADATA_KEY, meta)) {
+    console.warn('Could not persist cache metadata to localStorage.');
+    return;
   }
+  window.dispatchEvent(
+    new CustomEvent('cache-sync-updated', {
+      detail: {
+        lastSyncTime: meta.lastSyncTime,
+        timestamp: meta.timestamp,
+        count: meta.count,
+        dataHash: meta.dataHash
+      }
+    })
+  );
 }
 
 /**
@@ -522,43 +513,29 @@ export function getLocalCache(): Reservation[] {
   if (!isBrowser) return [];
 
   // Attempt reading current version from localStorage
-  try {
-    const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed)) {
-        const filtered = parsed.filter(
-          r => !isReservationExplicitlyDeleted(r, deletedSet)
-        );
-        inMemoryReservationsCache = filtered;
-        inMemoryDataHash = calculateReservationsHash(filtered);
-        return filtered;
-      }
-    }
-  } catch (e) {
-    console.warn(`Error reading local cache (${LOCAL_STORAGE_KEY}) from localStorage:`, e);
+  const cached = readStorageJson<unknown>(LOCAL_STORAGE_KEY, null);
+  if (Array.isArray(cached)) {
+    const filtered = (cached as Reservation[]).filter(
+      r => !isReservationExplicitlyDeleted(r, deletedSet)
+    );
+    inMemoryReservationsCache = filtered;
+    inMemoryDataHash = calculateReservationsHash(filtered);
+    return filtered;
   }
 
   // Attempt automatic migration from previous cache versions (e.g. v5, v4)
   for (const legacyKey of LEGACY_STORAGE_KEYS) {
-    try {
-      const legacyCached = localStorage.getItem(legacyKey);
-      if (legacyCached) {
-        const parsed = JSON.parse(legacyCached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const migrated = parsed.filter(
-            r => !isReservationExplicitlyDeleted(r, deletedSet)
-          );
-          if (migrated.length > 0) {
-            // Write to current version format and cleanup old keys
-            setLocalCache(migrated);
-            cleanupLegacyStorageKeys();
-            return migrated;
-          }
-        }
+    const legacyCached = readStorageJson<unknown>(legacyKey, null);
+    if (Array.isArray(legacyCached) && legacyCached.length > 0) {
+      const migrated = (legacyCached as Reservation[]).filter(
+        r => !isReservationExplicitlyDeleted(r, deletedSet)
+      );
+      if (migrated.length > 0) {
+        // Write to current version format and cleanup old keys
+        setLocalCache(migrated);
+        cleanupLegacyStorageKeys();
+        return migrated;
       }
-    } catch {
-      // Continue to next legacy key
     }
   }
 
@@ -951,13 +928,9 @@ export async function fetchReservationsByDateRange(
       for (const [range, time] of dateRangeSyncTimes) {
         if (Date.now() - time >= firestoreReadPolicy.historicalCacheMs) dateRangeSyncTimes.delete(range);
       }
-      if (isBrowser) {
-        try {
-          // Persist freshness only when the canonical cache is also available after reload.
-          if (localStorage.getItem(LOCAL_STORAGE_KEY)) {
-            localStorage.setItem(DATE_RANGE_SYNC_KEY, JSON.stringify(Object.fromEntries(dateRangeSyncTimes)));
-          }
-        } catch { /* Storage unavailable: retain the in-memory cache. */ }
+      // Persist freshness only when the canonical cache is also available after reload.
+      if (isBrowser && readStorageString(LOCAL_STORAGE_KEY)) {
+        writeStorageJson(DATE_RANGE_SYNC_KEY, Object.fromEntries(dateRangeSyncTimes));
       }
       return merged.filter(inRange);
     } catch (error) {
@@ -985,15 +958,11 @@ const pendingDateRanges = new Map<string, Promise<Reservation[]>>();
 const dateRangeSyncTimes = new Map<string, number>();
 
 function isDateRangeFresh(key: string): boolean {
-  if (isBrowser && dateRangeSyncTimes.size === 0) {
-    try {
-      if (localStorage.getItem(LOCAL_STORAGE_KEY)) {
-        const stored = JSON.parse(localStorage.getItem(DATE_RANGE_SYNC_KEY) || '{}');
-        for (const [range, time] of Object.entries(stored)) {
-          if (typeof time === 'number') dateRangeSyncTimes.set(range, time);
-        }
-      }
-    } catch { /* Ignore corrupt or unavailable storage. */ }
+  if (isBrowser && dateRangeSyncTimes.size === 0 && readStorageString(LOCAL_STORAGE_KEY)) {
+    const stored = readStorageJson<Record<string, unknown>>(DATE_RANGE_SYNC_KEY, {});
+    for (const [range, time] of Object.entries(stored)) {
+      if (typeof time === 'number') dateRangeSyncTimes.set(range, time);
+    }
   }
   const time = dateRangeSyncTimes.get(key);
   const age = time === undefined ? Infinity : Date.now() - time;
@@ -1418,7 +1387,7 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
   if (!isCoordinatorOrAdmin(getStoredAuthUser())) return 0;
   const PURGE_KEY = 'espacios_last_slot_purge_v1';
   try {
-    const lastPurge = localStorage.getItem(PURGE_KEY);
+    const lastPurge = readStorageString(PURGE_KEY);
     const now = Date.now();
     const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -1447,7 +1416,7 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
         emptyDocs.forEach((d) => batch.delete(d.ref));
         await batch.commit();
       }
-      localStorage.setItem(PURGE_KEY, String(now));
+      writeStorageString(PURGE_KEY, String(now));
       return emptyDocs.length;
     }
 
@@ -1463,7 +1432,7 @@ export async function purgeExpiredScheduleSlots(daysOld: number = 30): Promise<n
 
     if (res.ok) {
       const data = await res.json();
-      localStorage.setItem(PURGE_KEY, String(now));
+      writeStorageString(PURGE_KEY, String(now));
       return data.purgedCount || 0;
     }
     return 0;

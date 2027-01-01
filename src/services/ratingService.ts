@@ -18,15 +18,15 @@ import { SpaceRating, Reservation } from '../types';
 import { addChileCalendarDays, formatDateDDMMYYYY, formatDateYYYYMMDD, getChileDateTimeParts } from '../utils/dateUtils';
 import { getAuthSessionToken, getStoredAuthUser } from './authService';
 import { getLocalCache } from './reservationService';
+import { PENDING_RATINGS_QUEUE_KEY, RATING_CACHE_KEY } from '../utils/cacheKeys';
 
 // ==========================================
 // CONSTANTS & CONFIGURATION
 // ==========================================
 
 const COLLECTION_NAME = 'calificaciones_espacios';
-const LOCAL_STORAGE_KEY = 'espacios_calificaciones_cache_v1';
+const LOCAL_STORAGE_KEY = RATING_CACHE_KEY;
 const AUTO_EMAIL_LOG_KEY = 'espacios_monday_email_sent_log_v1';
-const PENDING_RATINGS_QUEUE_KEY = 'pending_ratings_sync_v1';
 
 export const RECIPIENT_EMAILS: readonly string[] = Object.freeze([
   'cristianshute@gmail.com'

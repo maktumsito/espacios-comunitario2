@@ -280,6 +280,32 @@ export function addChileCalendarDays(isoDate: string, deltaDays: number): string
   return new Date(utcNoon).toISOString().slice(0, 10);
 }
 
+/**
+ * Returns the current date and time as an ISO string (YYYY-MM-DDTHH:mm:ss.sssZ)
+ * using the America/Santiago timezone, without triggering a re-flow in tests.
+ */
+export function nowIso(date: Date = new Date()): string {
+  // Use the same Intl infrastructure as getChileDateTimeParts for consistency
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  const year = get('year');
+  const month = get('month');
+  const day = get('day');
+  const hour = get('hour');
+  const minute = get('minute');
+  const second = get('second');
+  return `${year}-${month}-${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}.000Z`;
+}
+
 export const WEEKDAYS = [
   { dayNum: 1, key: 'lunes', short: 'Lun', full: 'Lunes' },
   { dayNum: 2, key: 'martes', short: 'Mar', full: 'Martes' },

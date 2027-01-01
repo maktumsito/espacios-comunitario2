@@ -17,7 +17,7 @@ export function registerDistributionPlanningApi(app: Express, db: Firestore, ses
   const planningLimiter = new SlidingWindowRateLimiter(2000);
   app.post('/api/reservations/planning-snapshot', sessions.requireAuth, async (req, res) => {
     try {
-      const actor = (req as any).user;
+      const actor = req.user;
       const rate = planningLimiter.check(`plan:${actor?.username || req.ip || 'anon'}`, 30, 60_000);
       if (!rate.allowed) {
         res.set('Retry-After', String(rate.retryAfterSeconds));

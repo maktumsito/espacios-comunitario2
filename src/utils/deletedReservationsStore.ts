@@ -1,41 +1,28 @@
+import { readStorageJson, writeStorageJson } from './safeStorage';
+
 let isHydrated = false;
 let deletedRevision = 0;
 const inMemoryDeletedSet = new Set<string>();
 
-const isBrowser = (): boolean => typeof window !== 'undefined' && typeof localStorage !== 'undefined';
 export const DELETED_IDS_KEY = 'reservas_comunitarias_deleted_v1';
 
 function hydrateIfNeeded(): void {
   if (isHydrated) return;
   isHydrated = true;
-  if (isBrowser()) {
-    try {
-      const raw = localStorage.getItem(DELETED_IDS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((id) => {
-            if (id) {
-              inMemoryDeletedSet.add(id);
-            }
-          });
-          if (inMemoryDeletedSet.size > 0) deletedRevision++;
-        }
+  const parsed = readStorageJson<unknown>(DELETED_IDS_KEY, null);
+  if (Array.isArray(parsed)) {
+    parsed.forEach((id) => {
+      if (typeof id === 'string' && id) {
+        inMemoryDeletedSet.add(id);
       }
-    } catch (e) {
-      console.warn('Error reading deleted IDs cache', e);
-    }
+    });
+    if (inMemoryDeletedSet.size > 0) deletedRevision++;
   }
 }
 
 function persistToStorage(): void {
   deletedRevision++;
-  if (!isBrowser()) return;
-  try {
-    localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(inMemoryDeletedSet)));
-  } catch (e) {
-    console.warn('Error saving deleted IDs to localStorage', e);
-  }
+  writeStorageJson(DELETED_IDS_KEY, Array.from(inMemoryDeletedSet));
 }
 
 /**

@@ -189,7 +189,7 @@ export function registerBackupApi(
     sessions.requireAuth,
     async (req, res) => {
       try {
-        const actor = (req as any).user;
+        const actor = req.user;
         requireManager(actor);
         const reusedViews: string[] = [];
         const getHot = options?.getHotViewDocs;
@@ -270,7 +270,7 @@ export function registerBackupApi(
       sessions.requireAuth,
       async (req, res) => {
         try {
-          const actor = (req as any).user;
+          const actor = req.user;
           requireManager(actor);
           const record = req.body.record;
           await validateBackupRecord(record);
@@ -306,7 +306,7 @@ export function registerBackupApi(
             target: String(record?.id || 'manual_backup').slice(0, 128),
             outcome: 'success',
             ip: extractClientIp(req),
-            correlationId: (req as any).correlationId,
+            correlationId: req.correlationId,
             details: { totalReservas: record?.totalReservas },
           });
           res.json({ success: true });

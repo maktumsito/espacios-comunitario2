@@ -350,12 +350,17 @@ export async function commitTrusted(
         });
         const birthdayGuards: Array<{ ref: DocumentReference; revision: number }> = [];
         if (birthdayCandidates.length > 0) {
-          const dates = [...new Set(birthdayCandidates.map((r) => r.fecha))];
-          for (const date of dates.sort()) {
-            const ref = db.doc(`birthday_day_guards/${date}`);
-            const snapshot = await tx.get(ref);
-            birthdayGuards.push({ ref, revision: Number(snapshot.get('revision') || 0) + 1 });
-          }
+          const dates = [...new Set(birthdayCandidates.map((r) => r.fecha))].sort();
+          // All transaction reads run in parallel before any write; sequential
+          // await inside this loop multiplied round-trips for recurring series.
+          const refs = dates.map((date) => db.doc(`birthday_day_guards/${date}`));
+          const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+          snapshots.forEach((snapshot, index) => {
+            birthdayGuards.push({
+              ref: refs[index],
+              revision: Number(snapshot.get('revision') || 0) + 1,
+            });
+          });
         }
         if (birthdayCandidates.length > 0 && !options.allowBirthdayLimitOverride) {
           const birthdayDates = [...new Set(birthdayCandidates.map((r) => r.fecha))];
@@ -676,7 +681,7 @@ export function registerReservationApi(
     sessions.requireAuth,
     async (req, res) => {
       try {
-        const actor = (req as any).user;
+        const actor = req.user;
         requireManager(actor);
         const group = req.body.group;
         if (
@@ -721,7 +726,7 @@ export function registerReservationApi(
   });
   app.post('/api/reservations/cake-stock/adjust', sessions.requireAuth, async (req, res) => {
     try {
-      const actor = (req as any).user;
+      const actor = req.user;
       requireManager(actor);
       const { delta, operationId, reason } = req.body || {};
       if (!Number.isSafeInteger(delta) || delta === 0 || typeof operationId !== 'string' ||
@@ -755,7 +760,7 @@ export function registerReservationApi(
         const { reservations: rows } = parsed.data;
         // Existing options still pass through their operation-specific validation below.
         const input = req.body.options || {};
-        const actor = (req as any).user;
+        const actor = req.user;
         const token = req.get("authorization") || "";
         let options: CommitWriteOptions = {
           operationId: input.operationId,
@@ -865,7 +870,7 @@ export function registerReservationApi(
             target: options.operationId,
             outcome: 'success',
             ip: extractClientIp(req),
-            correlationId: (req as any).correlationId,
+            correlationId: req.correlationId,
             details: { deletedCount: result.deletedIds?.length || options.deletedIds?.length },
           });
         }
@@ -885,7 +890,7 @@ export function registerReservationApi(
   );
   app.post("/api/audit/record", sessions.requireAuth, async (req, res) => {
     try {
-      const actor = (req as any).user;
+      const actor = req.user;
       requireManager(actor);
       if (req.body.previousState !== undefined || req.body.newState !== undefined)
         throw new ApiFailure(
@@ -930,7 +935,7 @@ export function registerReservationApi(
           target: entry.reservaId || 'csv_export',
           outcome: 'success',
           ip: extractClientIp(req),
-          correlationId: (req as any).correlationId,
+          correlationId: req.correlationId,
           details: { description: entry.description },
         });
       }

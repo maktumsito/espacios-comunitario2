@@ -3,8 +3,15 @@
  * This is not the project-wide billing counter (rules, indexes and other clients are excluded).
  */
 
+import { readStorageJson, removeStorageItem, writeStorageJson } from './safeStorage';
+
 interface FirestoreReadStats {
   [module: string]: number;
+}
+
+interface PersistedReads {
+  day: string;
+  reads: FirestoreReadStats;
 }
 
 const READS_STORAGE_KEY = 'dev_firestore_reads_tracker_v2';
@@ -24,31 +31,16 @@ function loadPersistedReads(): FirestoreReadStats {
     trackedDay = today;
     inMemoryReads = {};
   }
-  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') {
-    return inMemoryReads;
-  }
-  try {
-    const raw = sessionStorage.getItem(READS_STORAGE_KEY);
-    if (raw) {
-      const persisted = JSON.parse(raw);
-      if (persisted.day === today && persisted.reads && typeof persisted.reads === 'object') {
-        inMemoryReads = Object.fromEntries(Object.entries(persisted.reads)
-          .filter(([, count]) => typeof count === 'number' && Number.isFinite(count) && count >= 0)) as FirestoreReadStats;
-      }
-    }
-  } catch {
-    // ignore
+  const persisted = readStorageJson<PersistedReads | null>(READS_STORAGE_KEY, null, 'session');
+  if (persisted && persisted.day === today && persisted.reads && typeof persisted.reads === 'object') {
+    inMemoryReads = Object.fromEntries(Object.entries(persisted.reads)
+      .filter(([, count]) => typeof count === 'number' && Number.isFinite(count) && count >= 0)) as FirestoreReadStats;
   }
   return inMemoryReads;
 }
 
 function persistReads(): void {
-  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return;
-  try {
-    sessionStorage.setItem(READS_STORAGE_KEY, JSON.stringify({ day: trackedDay, reads: inMemoryReads }));
-  } catch {
-    // ignore
-  }
+  writeStorageJson(READS_STORAGE_KEY, { day: trackedDay, reads: inMemoryReads }, 'session');
 }
 
 /**
@@ -84,11 +76,5 @@ export function getTotalFirestoreReads(): number {
  */
 export function resetFirestoreReadTracker(): void {
   inMemoryReads = {};
-  if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
-    try {
-      sessionStorage.removeItem(READS_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }
+  removeStorageItem(READS_STORAGE_KEY, 'session');
 }

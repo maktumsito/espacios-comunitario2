@@ -64,7 +64,7 @@ export function createImportantEmailService(deps: ImportantEmailDependencies) {
 
 export function registerImportantEmailRoutes(app: Express, authenticate: RequestHandler, service: ReturnType<typeof createImportantEmailService>) {
   const admin: RequestHandler = (req, res, next) => {
-    const role = String((req as any).user?.role || '').trim().toLowerCase();
+    const role = String(req.user?.role || '').trim().toLowerCase();
     if (!['administrador', 'coordinador'].includes(role)) {
       res.status(403).json({ error: 'Se requiere permiso de administración o coordinación.' });
       return;

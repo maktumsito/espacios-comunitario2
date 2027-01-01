@@ -47,7 +47,7 @@ export function registerRequestAiApi(app: Express, sessions: AppSessions, option
 } = {}) {
   const aiLimiter = new SlidingWindowRateLimiter(2000);
   app.post('/api/reservations/analyze-request', sessions.requireAuth, async (req, res) => {
-    const actor = (req as any).user;
+    const actor = req.user;
     if (!reservationPermission(actor, 'canCreateReservations')) {
       res.status(403).json({ error: 'Esta cuenta no puede crear reservas.' });
       return;

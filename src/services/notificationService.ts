@@ -1,6 +1,7 @@
 import { Reservation, BookingConflict } from '../types';
 import { DetectedConflictDetail } from '../utils/conflictDetector';
 import { formatDateDDMMYYYY, getChileLocalDateString } from '../utils/dateUtils';
+import { readStorageJson, readStorageString, writeStorageJson, writeStorageString } from '../utils/safeStorage';
 import { getDueReplacementReminders, getDaysUntilReservation } from '../utils/replacementReminders';
 import {
   broadcastFcmNotification,
@@ -52,42 +53,26 @@ const DEFAULT_SETTINGS: NotificationSettings = {
 
 // 1. Storage Helpers
 export function getNotificationSettings(): NotificationSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
+  const stored = readStorageJson<Partial<NotificationSettings> | null>(SETTINGS_STORAGE_KEY, null);
+  return stored && typeof stored === 'object' ? { ...DEFAULT_SETTINGS, ...stored } : DEFAULT_SETTINGS;
 }
 
 export function saveNotificationSettings(settings: NotificationSettings): void {
-  try {
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  if (writeStorageJson(SETTINGS_STORAGE_KEY, settings)) {
     window.dispatchEvent(new CustomEvent('app_notification_settings_changed', { detail: settings }));
-  } catch (err) {
-    console.error('Error saving notification settings:', err);
   }
 }
 
 export function getNotificationHistory(): AppNotificationItem[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
+  const stored = readStorageJson<AppNotificationItem[]>(HISTORY_STORAGE_KEY, []);
+  return Array.isArray(stored) ? stored : [];
 }
 
 export function saveNotificationHistory(history: AppNotificationItem[]): void {
-  try {
-    // Keep last 50 notifications
-    const trimmed = history.slice(0, 50);
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
+  // Keep last 50 notifications
+  const trimmed = history.slice(0, 50);
+  if (writeStorageJson(HISTORY_STORAGE_KEY, trimmed)) {
     window.dispatchEvent(new CustomEvent('app_notification_history_changed', { detail: trimmed }));
-  } catch (err) {
-    console.error('Error saving notification history:', err);
   }
 }
 
@@ -530,13 +515,8 @@ export function checkUpcomingReplacementActivities(reservations: Reservation[], 
   const due = getDueReplacementReminders(reservations, todayStr);
   if (due.length === 0) return 0;
 
-  let checkMap: Record<string, string> = {};
-  try {
-    const raw = localStorage.getItem(REPLACEMENT_CHECK_STORAGE_KEY);
-    if (raw) checkMap = JSON.parse(raw) || {};
-  } catch {
-    checkMap = {};
-  }
+  const storedChecks = readStorageJson<Record<string, string> | null>(REPLACEMENT_CHECK_STORAGE_KEY, null);
+  const checkMap: Record<string, string> = storedChecks && typeof storedChecks === 'object' ? storedChecks : {};
 
   const byId = new Map(reservations.map(r => [r.id, r]));
   let notifiedCount = 0;
@@ -559,13 +539,9 @@ export function checkUpcomingReplacementActivities(reservations: Reservation[], 
   }
 
   if (notifiedCount > 0) {
-    try {
-      // Prune entries older than 35 days to keep storage clean
-      const entries = Object.entries(checkMap).slice(-100);
-      localStorage.setItem(REPLACEMENT_CHECK_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
-    } catch {
-      // Ignore storage quota error
-    }
+    // Prune entries older than 35 days to keep storage clean
+    const entries = Object.entries(checkMap).slice(-100);
+    writeStorageJson(REPLACEMENT_CHECK_STORAGE_KEY, Object.fromEntries(entries));
   }
   return notifiedCount;
 }
@@ -578,7 +554,7 @@ export function checkTodayImportantActivities(reservations: Reservation[]): void
   if (!settings.enabled || !settings.notifyDailyReminder || !settings.notifyImportant) return;
 
   const todayStr = getChileLocalDateString();
-  const lastCheck = localStorage.getItem(LAST_DAILY_CHECK_KEY);
+  const lastCheck = readStorageString(LAST_DAILY_CHECK_KEY);
 
   // Run at most once per day per session
   if (lastCheck === todayStr) return;
@@ -588,7 +564,7 @@ export function checkTodayImportantActivities(reservations: Reservation[]): void
   );
 
   if (todayImportant.length > 0) {
-    localStorage.setItem(LAST_DAILY_CHECK_KEY, todayStr);
+    writeStorageString(LAST_DAILY_CHECK_KEY, todayStr);
     
     if (todayImportant.length === 1) {
       notifyImportantActivity(todayImportant[0], 'starting_today');

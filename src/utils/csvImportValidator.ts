@@ -2,7 +2,7 @@ import type { Reservation } from '../types';
 import { validateReservationWithZod } from '../schemas/reservationSchema';
 import { validateStrictCalendarDate, validateTimeRange } from './validationUtils';
 import { normalizeReservationInput } from './dataNormalization';
-import { parseCsvRecords, parseCsvRows } from './csvParser';
+import { parseCsvRecords, parseCsvRowsWithMeta } from './csvParser';
 import { findPotentialDuplicatesForCandidate } from './maintenanceDiagnostics';
 import { hasReservationMaterialChange } from '../services/reservationWriter';
 
@@ -64,7 +64,8 @@ export function analyzeCsvImportPreview(
     };
   }
 
-  const parsedRows = parseCsvRows(csvContent).map(row => normalizeReservationInput(row));
+  const parsedEntries = parseCsvRowsWithMeta(csvContent);
+  const parsedRows = parsedEntries.map(entry => normalizeReservationInput(entry.reservation));
   const existingById = new Map(existingReservations.map(r => [r.id, r]));
   const acceptedPool: Reservation[] = [...existingReservations];
 
@@ -76,7 +77,7 @@ export function analyzeCsvImportPreview(
   const previewRows: CsvImportRowPreview[] = [];
 
   parsedRows.forEach((row, index) => {
-    const rowNumber = index + 2;
+    const rowNumber = parsedEntries[index]?.rowNumber ?? index + 2;
     const dateCheck = validateStrictCalendarDate(row.fecha);
     if (!dateCheck.isValid) {
       const item: CsvImportRowPreview = {

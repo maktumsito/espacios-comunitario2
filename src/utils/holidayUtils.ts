@@ -4,6 +4,7 @@
  * Implements deterministic calculation for official Chilean national holidays
  * (civil, religious, Fiestas Patrias, and non-waivable laws 19.668, 20.215, 20.299 and 21.357).
  */
+import { readStorageJson, writeStorageString } from './safeStorage';
 
 // ==========================================
 // TYPES & CONSTANTS
@@ -459,18 +460,8 @@ export function normalizeManualHalfDays(entries: readonly Partial<ManualHalfDayC
 
 function hydrateManualHalfDaysFromStorage(): ManualHalfDayConfig[] {
   if (manualHalfDaysCache !== null) return manualHalfDaysCache;
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    try {
-      const raw = localStorage.getItem(MANUAL_HALF_DAYS_STORAGE_KEY);
-      if (raw) {
-        manualHalfDaysCache = normalizeManualHalfDays(JSON.parse(raw));
-        return manualHalfDaysCache;
-      }
-    } catch {
-      // Ignore malformed local cache
-    }
-  }
-  manualHalfDaysCache = [];
+  const stored = readStorageJson<readonly Partial<ManualHalfDayConfig>[] | null>(MANUAL_HALF_DAYS_STORAGE_KEY, null);
+  manualHalfDaysCache = stored !== null ? normalizeManualHalfDays(stored) : [];
   return manualHalfDaysCache;
 }
 
@@ -483,13 +474,7 @@ export function setManualHalfDays(entries: readonly Partial<ManualHalfDayConfig>
   const prevJson = JSON.stringify(hydrateManualHalfDaysFromStorage());
   const nextJson = JSON.stringify(normalized);
   manualHalfDaysCache = normalized;
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(MANUAL_HALF_DAYS_STORAGE_KEY, nextJson);
-    } catch {
-      // Ignore storage quota issues
-    }
-  }
+  writeStorageString(MANUAL_HALF_DAYS_STORAGE_KEY, nextJson);
   if (prevJson !== nextJson) {
     manualHalfDaysVersion += 1;
     manualHalfDaysListeners.forEach((fn) => {

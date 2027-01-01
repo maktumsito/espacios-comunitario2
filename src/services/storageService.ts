@@ -4,6 +4,7 @@
  */
 
 import type { AuditChangeLogEntry } from '../types';
+import { CLEANABLE_CACHE_KEYS as REAL_CLEANABLE_CACHE_KEYS } from '../utils/cacheKeys';
 
 export interface StorageDetail {
   key: string;
@@ -117,7 +118,7 @@ export function sanitizeAuditEntriesForLocalStorage(
   }));
 }
 
-export const CLEANABLE_CACHE_KEYS = ['cc_reservas_cache_v1', 'reservations_cache', 'audit_logs_cache'] as const;
+export const CLEANABLE_CACHE_KEYS = REAL_CLEANABLE_CACHE_KEYS;
 
 export function getCleanableCacheEntries(): StorageDetail[] {
   return getLocalStorageStats().details.filter(entry => (CLEANABLE_CACHE_KEYS as readonly string[]).includes(entry.key));

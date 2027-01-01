@@ -7,6 +7,7 @@ import { collection, doc, setDoc, writeBatch, query, where, documentId } from '.
 import { getDb } from '../firebase/config';
 import { normalizeSpace } from '../utils/conflictDetector';
 import { mergeSpaceOrder } from '../utils/spaceAvailability';
+import { readStorageJson, removeStorageItem, writeStorageJson } from '../utils/safeStorage';
 import { isSafeObjectPosition, isSafeSpacePhotoUrl } from '../utils/spacePhotoProcessor';
 import {
   getManualHalfDays,
@@ -23,8 +24,16 @@ const LOANS_STORAGE_KEY = 'espacios_comunitarios_loans_v2';
 const ACTIVITIES_STORAGE_KEY = 'espacios_comunitarios_activities_v2';
 const CONFIG_COLLECTION = 'configuracion_sistema';
 
-const isBrowser = typeof window !== 'undefined' && typeof localStorage !== 'undefined';
 let cachedSpaces: SpaceInfo[] | null = null;
+
+function cacheJson(key: string, value: unknown): void {
+  writeStorageJson(key, value);
+}
+
+function readCachedArray<T>(key: string): T[] | null {
+  const parsed = readStorageJson<unknown>(key, null);
+  return Array.isArray(parsed) ? parsed as T[] : null;
+}
 
 export const DEFAULT_LOAN_TYPES: LoanType[] = [
   {
@@ -93,13 +102,9 @@ export const DEFAULT_LOAN_TYPES: LoanType[] = [
 ];
 
 // Helper to push config to Firestore
-async function saveConfigDocToFirestore(docId: string, data: any): Promise<void> {
-  try {
-    const db = getDb();
-    await setDoc(doc(db, CONFIG_COLLECTION, docId), { data, updatedAt: new Date().toISOString() }, { merge: true });
-  } catch (err) {
-    throw err;
-  }
+async function saveConfigDocToFirestore(docId: string, data: unknown): Promise<void> {
+  const db = getDb();
+  await setDoc(doc(db, CONFIG_COLLECTION, docId), { data, updatedAt: new Date().toISOString() }, { merge: true });
 }
 
 /**
@@ -144,14 +149,14 @@ export function subscribeToAdminConfig(
           const payload = docSnap.data();
           if (docId === 'espacios' && Array.isArray(payload.data)) {
             cachedSpaces = payload.data;
-            if (isBrowser) localStorage.setItem(SPACES_STORAGE_KEY, JSON.stringify(payload.data));
+            cacheJson(SPACES_STORAGE_KEY, payload.data);
             onUpdate({ spaces: payload.data });
           } else if (docId === 'tipos_prestamo' && Array.isArray(payload.data)) {
-            if (isBrowser) localStorage.setItem(LOANS_STORAGE_KEY, JSON.stringify(payload.data));
+            cacheJson(LOANS_STORAGE_KEY, payload.data);
             onUpdate({ loanTypes: payload.data });
           } else if (docId === 'tipos_actividad' && Array.isArray(payload.data)) {
             const activityTypes = assignUniqueActivityColors(payload.data);
-            if (isBrowser) localStorage.setItem(ACTIVITIES_STORAGE_KEY, JSON.stringify(activityTypes));
+            cacheJson(ACTIVITIES_STORAGE_KEY, activityTypes);
             onUpdate({ activityTypes });
           } else if (docId === 'horarios_funcionamiento' && Array.isArray(payload.data)) {
             const manualHalfDays = setManualHalfDays(payload.data);
@@ -173,18 +178,7 @@ export function subscribeToAdminConfig(
 
 // --- SPACES MANAGEMENT ---
 export function getStoredSpaces(): SpaceInfo[] {
-  if (!isBrowser) return SPACES_LIST;
-  try {
-    const raw = localStorage.getItem(SPACES_STORAGE_KEY);
-    if (!raw) return SPACES_LIST;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed;
-    }
-  } catch (e) {
-    console.warn('Error reading spaces from localStorage:', e);
-  }
-  return SPACES_LIST;
+  return readCachedArray<SpaceInfo>(SPACES_STORAGE_KEY) ?? SPACES_LIST;
 }
 
 export function hasSpaceMaterialChange(prev: SpaceInfo | undefined, next: SpaceInfo): boolean {
@@ -261,11 +255,7 @@ export async function saveSpaceItem(space: SpaceInfo, baseSpaces?: SpaceInfo[]):
   }
   await saveConfigDocToFirestore('espacios', updated);
   cachedSpaces = updated;
-  try {
-    if (isBrowser) localStorage.setItem(SPACES_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error saving space to localStorage:', e);
-  }
+  cacheJson(SPACES_STORAGE_KEY, updated);
   return updated;
 }
 
@@ -275,11 +265,7 @@ export async function deleteSpaceItem(id: string, baseSpaces?: SpaceInfo[]): Pro
   if (updated.length === current.length) return current;
   await saveConfigDocToFirestore('espacios', updated);
   cachedSpaces = updated;
-  try {
-    if (isBrowser) localStorage.setItem(SPACES_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error deleting space from localStorage:', e);
-  }
+  cacheJson(SPACES_STORAGE_KEY, updated);
   return updated;
 }
 
@@ -294,28 +280,14 @@ export async function reorderSpaces(newSpaces: SpaceInfo[], baseSpaces?: SpaceIn
   }
   await saveConfigDocToFirestore('espacios', updated);
   cachedSpaces = updated;
-  try {
-    if (isBrowser) localStorage.setItem(SPACES_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error reordering spaces in localStorage:', e);
-  }
+  cacheJson(SPACES_STORAGE_KEY, updated);
   return updated;
 }
 
 // --- LOAN TYPES MANAGEMENT ---
 export function getStoredLoanTypes(): LoanType[] {
-  if (!isBrowser) return DEFAULT_LOAN_TYPES;
-  try {
-    const raw = localStorage.getItem(LOANS_STORAGE_KEY);
-    if (!raw) return DEFAULT_LOAN_TYPES;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
-    }
-  } catch (e) {
-    console.warn('Error reading loan types from localStorage:', e);
-  }
-  return DEFAULT_LOAN_TYPES;
+  const parsed = readCachedArray<LoanType>(LOANS_STORAGE_KEY);
+  return parsed && parsed.length > 0 ? parsed : DEFAULT_LOAN_TYPES;
 }
 
 export async function saveLoanTypeItem(loan: LoanType ): Promise<LoanType[]> {
@@ -332,11 +304,7 @@ export async function saveLoanTypeItem(loan: LoanType ): Promise<LoanType[]> {
     updated = [...current, { ...loan, isCustom: true }];
   }
   await saveConfigDocToFirestore('tipos_prestamo', updated);
-  try {
-    if (isBrowser) localStorage.setItem(LOANS_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error saving loan type to localStorage:', e);
-  }
+  cacheJson(LOANS_STORAGE_KEY, updated);
   return updated;
 }
 
@@ -345,28 +313,14 @@ export async function deleteLoanTypeItem(id: string ): Promise<LoanType[]> {
   const updated = current.filter(l => l.id !== id);
   if (updated.length === current.length) return current;
   await saveConfigDocToFirestore('tipos_prestamo', updated);
-  try {
-    if (isBrowser) localStorage.setItem(LOANS_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error deleting loan type from localStorage:', e);
-  }
+  cacheJson(LOANS_STORAGE_KEY, updated);
   return updated;
 }
 
 // --- ACTIVITY TYPES MANAGEMENT ---
 export function getStoredActivityTypes(): ActivityTypeItem[] {
-  if (!isBrowser) return DEFAULT_ACTIVITY_ITEMS;
-  try {
-    const raw = localStorage.getItem(ACTIVITIES_STORAGE_KEY);
-    if (!raw) return DEFAULT_ACTIVITY_ITEMS;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return assignUniqueActivityColors(parsed);
-    }
-  } catch (e) {
-    console.warn('Error reading activity types from localStorage:', e);
-  }
-  return DEFAULT_ACTIVITY_ITEMS;
+  const parsed = readCachedArray<ActivityTypeItem>(ACTIVITIES_STORAGE_KEY);
+  return parsed && parsed.length > 0 ? assignUniqueActivityColors(parsed) : DEFAULT_ACTIVITY_ITEMS;
 }
 
 export async function saveActivityTypeItem(act: ActivityTypeItem ): Promise<ActivityTypeItem[]> {
@@ -387,11 +341,7 @@ export async function saveActivityTypeItem(act: ActivityTypeItem ): Promise<Acti
     updated = [...current, activity];
   }
   await saveConfigDocToFirestore('tipos_actividad', updated);
-  try {
-    if (isBrowser) localStorage.setItem(ACTIVITIES_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error saving activity type to localStorage:', e);
-  }
+  cacheJson(ACTIVITIES_STORAGE_KEY, updated);
   return updated;
 }
 
@@ -400,11 +350,7 @@ export async function deleteActivityTypeItem(id: string ): Promise<ActivityTypeI
   const updated = current.filter(a => a.id !== id);
   if (updated.length === current.length) return current;
   await saveConfigDocToFirestore('tipos_actividad', updated);
-  try {
-    if (isBrowser) localStorage.setItem(ACTIVITIES_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Error deleting activity type from localStorage:', e);
-  }
+  cacheJson(ACTIVITIES_STORAGE_KEY, updated);
   return updated;
 }
 
@@ -417,11 +363,9 @@ export async function resetConfigToDefaults(): Promise<void> {
   }
   await batch.commit();
   cachedSpaces = null;
-  if (isBrowser) {
-    localStorage.removeItem(SPACES_STORAGE_KEY);
-    localStorage.removeItem(LOANS_STORAGE_KEY);
-    localStorage.removeItem(ACTIVITIES_STORAGE_KEY);
-  }
+  removeStorageItem(SPACES_STORAGE_KEY);
+  removeStorageItem(LOANS_STORAGE_KEY);
+  removeStorageItem(ACTIVITIES_STORAGE_KEY);
 }
 
 // --- MANUAL HALF-DAYS (MEDIA JORNADA) MANAGEMENT ---

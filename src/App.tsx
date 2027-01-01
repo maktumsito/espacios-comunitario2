@@ -30,6 +30,7 @@ import { getAgendaReadState, isAgendaView, getAgendaPeriodCountFromIndex, getAge
 import { useReservationDateIndex } from './utils/reservationIndex';
 import { FilterBar } from './components/FilterBar';
 import { getInitialViewMode, isMobileDevice, persistViewPreference } from './utils/deviceUtils';
+import { readStorageString, writeStorageString } from './utils/safeStorage';
 import { RevalidationBanner, CalendarSkeleton, TimelineSkeleton, PageLoadingSkeleton, ModalLoadingFallback } from './components/common/LoadingSkeleton';
 
 // Custom Hooks for Modular Architecture
@@ -211,16 +212,12 @@ export default function App() {
     });
   }, []);
   const [isSidebarHidden, setIsSidebarHidden] = useState(() => {
-    try {
-      const saved = localStorage.getItem('cc_sidebar_hidden_v1');
-      return saved ? saved === '1' : true;
-    } catch {
-      return true;
-    }
+    const saved = readStorageString('cc_sidebar_hidden_v1');
+    return saved ? saved === '1' : true;
   });
   const toggleSidebar = useCallback(() => setIsSidebarHidden(hidden => {
     const next = !hidden;
-    try { localStorage.setItem('cc_sidebar_hidden_v1', next ? '1' : '0'); } catch {}
+    writeStorageString('cc_sidebar_hidden_v1', next ? '1' : '0');
     return next;
   }), []);
   const [adminSubTab, setAdminSubTab] = useState<import('./components/AdminView').AdminTab>('spaces');
@@ -894,12 +891,8 @@ export default function App() {
   // Automatically activate mobile-optimized view when loaded from a mobile phone
   useEffect(() => {
     if (isMobileDevice()) {
-      try {
-        const saved = sessionStorage.getItem('gestindeespacios_preferred_view_mode');
-        if (!saved) {
-          setCurrentView('mobile');
-        }
-      } catch {
+      const saved = readStorageString('gestindeespacios_preferred_view_mode', 'session');
+      if (!saved) {
         setCurrentView('mobile');
       }
     }

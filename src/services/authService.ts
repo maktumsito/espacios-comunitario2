@@ -19,6 +19,7 @@ import { getFirebaseAuth } from "../firebase/authClient";
 import { AUTH_SESSION_ID_KEY, SESSION_CREDENTIAL_STORAGE_KEY, SESSION_TOKEN_STORAGE_KEY, bindBrowserSession,
   hasBrowserSessionChanged, readBrowserSessionToken, releaseBrowserSession, storeBrowserSessionToken } from './browserSession';
 import { clearSensitiveIndexedDbCaches } from '../utils/indexedDbStorage';
+import { SENSITIVE_SESSION_CACHE_KEYS } from '../utils/cacheKeys';
 export { hasBrowserSessionChanged } from './browserSession';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'cristianshute@gmail.com';
@@ -1115,21 +1116,16 @@ export function updateStoredAuthUser(user: AuthUser): void {
   localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(user));
 }
 
-const SENSITIVE_LOCAL_CACHE_KEYS = [
-  'cc_reservas_cache_v1',
-  'reservations_cache',
-  'audit_logs_cache',
-  'cc_audit_changelog_v1',
-  'espacios_ratings_v1',
-  'espacios_backup_history_v2',
-  'espacios_gmail_dispatch_cfg',
-  'espacios_space_blocks_v1',
-] as const;
+const SENSITIVE_LOCAL_CACHE_KEYS = SENSITIVE_SESSION_CACHE_KEYS;
 
 export function clearAuthUser(): void {
   if (!isBrowser) return;
   const changed = hasBrowserSessionChanged();
   releaseBrowserSession();
+  // In-memory reservation state is per-user too: drop it even in obsolete tabs.
+  void import('./reservationService')
+    .then(module => module.clearReservationMemoryCache())
+    .catch(() => undefined);
   try {
     // Closing an obsolete tab must not log out the new account in other tabs.
     if (!changed) {

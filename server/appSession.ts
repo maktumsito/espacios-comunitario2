@@ -33,7 +33,7 @@ function accountReadFailure(error: unknown) {
 }
 
 export const requireReservationWriter: RequestHandler = (req, res, next) => {
-  const user = (req as any).user as AuthUser | undefined;
+  const user = req.user as AuthUser | undefined;
   const allowed = reservationPermissionKeys.some(key => reservationPermission(user, key));
   if (!allowed) { res.status(403).json({ success: false, error: 'Esta cuenta tiene acceso de solo lectura.' }); return; }
   next();
@@ -169,7 +169,7 @@ export class AppSessions {
   readonly requireAuth: RequestHandler = async (req, res, next) => {
     const correlationId = extractCorrelationId(req);
     res.setHeader('X-Correlation-Id', correlationId);
-    (req as any).correlationId = correlationId;
+    req.correlationId = correlationId;
     const header = req.get('authorization') || req.get('x-auth-session') || '';
     const claims = this.verify(header.replace(/^Bearer\s+/i, '').trim());
     if (!claims) { res.status(401).json({ success: false, error: 'Sesión no válida o vencida. Inicia sesión nuevamente.' }); return; }
@@ -177,11 +177,11 @@ export class AppSessions {
       const account = await this.account(claims.username);
       if (!account || !equal(claims.version,this.binding(account))) { res.status(401).json({ success: false, error: 'La cuenta o sus credenciales cambiaron. Inicia sesión nuevamente.' }); return; }
       const {passwordHash:_password,...user}=publicProfile(account);
-      (req as any).user = { ...user, u: user.username, r: user.role };
-      (req as any).sessionStartedAt = claims.startedAt;
-      (req as any).sessionBinding = claims.version;
-      (req as any).sessionJti = claims.jti;
-      (req as any).sessionExp = claims.exp;
+      req.user = { ...user, u: user.username, r: user.role };
+      req.sessionStartedAt = claims.startedAt;
+      req.sessionBinding = claims.version;
+      req.sessionJti = claims.jti;
+      req.sessionExp = claims.exp;
       next();
     } catch (error) {
       const failure = accountReadFailure(error);
@@ -222,22 +222,22 @@ export class AppSessions {
       const header = req.get('authorization') || req.get('x-auth-session') || '';
       this.revokeToken(header);
       res.clearCookie('diaguitas_gmail', { path: '/api/email' });
-      const user = (req as any).user as AuthUser;
+      const user = req.user as AuthUser;
       void this.securityAudit?.log({
         eventType: 'AUTH_LOGOUT',
         actor: user.username,
         actorRole: user.role,
         outcome: 'success',
         ip: extractClientIp(req),
-        correlationId: (req as any).correlationId,
+        correlationId: req.correlationId,
       });
       res.json({ success: true });
     });
     app.post('/api/auth/session/refresh', this.requireAuth, (req, res) => {
       res.set('Cache-Control', 'no-store');
-      const { u: _username, r: _role, ...user } = (req as any).user;
-      const startedAt = (req as any).sessionStartedAt;
-      res.json({ success: true, user, token: this.issue(user, startedAt, (req as any).sessionBinding),
+      const { u: _username, r: _role, ...user } = req.user;
+      const startedAt = req.sessionStartedAt;
+      res.json({ success: true, user, token: this.issue(user, startedAt, req.sessionBinding || ''),
         expiresAt: Date.now() + SESSION_MS });
     });
     app.post('/api/auth/google-session', async (req, res) => {

@@ -139,6 +139,33 @@ async token => {
 securityAudit
 );
 
+// Intl.DateTimeFormat construction is expensive; reuse these instances across
+// healthchecks, ratings and scheduled jobs.
+const SANTIAGO_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('es-CL', {
+  timeZone: TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+  weekday: 'short'
+});
+const SANTIAGO_WEEKDAY_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: TIMEZONE,
+  weekday: 'short'
+});
+const WEEKDAY_TO_INDEX: Readonly<Record<string, number>> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
 // Helper to get time in America/Santiago
 function getSantiagoTime(): {
   dayOfWeek: number; // 0=Dom, 1=Lun, ..., 6=Sab
@@ -148,18 +175,7 @@ function getSantiagoTime(): {
   timeFormatted: string;
 } {
   const now = new Date();
-  const formatter = new Intl.DateTimeFormat('es-CL', {
-    timeZone: TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-    weekday: 'short'
-  });
-  const parts = formatter.formatToParts(now);
+  const parts = SANTIAGO_DATE_TIME_FORMATTER.formatToParts(now);
   const getPart = (t: string) => parts.find((p) => p.type === t)?.value || '';
 
   const year = getPart('year');
@@ -168,17 +184,8 @@ function getSantiagoTime(): {
   const hour = (parseInt(getPart('hour'), 10) || 0) % 24;
   const minute = parseInt(getPart('minute'), 10) || 0;
 
-  const weekdayStr = now.toLocaleDateString('en-US', { timeZone: TIMEZONE, weekday: 'short' });
-  const dayMap: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6
-  };
-  const dayOfWeek = dayMap[weekdayStr] ?? now.getDay();
+  const weekdayStr = SANTIAGO_WEEKDAY_FORMATTER.format(now);
+  const dayOfWeek = WEEKDAY_TO_INDEX[weekdayStr] ?? now.getDay();
   const dateStr = `${year}-${month}-${day}`;
   const timeFormatted = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
@@ -947,27 +954,14 @@ async function startServer() {
         return;
       }
       const email = identity.email.trim().toLowerCase();
-      if (email === DEFAULT_ADMIN_EMAIL) {
-        (req as any).user = {
-          u: email,
-          username: email,
-          email,
-          name: identity.name || email,
-          role: 'Administrador',
-          isMasterAdmin: true,
-          canCreateReservations: true,
-          canEditReservations: true,
-          canDeleteReservations: true,
-        };
-        next();
-        return;
-      }
+      // Every account, including the bootstrap administrator, must exist and be
+      // active in usuarios_sistema. Never grant admin privileges from email alone.
       const registeredProfile = await lookupClientSdkUserProfile(email, token);
       if (!registeredProfile) {
         res.status(403).json({ success: false, error: 'Tu cuenta de Google no está autorizada en el sistema.' });
         return;
       }
-      (req as any).user = registeredProfile;
+      req.user = registeredProfile;
       next();
     } catch {
       res.status(401).json({ success: false, error: 'Tu sesión de Google venció. Inicia sesión nuevamente.' });
@@ -1006,7 +1000,7 @@ async function startServer() {
   }
   const requireAuth = serverDbEnabled ? appSessions.requireAuth : requireFirebaseTokenAuth;
   const requireManagerMiddleware: express.RequestHandler = (req, res, next) => {
-    const user = (req as any).user;
+    const user = req.user;
     if (!user || !manager(user)) {
       void securityAudit.log({
         eventType: 'ACCESS_DENIED',
@@ -1028,7 +1022,7 @@ async function startServer() {
 
   app.post('/api/email/send', requireAuth, requireManagerMiddleware, async (req, res) => {
     try {
-      const user = (req as any).user;
+      const user = req.user;
       const clientIp = extractClientIp(req);
       const rateLimitKey = `${user?.u || clientIp}`;
 
@@ -1207,7 +1201,7 @@ async function startServer() {
       const requestedRatingId = /^[\w-]{1,128}$/.test(rawRatingId)
         ? rawRatingId
         : `calif_${crypto.randomUUID().slice(0, 12)}`;
-      const actorName = String((req as any).user?.u || 'Administrador').slice(0, 100);
+      const actorName = String(req.user?.u || 'Administrador').slice(0, 100);
       const nowIso = new Date().toISOString();
 
       let cleanRating = buildConfirmedRating(rating, { ...dbReservation, id: reservationId },
@@ -1215,6 +1209,40 @@ async function startServer() {
 
       if (db) {
         cleanRating = await runTransaction(db as any, async (tx: any) => {
+          // Re-read the reservation inside the transaction so a cancellation or
+          // move committed after the preliminary read can never be rated.
+          const freshSnap = await tx.get(doc(db, 'reservas', reservationId));
+          let freshReservation: any = freshSnap?.exists?.() ? freshSnap.data() : null;
+          if (!freshReservation) {
+            if (localTestMode && reservation && reservation.fecha && reservation.horaFin) {
+              freshReservation = reservation;
+            } else {
+              throw Object.assign(
+                new Error(`La reserva "${reservationId}" no fue encontrada en los registros autoritativos de Firestore.`),
+                { status: 404 },
+              );
+            }
+          }
+          const freshStatus = String(freshReservation.estado || 'activa').trim().toLowerCase();
+          if (['cancelada', 'rechazada', 'eliminada'].includes(freshStatus) || freshReservation.eliminada === true) {
+            throw Object.assign(
+              new Error('No es posible evaluar una reserva cancelada, rechazada o eliminada.'),
+              { status: 409 },
+            );
+          }
+          const freshEventDate = reservationEndDate(freshReservation);
+          const freshRawEndTime = String(freshReservation.horaFin || '23:59').trim();
+          const [freshEndH = '23', freshEndM = '59'] = freshRawEndTime.split(':');
+          const freshEventEndTime = `${freshEndH.padStart(2, '0')}:${freshEndM.padStart(2, '0')}`;
+          if (
+            freshEventDate > santiago.dateStr ||
+            (freshEventDate === santiago.dateStr && freshEventEndTime > santiago.timeFormatted)
+          ) {
+            throw Object.assign(
+              new Error('Bloqueo de seguridad: No es posible calificar un evento futuro o antes de su horario de término.'),
+              { status: 400 },
+            );
+          }
           const existingQuery = query(
             collection(db, 'calificaciones_espacios'),
             where('reservationId', '==', reservationId)
@@ -1234,7 +1262,7 @@ async function startServer() {
           const existingCreatedAt = !existingSnap.empty ? existingSnap.docs[0].data()?.createdAt : undefined;
           const canonicalRating = buildConfirmedRating(
             rating,
-            { ...dbReservation, id: reservationId },
+            { ...freshReservation, id: reservationId },
             canonicalId,
             actorName,
             existingCreatedAt || nowIso
@@ -1252,8 +1280,8 @@ async function startServer() {
         rating: cleanRating
       });
     } catch (e: any) {
-      if (e?.status === 409) {
-        return res.status(409).json({ success: false, error: e.message });
+      if (e?.status === 409 || e?.status === 400 || e?.status === 404) {
+        return res.status(e.status).json({ success: false, error: e.message });
       }
       console.error('[Server] Error validating rating:', e);
       return res.status(500).json({ success: false, error: e?.message || 'Error validando calificación' });

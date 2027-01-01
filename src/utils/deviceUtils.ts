@@ -1,6 +1,8 @@
 /**
  * Device and viewport detection utilities for mobile-optimized experience.
  */
+import type { ViewMode } from '../types';
+import { readStorageString, writeStorageString } from './safeStorage';
 
 export function isMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -22,21 +24,22 @@ export function isMobileDevice(): boolean {
 }
 
 const VIEW_PREFERENCE_STORAGE_KEY = 'gestindeespacios_preferred_view_mode';
+const RESTORABLE_VIEW_MODES: readonly ViewMode[] = ['mobile', 'daily', 'calendar', 'timeline'];
+
+export function isRestorableViewMode(value: string | null): value is ViewMode {
+  return value !== null && (RESTORABLE_VIEW_MODES as readonly string[]).includes(value);
+}
 
 /**
  * Returns the view mode to load initially.
  * Automatically defaults to 'mobile' if accessed from a mobile phone / handheld device.
  */
-export function getInitialViewMode(): 'mobile' | 'daily' {
+export function getInitialViewMode(): ViewMode {
   if (typeof window === 'undefined') return 'daily';
 
-  try {
-    const saved = sessionStorage.getItem(VIEW_PREFERENCE_STORAGE_KEY);
-    if (saved === 'mobile' || saved === 'daily' || saved === 'calendar' || saved === 'timeline') {
-      return saved as any;
-    }
-  } catch {
-    // Ignore storage restrictions
+  const saved = readStorageString(VIEW_PREFERENCE_STORAGE_KEY, 'session');
+  if (isRestorableViewMode(saved)) {
+    return saved;
   }
 
   // If loading from a smartphone / small screen, load the mobile optimized view automatically
@@ -52,9 +55,5 @@ export function getInitialViewMode(): 'mobile' | 'daily' {
  */
 export function persistViewPreference(mode: string): void {
   if (typeof window === 'undefined') return;
-  try {
-    sessionStorage.setItem(VIEW_PREFERENCE_STORAGE_KEY, mode);
-  } catch {
-    // Ignore storage restrictions
-  }
+  writeStorageString(VIEW_PREFERENCE_STORAGE_KEY, mode, 'session');
 }

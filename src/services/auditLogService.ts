@@ -33,9 +33,10 @@ import { sanitizeAuditEntriesForLocalStorage } from './storageService';
 import { AuditNotSyncedError, fetchFullAuditEntry, persistAuditEntry } from './auditSnapshotService';
 import { auditStateRows, buildAuditRestorePlan, isDeletionAction } from '../utils/auditRestore';
 import { getDocFromServer } from '../firebase/gateway';
+import { AUDIT_LOG_STORAGE_KEY } from '../utils/cacheKeys';
 
 const AUDIT_COLLECTION_NAME = 'audit_logs';
-const AUDIT_STORAGE_KEY = 'cc_audit_changelog_v1';
+const AUDIT_STORAGE_KEY = AUDIT_LOG_STORAGE_KEY;
 const MAX_LOCAL_AUDIT_ENTRIES = 15;
 
 const isBrowser = typeof window !== 'undefined' && typeof localStorage !== 'undefined';

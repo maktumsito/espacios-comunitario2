@@ -9,7 +9,7 @@ import { automaticBackupsToRotate } from '../src/utils/maintenanceDiagnostics';
 export function registerBackupMaintenanceApi(app: Express, db: Firestore, sessions: AppSessions, slotStatus?: () => unknown) {
   app.post('/api/maintenance/status', sessions.requireAuth, async (req, res) => {
     try {
-      requireManager((req as any).user);
+      requireManager(req.user);
       const [backups, logs] = await Promise.all([
         db.collection('copias_seguridad').select('timestamp', 'fecha', 'tipo', 'totalReservas', 'tamanoBytes', 'checksum', 'protected')
           .orderBy('timestamp', 'desc').limit(50).get(),
@@ -24,7 +24,7 @@ export function registerBackupMaintenanceApi(app: Express, db: Firestore, sessio
   for (const action of ['protect', 'delete'] as const) {
     app.post(`/api/maintenance/backups/${action}`, sessions.requireAuth, async (req, res) => {
       try {
-        const actor = (req as any).user;
+        const actor = req.user;
         if (!isReservationPermissionAdmin(actor)) throw new ApiFailure(403, 'Solo Cristian Shute puede administrar la conservación de respaldos.');
         const { backupId, protected: protection, mode } = req.body;
         if (typeof backupId !== 'string' || !/^[\w-]{1,180}$/.test(backupId)) throw new ApiFailure(400, 'Identificador de respaldo no válido.');

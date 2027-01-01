@@ -6,12 +6,9 @@ import { generateSecureId, normalizeReservationInput } from './dataNormalization
 // CONSTANTS & CONFIGURATION
 // ==========================================
 
-const DEFAULT_START_HOUR = '09:00';
-const DEFAULT_END_HOUR = '10:00';
 const DEFAULT_PARTICIPANTS_COUNT = 15;
 const DEFAULT_FALLBACK_SPACE = 'TATAMI';
 const DEFAULT_FALLBACK_ACTIVITY = 'OTROS';
-const DEFAULT_FALLBACK_DATE = '2026-08-26';
 const RECURRING_YES = 'Sí';
 const RECURRING_NO = 'No';
 
@@ -218,7 +215,8 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
     export function isValidTimeFormat(timeStr?: string): boolean {
       if (!timeStr || !/^\d{1,2}:\d{2}$/.test(timeStr.trim())) return false;
       const [h, m] = timeStr.trim().split(':').map(Number);
-      return h >= 0 && h <= 24 && m >= 0 && m <= 59;
+      if (h < 0 || h > 24 || m < 0 || m > 59) return false;
+      return h !== 24 || m === 0;
     }
 
     export function normalizeTimeFormat(timeStr: string | undefined, fallback: string): string {
@@ -232,7 +230,7 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
     }
 
     export function normalizeDateFormat(dateStr?: string): string {
-      if (!dateStr || !dateStr.trim()) return DEFAULT_FALLBACK_DATE;
+      if (!dateStr || !dateStr.trim()) return '';
       const trimmed = dateStr.trim();
       const parsed = parseFlexibleDate(trimmed);
       if (!parsed || isNaN(parsed.getTime())) return trimmed;
@@ -248,17 +246,25 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
       error: string;
     }
 
+    export interface RawCsvRowEntry {
+      /** Número de fila en la hoja (encabezado = 1, primera fila de datos = 2). */
+      rowNumber: number;
+      reservation: Reservation;
+    }
+
     /**
      * Parses raw CSV records into typed Reservation structures with RFC 4180 handling and normalization.
+     * Invalid or missing dates/times are preserved as-is (never replaced with fabricated defaults)
+     * so the import validator can reject them explicitly.
      */
-    export function parseRawCsvRows(csvContent: string): Reservation[] {
+    export function parseRawCsvRowsWithMeta(csvContent: string): RawCsvRowEntry[] {
         const records = parseCsvRecords(csvContent);
         if (records.length <= 1) {
           return [];
         }
 
         const headerKeys = records[0].map((header) => sanitizeCsvValue(header).trim());
-        const parsedReservations: Reservation[] = [];
+        const parsedRows: RawCsvRowEntry[] = [];
 
             for (let rowIndex = 1; rowIndex < records.length; rowIndex++) {
               const rowColumns = records[rowIndex];
@@ -271,13 +277,18 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
                 rowRecord[headerKey] = sanitizeCsvValue(rowColumns[columnIndex] || '');
               });
 
+              const rowNumber = rowIndex + 1;
+
               if (!rowRecord.id && !rowRecord.fecha) {
                 continue;
               }
 
-              const cleanFecha = normalizeDateFormat(rowRecord.fecha);
-              const cleanHoraInicio = normalizeTimeFormat(rowRecord.horaInicio, DEFAULT_START_HOUR);
-              const cleanHoraFin = normalizeTimeFormat(rowRecord.horaFin, DEFAULT_END_HOUR);
+              const rawFecha = rowRecord.fecha?.trim() || '';
+              const rawHoraInicio = rowRecord.horaInicio?.trim() || '';
+              const rawHoraFin = rowRecord.horaFin?.trim() || '';
+              const cleanFecha = normalizeDateFormat(rawFecha);
+              const cleanHoraInicio = isValidTimeFormat(rawHoraInicio) ? normalizeTimeFormat(rawHoraInicio, '') : rawHoraInicio;
+              const cleanHoraFin = isValidTimeFormat(rawHoraFin) ? normalizeTimeFormat(rawHoraFin, '') : rawHoraFin;
               const parsedParticipantNum = parseInt(rowRecord.cantidadParticipantes, 10);
               const cleanParticipants = Number.isFinite(parsedParticipantNum)
                 ? parsedParticipantNum
@@ -319,15 +330,22 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
                   informeSemanal: rowRecord.informeSemanal?.trim() || '',
                   googleEventId: rowRecord.googleEventId?.trim() || '',
                   importante: (rowRecord.importante === RECURRING_YES ? RECURRING_YES : RECURRING_NO) as 'Sí' | 'No',
-                  estado: (rowRecord.estado?.trim() as any) || 'activa',
+                  estado: rowRecord.estado?.trim() || 'activa',
                   terminaDiaSiguiente: rowRecord.terminaDiaSiguiente === 'true' || rowRecord.terminaDiaSiguiente === 'Sí'
                 };
 
-                parsedReservations.push(normalizeReservationInput(baseReservation));
+                parsedRows.push({ rowNumber, reservation: normalizeReservationInput(baseReservation) });
               }
 
-              return parsedReservations;
+              return parsedRows;
             }
+
+    /**
+     * Parses raw CSV records into typed Reservation structures with RFC 4180 handling and normalization.
+     */
+    export function parseRawCsvRows(csvContent: string): Reservation[] {
+      return parseRawCsvRowsWithMeta(csvContent).map(entry => entry.reservation);
+    }
 
             /**
              * Expands recurring series across date ranges into distinct concrete reservation entries.
@@ -429,16 +447,40 @@ function parseTargetDays(daysOfWeekInput?: string, defaultDayNumber?: number): n
             }
 
             /**
-             * Main parser entry point: parses raw CSV strings and expands recurring reservations.
+             * Main parser entry point. Keeps each row's real spreadsheet row number so
+             * previews can report errors against the original file even when blank or
+             * skipped rows exist.
              */
-            export function parseCsvRows(csvContent: string): Reservation[] {
-              const rawRows = parseRawCsvRows(csvContent);
+            export function parseCsvRowsWithMeta(csvContent: string): RawCsvRowEntry[] {
+              const rawEntries = parseRawCsvRowsWithMeta(csvContent);
+              const rawRows = rawEntries.map(entry => entry.reservation);
               // Native exports already contain concrete sessions, including exceptions and
               // moved dates. Expanding them again would invent sessions and discard variants.
               const firstRecord = parseCsvRecords(csvContent)[0] || [];
               const headers = firstRecord.map(h => sanitizeCsvValue(h).trim());
               if (['id', 'fecha', 'serieRecurrente', 'recurrenteId', 'indiceEnSerie', 'totalEnSerie', 'estado'].every(header => headers.includes(header))) {
-                return rawRows;
+                return rawEntries;
               }
-              return expandRecurringReservations(rawRows);
+              // Recurring expansion generates synthetic sessions; keep the source row
+              // number for every generated session.
+              const rowNumberById = new Map<string, number>();
+              for (const entry of rawEntries) {
+                rowNumberById.set(entry.reservation.id, entry.rowNumber);
+                const seriesId = entry.reservation.serieRecurrente || entry.reservation.recurrenteId;
+                if (seriesId) rowNumberById.set(seriesId, entry.rowNumber);
+              }
+              return expandRecurringReservations(rawRows).map((reservation, index) => ({
+                rowNumber:
+                  rowNumberById.get(reservation.id) ??
+                  rowNumberById.get(reservation.serieRecurrente || reservation.recurrenteId || '') ??
+                  index + 2,
+                reservation,
+              }));
+            }
+
+            /**
+             * Main parser entry point: parses raw CSV strings and expands recurring reservations.
+             */
+            export function parseCsvRows(csvContent: string): Reservation[] {
+              return parseCsvRowsWithMeta(csvContent).map(entry => entry.reservation);
             }
